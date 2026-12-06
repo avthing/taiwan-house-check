@@ -3,7 +3,7 @@
 - [x] 1.1 （估 35 分鐘）建立 Vite、React、TypeScript 與 MapLibre 入口及 Taipei basemap browsing。驗收台北初始畫面、平移、縮放與底圖未提供時可操作。
 - [ ] 1.2 （估 45 分鐘）驗證台北底圖裁切的免付費散布條款、範圍、樣式與歸屬。留存來源版本、權利及裁切實測體積，未核可時用合成底圖驗收。
 - [x] 1.3 （估 55 分鐘）完成發行指標與物件及 Layer delivery and metadata，定義完整 manifest schema、型別和驗證，接上 Git 參照及健康和清單端點。測試 200／503、全部必填欄位、不同狀態所需原因、用途與未知日期。
-- [ ] 1.4 [after: 1.3] （估 45 分鐘）完成版本化 R2 路由，用單段 Range fixtures 驗證 206、Content-Range、404、416、最多一次物件讀取及不混用版本。
+- [x] 1.4 [after: 1.3] （估 45 分鐘）完成版本化 R2 路由，用單段 Range fixtures 驗證 206、Content-Range、404、416、最多一次物件讀取及不混用版本。
 
 ## 2. 持續整合與發行
 
