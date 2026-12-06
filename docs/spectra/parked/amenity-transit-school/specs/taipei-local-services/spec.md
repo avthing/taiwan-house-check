@@ -6,12 +6,17 @@ Residents can browse Taipei amenities and transport stops, and inspect nearby fa
 
 ### Requirement: Amenity and transport layers
 
-The map SHALL expose separate categories for convenience stores, supermarkets, hospitals, parks, metro exits, YouBike stations and bus stops. Every published category SHALL show its source, license, source update date or an explicit unknown date, and any known coverage restrictions.
+The map SHALL expose separate categories for convenience stores, supermarkets, hospitals, parks, metro exits, YouBike stations and bus stops. Every category SHALL use the foundation manifest for source, license, source update date, coverage, status and usageNotice. The map SHALL publish only verified free sources and draw point symbols in a MapLibre symbol layer.
 
 #### Scenario: Choose a facility category
 
 - **WHEN** a visitor enables the metro exits category
 - **THEN** confirmed exits appear and the published provenance and coverage are visible
+
+#### Scenario: Point symbols render in one layer
+
+- **WHEN** a fixture supplies 500 visible items in a point category
+- **THEN** the category renders through its symbol layer without one DOM marker per facility
 
 #### Scenario: Source unavailable
 
@@ -20,7 +25,12 @@ The map SHALL expose separate categories for convenience stores, supermarkets, h
 
 ### Requirement: Nearby facility counts
 
-The point summary SHALL report distinct mapped facilities by category within 500 meters and 1 kilometer based on straight-line distance to the published facility reference point. Unknown coverage SHALL be identified separately from an observed count of zero.
+The browser SHALL report distinct mapped facilities by category within 500 meters and 1 kilometer using the Haversine distance to each loaded WGS84 reference point, a spherical radius of 6,371,008.8 meters, and an inclusive tolerance of 0.10 meter. It SHALL load all relevant released shards for the search radius, independently of the visible viewport and layer visibility. Incomplete fetches SHALL produce unknown, and verified partial coverage SHALL be disclosed beside a partial count.
+
+#### Scenario: A tile outside the viewport supplies a nearby facility
+
+- **WHEN** a selected point is near the viewport edge and a released reference point outside that viewport lies within the search radius
+- **THEN** the browser includes that point once after loading the relevant shard
 
 #### Scenario: Distance boundaries
 
@@ -33,11 +43,13 @@ The point summary SHALL report distinct mapped facilities by category within 500
 | --- | --- |
 | Stop A at 500 m appears on two routes, Stop B at 1,000 m | 500 m count 1 and 1 km count 2 |
 | No mapped stop within 1 km in available source coverage | Display 0 mapped stops |
+| Stop C at 1,000.05 m and Stop D at 1,000.20 m | Include only C for the 1 km count |
 | The authorized stop dataset is unavailable | Display unavailable |
+| At least one required shard fails to load | Display unknown |
 
 ### Requirement: School assignments
 
-The system SHALL publish elementary and junior high assignments according to the selected source school year. It SHALL distinguish standard and shared assignments and disclose missing or ambiguous boundary information.
+The system SHALL publish elementary and junior high assignments according to the selected source school year. School layers SHALL use the foundation manifest including usageNotice. The map SHALL distinguish standard and shared assignments and disclose missing or ambiguous boundary information.
 
 #### Scenario: Shared assignment retained
 

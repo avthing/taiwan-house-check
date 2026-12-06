@@ -6,7 +6,7 @@ Visitors can inspect separate official hazard layers and read the evidence avail
 
 ### Requirement: Hazard overlays
 
-The map SHALL expose separate toggles for active faults, soil liquefaction and flood potential, with source, license, source update date and coverage status for each published layer. The flood layer SHALL identify the selected rainfall scenario and retain its original units.
+The map SHALL expose separate toggles for active faults, soil liquefaction and flood potential, using the foundation manifest for source, license, source update date, usageNotice and coverage status for each layer. The flood layer SHALL identify the selected rainfall scenario and retain its original units.
 
 #### Scenario: Independent layers
 
@@ -17,14 +17,21 @@ The map SHALL expose separate toggles for active faults, soil liquefaction and f
 
 The system SHALL display source facts and separate red, yellow or green classifications under approved mapping rules, or a neutral unknown state when evidence is unavailable. It SHALL NOT calculate or display a composite score. Liquefaction SHALL carry a restriction against site-specific design and flooding SHALL carry a disaster prevention and response use restriction.
 
+The browser SHALL classify the selected point using unsimplified vector query tiles at a fixed source maxzoom, independent of the visible zoom. The Worker SHALL stream published tiles without parsing large geometries per request.
+
 #### Scenario: Covered point
 
 - **WHEN** a visitor selects a Taipei point with a known source result
 - **THEN** the card shows each hazard result and color separately, both usage restrictions, and no composite score
 
+#### Scenario: Query uses fixed geometry
+
+- **WHEN** a visitor selects the same point near a tile seam at two different map zooms
+- **THEN** the browser queries the same fixed-zoom geometry and returns the same classification, or unknown when the boundary cannot be resolved
+
 #### Scenario: Missing result
 
-- **WHEN** a source times out, has no verified coverage, or has only a visual overlay
+- **WHEN** a source times out, has no verified coverage, or has only a visual overlay or official lookup
 - **THEN** the corresponding row displays an unknown state and does not render a green classification
 
 ##### Example: low and unknown in the same card
@@ -37,7 +44,7 @@ The system SHALL display source facts and separate red, yellow or green classifi
 
 ### Requirement: Official hazard comparison
 
-The hazard pipeline SHALL preserve provenance for comparable official point checks. A layer and scenario SHALL qualify for graded publication only after meeting the approved sample and agreement criteria.
+The hazard pipeline SHALL use only free and authorized sources and preserve provenance for comparable official point checks. A layer and scenario SHALL qualify for graded publication only after meeting the approved sample and agreement criteria.
 
 #### Scenario: Ground truth regression
 

@@ -1,69 +1,89 @@
 ## Purpose
 
-Visitors can compare mapped transaction prices at a geographic precision supported by the published transaction data.
+Visitors can compare Taipei transaction prices at a verified geographic precision and find addresses and landmarks already present in the released search index.
 
 ## ADDED Requirements
 
 ### Requirement: Licensed transaction ingestion
 
-The pipeline SHALL ingest Taipei transaction batches only after the source rights for the intended processing and publication have been recorded. It SHALL normalize fields, identify rejected rows by reason and produce repeatable results for the same source version.
+The pipeline SHALL ingest real batches only after verifying zero-cost access and rights for processing and publication. It SHALL normalize fields, count rejected rows by reason and produce repeatable results for a source version. Raw or restricted records SHALL stay outside Git, public artifacts and logs. The published payload SHALL pass the foundation path, size, field and licensing checks.
 
 #### Scenario: Repeatable batch
 
-- **WHEN** the pipeline processes the same authorized source snapshot twice
-- **THEN** the second run produces the same accepted transaction records and import totals with no duplicates
+- **WHEN** the pipeline processes the same authorized snapshot twice
+- **THEN** both runs produce the same accepted set and import totals with no duplicates
 
 #### Scenario: Blocked publication
 
-- **WHEN** rights to process or distribute an input are unconfirmed
-- **THEN** the pipeline uses authorized synthetic fixtures for development and keeps that input out of publication
+- **WHEN** a source requires payment, its rights are unconfirmed or the output contains restricted fields
+- **THEN** the candidate stays unpublished, development can use synthetic fixtures and the public layer reports unavailable when there is no valid previous release
 
 ### Requirement: Geocoding precision
 
-The pipeline SHALL verify coverage and licensing before using a geocoding source and SHALL cache permitted offline batch results. Inexact coordinates SHALL be represented at a verified street segment or village. Records without a reliable geographic match SHALL stay outside map results and appear in import statistics. Live geocoding SHALL occur only after an explicit search-box submission.
+The pipeline SHALL verify zero-cost licensing, coverage and accuracy before using a geocoding source. A building marker SHALL represent an exact address point normalized through the house number, including its official subnumber and excluding floor and unit. When geocoding fails validation, the pipeline SHALL publish only reliable district aggregates. With validated geocoding, optional village or street-segment aggregates SHALL require a separately verified source and match. Records without a verified district SHALL appear only in import statistics.
 
-#### Scenario: Precision controls display
+#### Scenario: Only verified house numbers produce markers
 
-- **WHEN** a verified exact match and an approximate street match are present in the same viewport
-- **THEN** the exact match is eligible for a building marker and the street match contributes to an aggregate with a precision label
+- **WHEN** a verified house-number record and a record with only a district match are in the released data
+- **THEN** only the verified house-number record can produce a marker and the other record contributes only to the district aggregate
 
-##### Example: approximate address
+##### Example: floors and subnumbers
 
-- **GIVEN** a transaction whose address matches street segment S1 but has no verified building match
-- **WHEN** the map zooms in over segment S1
-- **THEN** the transaction appears only in the street or village aggregate and no building marker represents it
+| Source fixture | Expected output |
+| --- | --- |
+| House 12 floor 2 and house 12 floor 4 on the same fully qualified street | A single point for house 12 |
+| House 12-1 on that street | A distinct house-number point |
+| House range 12–18 | No building marker |
 
-#### Scenario: Search isolated from ingestion
+#### Scenario: Geocoding fails validation
 
-- **WHEN** a visitor submits an address and then pans the map
-- **THEN** only the explicit address submission can trigger a live lookup and the pan uses published cached transaction data
+- **WHEN** the source lacks confirmed free rights or fails approved address coverage or accuracy criteria
+- **THEN** the map offers only district data and identifies the precision downgrade in its foundation manifest metadata
+
+#### Scenario: Optional aggregate requires a verified geographic source
+
+- **WHEN** a transaction has no exact house-number match and no verified village or street-segment mapping
+- **THEN** it can contribute only to its verified district aggregate
 
 ### Requirement: Zoomed price views
 
-The map SHALL show district or village average unit prices at low zoom and original SVG building markers with price labels for eligible records at high zoom. Queries SHALL be limited to the current viewport and return only display data for that zoom mode.
+The map SHALL display released district or verified finer-area average unit prices at low zoom and original SVG building symbols with price labels for eligible house-number points at high zoom. The price label SHALL use the most recent eligible transaction with a stable tie-breaker for same-day transactions. It SHALL load static data intersecting the viewport and display the sample count, time period and unit for each aggregate.
 
 #### Scenario: Zoom changes representation
 
-- **WHEN** a visitor crosses the configured building zoom threshold with building matches in the viewport
-- **THEN** the map shows building markers only for those matches and never requests buildings outside the current viewport
+- **WHEN** a visitor crosses the configured building zoom threshold in a release with eligible address points
+- **THEN** only eligible points in the viewport appear as building symbols and requests are limited to static files covering the viewport
 
-##### Example: zoom boundary
+#### Scenario: Panning does not recompute fixed-area means
 
-- **GIVEN** test fixture building threshold 16 and one eligible building inside the viewport
-- **WHEN** zoom is 15.9 and then 16
-- **THEN** the first request returns aggregates and the second includes the eligible building marker
+- **WHEN** a visitor pans so that only part of a displayed district remains visible
+- **THEN** the same district has the same sample count and mean for the selected bins
 
 ### Requirement: Transaction filters
 
-The map SHALL apply inclusive building age, total price and transaction year filters before computing display aggregates or building labels. A record with an unknown filtered field SHALL be excluded when that filter is active.
+The map SHALL offer only the released fixed calendar-year, total-price and building-age bins or the all-values option for each dimension. The pipeline SHALL precompute eligible averages and latest labels for each selectable combination. A concrete bin SHALL exclude records with an unknown value in that dimension. The client SHALL switch between published results and display an explicit no-results state for an empty combination.
 
-#### Scenario: Filters affect aggregation
+#### Scenario: Fixed filters select precomputed results
 
-- **WHEN** the visitor changes the year or price range
-- **THEN** the visible average and marker set are recomputed from all and only matching viewport transactions
+- **WHEN** a visitor chooses specific year, price and age bins
+- **THEN** the map displays the precomputed intersection for those bins, including updated averages and labels where present
 
-##### Example: year and price boundaries
+##### Example: price boundary and unknown age
 
-- **GIVEN** eligible records A and B in the same village from 2025 priced at 10 and 12 million TWD with unit prices of 500,000 and 700,000 TWD per square meter, and record C from 2024
-- **WHEN** the year filter is 2025 and total-price bounds are 10 and 12 million TWD
-- **THEN** the result includes A and B and reports an average of 600,000 TWD per square meter
+- **GIVEN** fixture records A and B in the same district and 2025, each aged 8, at 10 and 12 million TWD with unit prices of 500,000 and 700,000 TWD per square meter, record C at the 20 million TWD upper edge and record D with unknown age
+- **WHEN** the fixture selects year 2025, the price bin from 10 million inclusive to 20 million exclusive and the age bin below 10 years
+- **THEN** the published aggregate uses A and B and displays 600,000 TWD per square meter and a count of two
+
+### Requirement: Offline address and landmark search
+
+Search SHALL match only addresses and landmarks in the released offline index. Browser and Worker SHALL NOT call a geocoder at request time. A verified zero-cost TGOS integration SHALL be limited to offline batch ingestion with GitHub Actions Secrets.
+
+#### Scenario: Indexed and missing queries
+
+- **WHEN** a visitor searches first for an indexed landmark and then for an unindexed address
+- **THEN** the released index supplies the landmark, the address has an explicit no-results state, and neither query calls an external geocoder
+
+#### Scenario: Search index is unavailable
+
+- **WHEN** the release has no authorized address or landmark index
+- **THEN** the map keeps its other controls available and identifies search as unavailable

@@ -6,7 +6,7 @@ Visitors can browse verified facility records and authoritative planning layers 
 
 ### Requirement: Facility coverage disclosure
 
-The map SHALL show published government and OpenStreetMap facility records by category. It SHALL publish source, license, source update date or an explicit unknown date, and coverage exclusions for each layer. A missing facility record SHALL NOT be presented as evidence of absence.
+The map SHALL show published government and OpenStreetMap facility records by category. Each layer SHALL use the foundation manifest with source, license, source update date, coverage exclusions and usageNotice. Only verified free sources SHALL supply published records. A missing facility record SHALL NOT be presented as evidence of absence.
 
 #### Scenario: Partial facility inventory
 
@@ -24,12 +24,12 @@ The map SHALL distinguish official primary and detailed land-use plans and show 
 
 #### Scenario: Overlapping zoning plans
 
-- **WHEN** a visitor opens overlapping primary and detailed plans
-- **THEN** the map identifies both plan types separately and does not replace either plan with an inferred combined zone
+- **WHEN** a visitor selects a location on the overlapping primary and detailed plan layers
+- **THEN** the layer details identify both plan types separately and does not replace either plan with an inferred combined zone
 
 ### Requirement: Renewal and readjustment availability
 
-The map SHALL display urban-renewal or land-readjustment boundaries only when valid official geometries and distribution rights have been verified. Otherwise it SHALL report unavailable geometry and surface authorized records or the relevant official lookup.
+The map SHALL display urban-renewal or land-readjustment boundaries only when valid official geometries and zero-cost distribution rights have been verified. Otherwise it SHALL report unavailable geometry and surface authorized records or the relevant official lookup.
 
 #### Scenario: No verified boundary
 

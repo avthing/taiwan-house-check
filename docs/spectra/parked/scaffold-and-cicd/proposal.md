@@ -5,18 +5,18 @@
 ## What Changes
 
 - 建立 Vite、React、TypeScript 與 MapLibre GL JS 地圖骨架。預設顯示台北市，可平移縮放並標示 OpenStreetMap。
-- 建立 Hono Worker、R2、D1 與資料圖層的共用讀取設定。
-- 裁切 Protomaps 台北市底圖並存於 R2，建立 Actions 建置、測試與資料更新排程骨架，串接 GitHub push 觸發的 Cloudflare Git 整合。
+- 使用 Workers Free 與符合零支出條件的 R2 Standard，提供版本化檔案和一套固定的圖層 manifest。
+- 先建立 GitHub Actions 建置、必過檢查與最小資料發布流程。Actions 上傳已驗證的 R2 物件並提交 `release.json`，Cloudflare Git 整合只由受保護的 `main` 更新觸發正式部署。
 
 ## Capabilities
 
 ### New Capabilities
 
-- `taipei-map-foundation`：台北市底圖、圖層基礎設施與 Git 驗證流程。
+- `taipei-map-foundation` 為台北市底圖、圖層讀取契約與 Git 發布閘門。
 
 ### Modified Capabilities
 
 ## Impact
 
-- 前端入口、Vite 設定、Worker 與 R2／D1 綁定、GitHub Actions。
-- 本 change 為 `risk-layers`、`price-layer`、`amenity-transit-school`、`extra-layers` 與 `polish-and-legal` 所共用。
+- 前端入口、Vite 設定、Worker 與 R2 綁定、資料管線和 GitHub Actions。
+- 本 change 先於 `risk-layers`、`price-layer`、`amenity-transit-school`、`extra-layers` 與 `polish-and-legal` 套用，提供其發布入口及共用 manifest。

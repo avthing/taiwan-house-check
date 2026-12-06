@@ -4,9 +4,9 @@
 
 ## What Changes
 
-- 對齊地圖與 DISCLAIMER.md 的說明，公開各圖層來源、授權、更新日期及可用性。
+- 對齊地圖與 DISCLAIMER.md 的說明，照共用 manifest 公開各圖層用途、來源、授權、更新日期、覆蓋及可用性。
 - 完成桌機優先的手機操作、瀏覽器本機收藏與縮放載入限制。
-- 完成 GitHub Actions 資料排程、驗證與失敗回復，正式發布經 GitHub push 觸發。
+- 將各來源排程接上 scaffold 的免費 Git 發布流程，驗收受限資料防護、失敗保留與 Git revert。
 
 ## Capabilities
 
@@ -18,5 +18,5 @@
 
 ## Impact
 
-- 涵蓋 `src/` 操作與資料揭露、`DISCLAIMER.md`、Worker 查詢上限、資料腳本、`.github/workflows/` 及相關測試。
-- 依賴 `scaffold-and-cicd`、`risk-layers`、`price-layer`、`amenity-transit-school` 與 `extra-layers`。已查核不可用的可選圖層依其 change 的降級方式驗收。
+- 涵蓋 `src/` 操作與資料揭露、`DISCLAIMER.md`、靜態圖資載入上限、資料腳本、`.github/workflows/` 及相關測試。
+- 在 `scaffold-and-cicd`、`risk-layers`、`price-layer`、`amenity-transit-school` 與 `extra-layers` 後套用。已查核不可用的可選圖層依其 change 的降級方式驗收。

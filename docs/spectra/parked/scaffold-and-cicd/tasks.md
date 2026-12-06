@@ -1,12 +1,17 @@
 ## 1. 前端與資料基礎
 
-- [ ] 1.1 （估 35 分鐘）建立 Vite、React、TypeScript 與 MapLibre 入口及 Taipei basemap browsing。驗收台北市初始畫面、平移、縮放與型別檢查。
-- [ ] 1.2 （估 45 分鐘）驗證台北底圖裁切的來源授權、裁切範圍、樣式歸屬及分發條件。留存來源版本、權利依據與裁切實測體積，無發行授權時記錄替代來源並先使用合成底圖。
-- [ ] 1.3 （估 45 分鐘）完成發行指標與物件及 Layer delivery and metadata，建立 Hono、R2、D1 綁定、健康端點及 manifest 回應。用測試驗證 200、503 及來源／授權／日期欄位。
-- [ ] 1.4 [after: 1.3] （估 45 分鐘）完成版本化 PMTiles 路由，測試真實 Range 與無效 Range 分別回 206 與 416，並檢查正確 Content-Range。
-- [ ] 1.5 [after: 1.1, 1.2, 1.4] （估 40 分鐘）將核可裁切放進 R2 並接到底圖。瀏覽器驗收 OpenStreetMap 歸屬、台北邊界可瀏覽與底圖不可用訊息，留存實際請求。
+- [ ] 1.1 （估 35 分鐘）建立 Vite、React、TypeScript 與 MapLibre 入口及 Taipei basemap browsing。驗收台北初始畫面、平移、縮放與底圖未提供時可操作。
+- [ ] 1.2 （估 45 分鐘）驗證台北底圖裁切的免付費散布條款、範圍、樣式與歸屬。留存來源版本、權利及裁切實測體積，未核可時用合成底圖驗收。
+- [ ] 1.3 （估 55 分鐘）完成發行指標與物件及 Layer delivery and metadata，定義完整 manifest schema、型別和驗證，接上 Git 參照及健康和清單端點。測試 200／503、全部必填欄位、不同狀態所需原因、用途與未知日期。
+- [ ] 1.4 [after: 1.3] （估 45 分鐘）完成版本化 R2 路由，用單段 Range fixtures 驗證 206、Content-Range、404、416、最多一次物件讀取及不混用版本。
 
 ## 2. 持續整合與發行
 
-- [ ] 2.1 [after: 1.5] （估 45 分鐘）配置 GitHub 發布閘門與 Git-controlled releases，核對 Actions 的建置、型別、測試與資料排程空跑輸出。
-- [ ] 2.2 [after: 2.1] （估 35 分鐘）透過 push 驗收 Cloudflare Git 整合。比對相同 commit 的部署紀錄，從公開網址查健康端點、底圖 Range 和 manifest。
+- [ ] 2.1 [after: 1.1] （估 45 分鐘）建立 GitHub 發布閘門與 Git-controlled releases 的 CI，開啟 main 分支保護與必過建置、型別、測試及發布檢查。以候選分支檢查紀錄及未通過的直接更新遭拒作證。
+- [ ] 2.2 （估 45 分鐘）完成免費方案預算與 Free publication and data controls 的配額查核。留存官方條款、日期、帳戶操作上界、保留版本儲存預算，測試付費或額度不可證明時停用發布與圖資服務。
+- [ ] 2.3 [after: 1.3, 2.1, 2.2] （估 55 分鐘）完成公開資料輸出閘門。用原始路徑、超大封裝、禁用欄位及缺授權 fixtures 驗證拒收，核對公開 artifact 無原始檔及 log 遮罩。
+- [ ] 2.4 [after: 2.3] （估 55 分鐘）建立最小排程，通過檢查後才用 GitHub Secrets 的限權 API Token 上傳並核對 R2 物件雜湊。以合法合成候選測試成功、缺件、超配額及不變資料。
+- [ ] 2.5 [after: 2.4] （估 55 分鐘）同一工作流內建立只更新 release.json 的候選提交，等待該 SHA 的檢查成功再推 main，設定 Cloudflare 只追蹤 main 上線。驗收未通過及基點變動時不推送，通過時核對同 SHA 的 Actions 與 Cloudflare 證據。
+- [ ] 2.6 [after: 1.2, 1.4, 2.5] （估 45 分鐘）接上核可底圖，從正式網址驗證底圖歸屬、台北範圍、健康端點、Range 和 manifest，並以 Git revert 驗證回到上一版與免費資格不足的地圖框架。
+
+原任務 1.3 的執行時版本指標由 1.3 的 Git 參照取代。原任務 1.5 與 2.2 的底圖和部署驗收移入 2.5～2.6。原本延後到收尾 change 的最小發布能力由 2.3～2.5 交付。

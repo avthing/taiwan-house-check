@@ -6,12 +6,12 @@ The released map remains usable across devices and presents traceable, purpose-l
 
 ### Requirement: Attribution and disclaimers
 
-The map and project disclaimer SHALL present aligned usage restrictions. Every layer SHALL expose source, license, source update date or an explicit unknown date, and known coverage or availability limits.
+The map and project disclaimer SHALL present aligned usage restrictions. Every layer SHALL present the foundation manifest usageNotice, source, license, source update date or an explicit unknown date, importedAt, and known coverage or availability limits.
 
 #### Scenario: Read provenance and use restrictions
 
 - **WHEN** a visitor opens a published hazard layer and its point summary
-- **THEN** the layer identifies its source, license and source update date and the card presents the relevant use restrictions
+- **THEN** the layer identifies its source, license and source update date and the card presents the relevant use restrictions and distinguishes the source date from the import time
 
 ### Requirement: Desktop and mobile map controls
 
@@ -29,7 +29,7 @@ Visitors SHALL be able to select layers, pan or zoom, search, inspect a point su
 
 ### Requirement: Viewport loading limits
 
-The system SHALL enforce configured viewport and zoom loading limits and disclose any resulting aggregation or truncation. Superseded requests SHALL NOT replace current view results.
+The system SHALL enforce configured viewport and zoom loading limits and disclose any resulting aggregation or truncation. Point displays SHALL use a symbol layer and fall back to bounded precomputed data if a verified free-service limit would be exceeded. Superseded requests SHALL NOT replace current view results.
 
 #### Scenario: Dense viewport remains bounded
 
@@ -44,14 +44,14 @@ The system SHALL enforce configured viewport and zoom loading limits and disclos
 
 ### Requirement: Scheduled data releases
 
-GitHub Actions SHALL run scheduled source refreshes and verify outputs and metadata before release. A GitHub push SHALL trigger Cloudflare Git integration. Failed refreshes SHALL preserve the last valid published snapshot.
+GitHub Actions SHALL integrate eligible sources with the foundation release workflow. The workflow SHALL enforce free capacity and the shared public output controls, and update the Git-tracked release.json only for a fully verified release. Failed refreshes SHALL preserve the last valid snapshot. Rollback SHALL use the protected Git revert path.
 
 #### Scenario: Validated refresh
 
 - **WHEN** a scheduled run produces changed eligible data and all release checks pass
-- **THEN** the run publishes traceable artifacts and pushes a release reference that Cloudflare Git integration deploys
+- **THEN** the workflow updates release.json on main and the deployed Worker serves that version's verified R2 objects
 
-#### Scenario: Invalid refresh
+#### Scenario: Invalid refresh preserves the previous release
 
 - **WHEN** a source or validation step fails after a previously valid release
 - **THEN** the current published snapshot remains active and the workflow records the failing step without exposing credentials
@@ -60,4 +60,14 @@ GitHub Actions SHALL run scheduled source refreshes and verify outputs and metad
 
 - **GIVEN** release R1 is active and candidate R2 contains an unlicensed layer
 - **WHEN** the scheduled release check runs
-- **THEN** R1 remains the active release and R2 does not trigger production activation
+- **THEN** R1 remains active and R2 does not trigger production deployment
+
+#### Scenario: Restricted output is contained
+
+- **WHEN** a source refresh includes a private field, an output outside the allowed path, or an oversized fixture
+- **THEN** the workflow rejects the candidate, publishes no raw or restricted artifacts and exposes only sanitized logs
+
+#### Scenario: A validated release is reverted
+
+- **WHEN** a checked Git revert restores a prior release.json
+- **THEN** the public manifest reports the retained previous release after the new deployment
