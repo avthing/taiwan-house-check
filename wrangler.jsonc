@@ -1,0 +1,9 @@
+{
+  "name": "taiwan-house-check",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-06",
+  "dev": { "ip": "127.0.0.1", "port": 8787 },
+  "r2_buckets": [
+    { "binding": "RELEASES", "bucket_name": "taiwan-house-check-releases" }
+  ]
+}

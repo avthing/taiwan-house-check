@@ -10,6 +10,17 @@ export function TaipeiMap() {
   const map = useRef<Map>(null);
   const [camera, setCamera] = useState({ lng: taipeiCenter[0], lat: taipeiCenter[1], zoom: taipeiZoom });
   const [mapFailed, setMapFailed] = useState(false);
+  const [releaseUnavailable, setReleaseUnavailable] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/layers', { signal: controller.signal })
+      .then((response) => setReleaseUnavailable(!response.ok))
+      .catch(() => {
+        if (!controller.signal.aborted) setReleaseUnavailable(true);
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (!container.current) return;
@@ -61,6 +72,7 @@ export function TaipeiMap() {
         <div ref={container} className="map-canvas" />
         <p className="map-status" role="status">
           {mapFailed ? '目前無法啟動地圖，請確認瀏覽器支援 WebGL。' : '目前未提供底圖。你仍可平移及縮放。'}
+          {releaseUnavailable && ' 目前也未提供可用圖層。'}
         </p>
         {!mapFailed && (
           <p className="map-position">中心 {camera.lat.toFixed(4)}° N，{camera.lng.toFixed(4)}° E　縮放 {camera.zoom.toFixed(1)}</p>

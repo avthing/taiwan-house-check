@@ -21,14 +21,16 @@ vi.mock('maplibre-gl', () => ({
 
 it('底圖缺席時仍初始化台北視角、啟用操作並反映平移縮放', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
   const { Map, NavigationControl } = await import('maplibre-gl');
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
 
   try {
-    await act(() => root.render(<TaipeiMap />));
+    await act(async () => { root.render(<TaipeiMap />); });
     expect(host.querySelector('[role="status"]')?.textContent).toContain('目前未提供底圖');
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('目前也未提供可用圖層');
     expect(host.textContent).toContain('25.0380° N，121.5654° E');
     expect(Map).toHaveBeenCalledWith(expect.objectContaining({
       center: [121.5654, 25.038],
