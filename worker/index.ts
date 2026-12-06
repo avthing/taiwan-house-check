@@ -2,10 +2,20 @@ import type { R2Bucket } from '@cloudflare/workers-types';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import release from '../release.json';
+import { evaluateFreeQuota, readFreeQuotaEvidence } from './free-quota';
 import { isPublicFilename, releaseIdSchema, validateManifest } from './manifest';
 import { serveObject } from './objects';
 
-export type Bindings = { RELEASES?: Pick<R2Bucket, 'get'> };
+export type Bindings = {
+  RELEASES?: Pick<R2Bucket, 'get'>;
+  FREE_QUOTA_EVIDENCE?: string;
+};
+
+function eligibleBucket(env: Bindings | undefined) {
+  if (!env?.RELEASES) return null;
+  const quota = evaluateFreeQuota(readFreeQuotaEvidence(env.FREE_QUOTA_EVIDENCE));
+  return quota.canServeData ? env.RELEASES : null;
+}
 
 export function createWorker(reference: unknown) {
   const parsed = releaseIdSchema.safeParse(
@@ -18,7 +28,7 @@ export function createWorker(reference: unknown) {
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');
-    const bucket = c.env?.RELEASES;
+    const bucket = releaseId && eligibleBucket(c.env);
     if (bucket && releaseId) {
       try {
         const object = await bucket.get(`releases/${releaseId}/manifest.json`);
@@ -41,8 +51,8 @@ export function createWorker(reference: unknown) {
     if (!releaseId || requestedReleaseId !== releaseId) return c.notFound();
     if (filename === 'manifest.json') return serveManifest(c);
     if (!isPublicFilename(filename)) return c.notFound();
-    const bucket = c.env?.RELEASES;
-    if (!bucket) return c.json({ status: 'unavailable' }, 503);
+    const bucket = eligibleBucket(c.env);
+    if (!bucket) return c.json({ status: 'unavailable', reason: '目前未提供可用圖資。' }, 503, { 'Cache-Control': 'no-store' });
     return serveObject(bucket, releaseId, filename, c.req.header('Range'));
   });
 

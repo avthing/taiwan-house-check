@@ -1,6 +1,7 @@
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorker } from '../worker';
+import { freeQuotaFixture } from './fixtures/free-quota';
 import { manifestFixture } from './fixtures/manifest';
 
 describe('以本機 Miniflare R2 驗證發行物件', () => {
@@ -19,7 +20,7 @@ describe('以本機 Miniflare R2 驗證發行物件', () => {
   });
   const get = vi.fn();
   const head = vi.fn();
-  const env = { RELEASES: { get, head } };
+  const env = { RELEASES: { get, head }, FREE_QUOTA_EVIDENCE: JSON.stringify(freeQuotaFixture()) };
 
   beforeAll(async () => {
     const bucket = await mf.getR2Bucket('RELEASES');

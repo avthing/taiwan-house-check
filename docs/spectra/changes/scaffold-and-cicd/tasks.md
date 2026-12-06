@@ -8,7 +8,7 @@
 ## 2. 持續整合與發行
 
 - [ ] 2.1 [after: 1.1] （估 45 分鐘）建立 GitHub 發布閘門與 Git-controlled releases 的 CI，開啟 main 分支保護與必過建置、型別、測試及發布檢查。以候選分支檢查紀錄及未通過的直接更新遭拒作證。
-- [ ] 2.2 （估 45 分鐘）完成免費方案預算與 Free publication and data controls 的配額查核。留存官方條款、日期、帳戶操作上界、保留版本儲存預算，測試付費或額度不可證明時停用發布與圖資服務。
+- [x] 2.2 （估 45 分鐘）完成免費方案預算與 Free publication and data controls 的配額查核。留存官方條款、日期、帳戶操作上界、保留版本儲存預算，測試付費或額度不可證明時停用發布與圖資服務。
 - [ ] 2.3 [after: 1.3, 2.1, 2.2] （估 55 分鐘）完成公開資料輸出閘門。用原始路徑、超大封裝、禁用欄位及缺授權 fixtures 驗證拒收，核對公開 artifact 無原始檔及 log 遮罩。
 - [ ] 2.4 [after: 2.3] （估 55 分鐘）建立最小排程，通過檢查後才用 GitHub Secrets 的限權 API Token 上傳並核對 R2 物件雜湊。以合法合成候選測試成功、缺件、超配額及不變資料。
 - [ ] 2.5 [after: 2.4] （估 55 分鐘）同一工作流內建立只更新 release.json 的候選提交，等待該 SHA 的檢查成功再推 main，設定 Cloudflare 只追蹤 main 上線。驗收未通過及基點變動時不推送，通過時核對同 SHA 的 Actions 與 Cloudflare 證據。

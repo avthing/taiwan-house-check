@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import worker, { createWorker } from '../worker';
 import type { Bindings } from '../worker';
+import { freeQuotaFixture } from './fixtures/free-quota';
 import { manifestFixture } from './fixtures/manifest';
 
 describe('發行版本與 API', () => {
@@ -16,7 +17,7 @@ describe('發行版本與 API', () => {
   it('GET /api/layers 回 200 與 Git 選定的發行清單', async () => {
     const manifest = manifestFixture();
     const get = vi.fn().mockResolvedValue({ json: async () => manifest });
-    const response = await app.request('/api/layers', {}, { RELEASES: { get } });
+    const response = await app.request('/api/layers', {}, { RELEASES: { get }, FREE_QUOTA_EVIDENCE: JSON.stringify(freeQuotaFixture()) });
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(await response.json()).toEqual(manifest);
@@ -25,7 +26,7 @@ describe('發行版本與 API', () => {
 
   it.each([null, {}, { releaseId: null }, { releaseId: '../other' }])('無效 Git 參照 %j 回 503 且不讀 R2', async (reference) => {
     const get = vi.fn();
-    const response = await createWorker(reference).request('/api/layers', {}, { RELEASES: { get } });
+    const response = await createWorker(reference).request('/api/layers', {}, { RELEASES: { get }, FREE_QUOTA_EVIDENCE: JSON.stringify(freeQuotaFixture()) });
     expect(response.status).toBe(503);
     expect(get).not.toHaveBeenCalled();
     expect(await response.json()).toEqual({ status: 'unavailable', reason: '目前未提供可用圖資。' });
@@ -41,7 +42,7 @@ describe('發行版本與 API', () => {
   ];
 
   it.each(unavailable)('%s 時圖層清單回 503', async (_name, bindings) => {
-    const response = await app.request('/api/layers', {}, bindings);
+    const response = await app.request('/api/layers', {}, { ...bindings, FREE_QUOTA_EVIDENCE: JSON.stringify(freeQuotaFixture()) });
     expect(response.status).toBe(503);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
