@@ -6,7 +6,7 @@ Visitors can compare Taipei transaction prices at a verified geographic precisio
 
 ### Requirement: Licensed transaction ingestion
 
-The pipeline SHALL ingest real batches only after verifying zero-cost access and rights for processing and publication. It SHALL normalize fields, count rejected rows by reason and produce repeatable results for a source version. Raw or restricted records SHALL stay outside Git, public artifacts and logs. The published payload SHALL pass the foundation path, size, field and licensing checks.
+The pipeline SHALL ingest real batches only after verifying zero-cost access and rights for processing and publication. It SHALL normalize fields, count rejected rows by reason and produce repeatable results for a source version. Raw or restricted records SHALL stay outside Git, public artifacts and logs. The published payload SHALL pass the foundation path, size, field and licensing checks. Published transaction data SHALL use versioned static assets. Oversized citywide point or vector outputs SHALL be split by area, grid or filter bin, or delivered as sharded PMTiles. Each static asset SHALL be smaller than 25 MiB (26,214,400 bytes), within the foundation limit of 20,000 assets for the entire deployment.
 
 #### Scenario: Repeatable batch
 
@@ -15,8 +15,8 @@ The pipeline SHALL ingest real batches only after verifying zero-cost access and
 
 #### Scenario: Blocked publication
 
-- **WHEN** a source requires payment, its rights are unconfirmed or the output contains restricted fields
-- **THEN** the candidate stays unpublished, development can use synthetic fixtures and the public layer reports unavailable when there is no valid previous release
+- **WHEN** a source requires payment, its rights are unconfirmed or the output contains restricted fields or exceeds the shared static asset limits
+- **THEN** the proposed release stays unpublished, development can use synthetic fixtures and the public layer reports unavailable when there is no valid previous release
 
 ### Requirement: Geocoding precision
 
@@ -76,7 +76,7 @@ The map SHALL offer only the released fixed calendar-year, total-price and build
 
 ### Requirement: Offline address and landmark search
 
-Search SHALL match only addresses and landmarks in the released offline index. Browser and Worker SHALL NOT call a geocoder at request time. A verified zero-cost TGOS integration SHALL be limited to offline batch ingestion with GitHub Actions Secrets.
+Search SHALL match only addresses and landmarks in the versioned static offline index. Browser and Worker SHALL NOT call a geocoder at request time. A verified zero-cost TGOS integration SHALL be limited to offline batch ingestion with GitHub Actions Secrets.
 
 #### Scenario: Indexed and missing queries
 

@@ -17,7 +17,7 @@ The map SHALL expose separate toggles for active faults, soil liquefaction and f
 
 The system SHALL display source facts and separate red, yellow or green classifications under approved mapping rules, or a neutral unknown state when evidence is unavailable. It SHALL NOT calculate or display a composite score. Liquefaction SHALL carry a restriction against site-specific design and flooding SHALL carry a disaster prevention and response use restriction.
 
-The browser SHALL classify the selected point using unsimplified vector query tiles at a fixed source maxzoom, independent of the visible zoom. The Worker SHALL stream published tiles without parsing large geometries per request.
+The browser SHALL classify the selected point using unsimplified vector query tiles at a fixed source maxzoom, independent of the visible zoom. The browser SHALL fetch query tiles from versioned static assets and perform the geometry query locally. Each static asset SHALL be smaller than 25 MiB (26,214,400 bytes), within the foundation limit of 20,000 assets for the entire deployment.
 
 #### Scenario: Covered point
 
@@ -48,11 +48,11 @@ The hazard pipeline SHALL use only free and authorized sources and preserve prov
 
 #### Scenario: Ground truth regression
 
-- **WHEN** a candidate release is compared against recorded official results for 20 to 30 Taipei locations at matching versions and scenarios
+- **WHEN** a proposed release is compared against recorded official results for 20 to 30 Taipei locations at matching versions and scenarios
 - **THEN** the comparison reports agreement per layer and lists mismatches by point, layer and source, retaining the previous validated release or using a verified fallback for a failing layer
 
-##### Example: candidate below the approved agreement cutoff
+##### Example: proposed release below the approved agreement cutoff
 
 - **GIVEN** a regression fixture with 24 comparable fault results and an approved minimum above 22 of 24
 - **WHEN** 22 results match the recorded official query
-- **THEN** that candidate does not qualify for graded publication
+- **THEN** that release does not qualify for graded publication

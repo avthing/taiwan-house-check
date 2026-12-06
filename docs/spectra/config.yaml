@@ -2,10 +2,10 @@ schema: spec-driven
 
 context: |
   台北市買房環境查詢地圖。桌機優先且手機可用，介面使用繁體中文。
-  前端為 React、TypeScript、Vite、MapLibre GL JS。第一版全程使用免費方案，Workers 採 Free，R2 僅在 Standard 免費額度且能確保零支出時啟用。
-  正式版本唯一來源為 Git 版控的 release.json。Worker 按該版本從 R2 releases/<id>/ 串流固定物件。實價預先分箱，風險幾何與設施距離在前端查詢，搜尋只讀離線索引。
+  前端為 React、TypeScript、Vite、MapLibre GL JS。第一版採 Workers Free 與靜態資產，不綁付款方式，不引入外部物件儲存或資料庫服務。
+  正式版本唯一來源為 Git 版控的 release.json。圖資以版本化的靜態路徑發布，單檔小於 25 MiB（26,214,400 bytes），每版最多 20,000 個資產。z15 PMTiles 以兩片靜態資產及 Worker Range 提供。實價預先分箱，風險幾何與設施距離在前端查詢，搜尋只讀離線索引。
   僅使用政府開放資料與 OpenStreetMap。禁止爬取第三方網站。採用前驗證零費用、可重製、快取及公開散布的條件。付費、有償授權、額度不足或未驗證的來源與功能須停用或降級。
-  main 啟用分支保護與必過檢查。排程由 GitHub Actions 在同一工作流先驗證，才用 GitHub Secrets 的限權 API Token 上傳核可圖資並推送已通過檢查的提交。Cloudflare 上線只由 GitHub push 觸發 Git 整合，回復走 Git revert。
+  GitHub Actions 先驗證再建置，PR 只做驗證，只有 main 全綠後才由 Actions 使用 GitHub Secrets 部署 Cloudflare。排程先產生並驗證資料，部署使用 main 內已核可的發行參照。分支保護最後啟用，回復走 Git revert。
   不做帳號，收藏使用 localStorage。日照模擬留到第二階段。
   Commit 採 [TAG] 繁體中文描述，不加 AI 署名。文件用繁體中文，spec 依 Spectra 規則用英文。
 

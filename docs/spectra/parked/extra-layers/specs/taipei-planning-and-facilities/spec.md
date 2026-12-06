@@ -6,7 +6,7 @@ Visitors can browse verified facility records and authoritative planning layers 
 
 ### Requirement: Facility coverage disclosure
 
-The map SHALL show published government and OpenStreetMap facility records by category. Each layer SHALL use the foundation manifest with source, license, source update date, coverage exclusions and usageNotice. Only verified free sources SHALL supply published records. A missing facility record SHALL NOT be presented as evidence of absence.
+The map SHALL show published government and OpenStreetMap facility records by category. Each layer SHALL use the foundation manifest with source, license, source update date, coverage exclusions and usageNotice. Only verified free sources SHALL supply published records. Approved datasets SHALL use versioned static assets, splitting large geometries into bounded files or PMTiles shards. Each static asset SHALL be smaller than 25 MiB (26,214,400 bytes), within the foundation limit of 20,000 assets for the entire deployment. A missing facility record SHALL NOT be presented as evidence of absence.
 
 #### Scenario: Partial facility inventory
 

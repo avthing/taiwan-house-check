@@ -18,4 +18,4 @@
 ## Impact
 
 - 關聯 `src/` 的地圖與摘要卡、前端圖磚查詢、災害圖資管線及測試。
-- 在 `scaffold-and-cicd` 後套用，沿用其 manifest、免費條件及發布工作流。完成摘要卡後，`amenity-transit-school` 才可接上摘要。
+- 在 `scaffold-and-cicd` 後套用，沿用其 manifest、版本化靜態資產及 GitHub Actions 發布工作流。完成摘要卡後，`amenity-transit-school` 才可接上摘要。

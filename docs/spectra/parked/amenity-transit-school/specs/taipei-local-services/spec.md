@@ -6,7 +6,7 @@ Residents can browse Taipei amenities and transport stops, and inspect nearby fa
 
 ### Requirement: Amenity and transport layers
 
-The map SHALL expose separate categories for convenience stores, supermarkets, hospitals, parks, metro exits, YouBike stations and bus stops. Every category SHALL use the foundation manifest for source, license, source update date, coverage, status and usageNotice. The map SHALL publish only verified free sources and draw point symbols in a MapLibre symbol layer.
+The map SHALL expose separate categories for convenience stores, supermarkets, hospitals, parks, metro exits, YouBike stations and bus stops. Every category SHALL use the foundation manifest for source, license, source update date, coverage, status and usageNotice. The map SHALL publish only verified free sources as versioned static assets and draw point symbols in a MapLibre symbol layer. Oversized facility or school boundary data SHALL be split into bounded files or PMTiles shards. Each static asset SHALL be smaller than 25 MiB (26,214,400 bytes), within the foundation limit of 20,000 assets for the entire deployment.
 
 #### Scenario: Choose a facility category
 

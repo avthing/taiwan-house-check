@@ -49,3 +49,9 @@ z15 使用 `--maxzoom=15 --download-threads=2` 實際裁切。`pmtiles verify` �
 兩案都應讓 Git 只追蹤小型版本指標、來源、裁切參數及雜湊，並在 CI 以核可來源產生或取得已驗證二進位檔。若每版把 z15 直接提交 Git，單檔約 25.26 MiB 的更新可能持續累積在歷史。預算須包含保留版本，回退也須驗證舊版檔案仍可用。 [GitHub 儲存庫大小建議](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github)
 
 選定方案後，需在 Spectra 調整 R2 物件路徑、發行指標、免費預算、資料發布閘門與回復驗收。若採 Pages 託管底圖，2.6 應驗證 GitHub Pages 資料發布與 Cloudflare 應用部署如何綁定同一發行版本。另需確認目前「政府開放資料及 OSM」的來源政策如何涵蓋 Protomaps 隨附的 Natural Earth 與 ESA WorldCover，以及發布閘門如何檢查 OSM `buildings` 層可能包含的公開門牌欄位。本次完成的是來源及尺寸驗證，正式發布須先確認這些條件。
+
+## 決策結果（2026-12-07）
+
+採 Cloudflare Workers 靜態資產託管台北 z15 底圖。實測原檔為 26,489,634 bytes，拆成兩個接近等分的版本化分片，估計各約 12.6 MiB。發布門檻為每個靜態資產嚴格小於 25 MiB（26,214,400 bytes）。Worker 依分片清單處理單片與跨片 Range。
+
+GitHub Actions 先驗證再建置，只有 main 全綠才部署至 Cloudflare。版本由 Git 中的 `release.json` 選擇，回滾使用 `git revert`。GitHub Pages 不採用。

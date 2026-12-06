@@ -17,5 +17,5 @@
 
 ## Impact
 
-- 涵蓋 `src/` 擴充圖層、Worker 圖資回應、資料轉換、共用發行 metadata 及測試。
+- 涵蓋 `src/` 擴充圖層、版本化靜態資產、資料轉換、共用發行 metadata 及測試。
 - 在 `scaffold-and-cicd` 後套用，沿用其共用底圖、manifest 與免費發行契約。可與 `amenity-transit-school` 獨立實作。

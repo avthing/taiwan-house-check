@@ -6,7 +6,7 @@
 
 - 對齊地圖與 DISCLAIMER.md 的說明，照共用 manifest 公開各圖層用途、來源、授權、更新日期、覆蓋及可用性。
 - 完成桌機優先的手機操作、瀏覽器本機收藏與縮放載入限制。
-- 將各來源排程接上 scaffold 的免費 Git 發布流程，驗收受限資料防護、失敗保留與 Git revert。
+- 將各來源排程接上 scaffold 的 GitHub Actions 靜態資產發布流程，驗收受限資料防護、失敗保留與 Git revert。
 
 ## Capabilities
 

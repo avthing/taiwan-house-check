@@ -18,4 +18,4 @@
 ## Impact
 
 - 涵蓋 `src/` 的地圖與點位摘要、前端距離及學區查詢、設施與學區轉換腳本及測試。
-- 在 `scaffold-and-cicd` 與 `risk-layers` 後套用。2.4 接摘要前須完成 `risk-layers` 2.2，共用 manifest 和摘要卡容器。公園使用已查核的點位或 OSM，不依賴 `extra-layers`。
+- 在 `scaffold-and-cicd` 與 `risk-layers` 後套用。2.4 接摘要前須完成 `risk-layers` 2.2，共用 manifest、版本化靜態資產及摘要卡容器。公園使用已查核的點位或 OSM，不依賴 `extra-layers`。

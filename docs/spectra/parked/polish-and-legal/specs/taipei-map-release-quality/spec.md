@@ -44,28 +44,28 @@ The system SHALL enforce configured viewport and zoom loading limits and disclos
 
 ### Requirement: Scheduled data releases
 
-GitHub Actions SHALL integrate eligible sources with the foundation release workflow. The workflow SHALL enforce free capacity and the shared public output controls, and update the Git-tracked release.json only for a fully verified release. Failed refreshes SHALL preserve the last valid snapshot. Rollback SHALL use the protected Git revert path.
+GitHub Actions SHALL integrate eligible sources with the foundation release workflow. The workflow SHALL enforce free capacity and the shared public output controls, and update the Git-tracked release.json only for a fully verified release. GitHub Actions SHALL deploy versioned static assets only after validation passes on main. Large datasets SHALL be split into bounded files or PMTiles shards. Each static asset SHALL be smaller than 25 MiB (26,214,400 bytes), within the foundation limit of 20,000 assets for the entire deployment. Failed refreshes SHALL preserve the last valid snapshot. Rollback SHALL use the protected Git revert path.
 
 #### Scenario: Validated refresh
 
 - **WHEN** a scheduled run produces changed eligible data and all release checks pass
-- **THEN** the workflow updates release.json on main and the deployed Worker serves that version's verified R2 objects
+- **THEN** GitHub Actions deploys the version selected by release.json on main and the public manifest resolves that version's verified static assets
 
 #### Scenario: Invalid refresh preserves the previous release
 
 - **WHEN** a source or validation step fails after a previously valid release
 - **THEN** the current published snapshot remains active and the workflow records the failing step without exposing credentials
 
-##### Example: invalid candidate
+##### Example: invalid proposed refresh
 
-- **GIVEN** release R1 is active and candidate R2 contains an unlicensed layer
+- **GIVEN** release v1 is active and proposed release v2 contains an unlicensed layer
 - **WHEN** the scheduled release check runs
-- **THEN** R1 remains active and R2 does not trigger production deployment
+- **THEN** v1 remains active and v2 does not trigger production deployment
 
 #### Scenario: Restricted output is contained
 
-- **WHEN** a source refresh includes a private field, an output outside the allowed path, or an oversized fixture
-- **THEN** the workflow rejects the candidate, publishes no raw or restricted artifacts and exposes only sanitized logs
+- **WHEN** a source refresh includes a private field, an output outside the allowed path, or a fixture above an asset size or count limit
+- **THEN** the workflow rejects the proposed release, publishes no raw or restricted artifacts and exposes only sanitized logs
 
 #### Scenario: A validated release is reverted
 
