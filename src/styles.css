@@ -1,0 +1,70 @@
+:root {
+  font-family: system-ui, "Microsoft JhengHei", sans-serif;
+  color: #153b43;
+  background: #f5f8f6;
+  --surface: #fff;
+  --line: #c7d9d6;
+  --map: #e4efed;
+  --focus: #00695c;
+}
+
+html, body { overflow-x: clip; }
+body { margin: 0; }
+
+main {
+  max-width: 100rem;
+  margin-inline: auto;
+  padding: clamp(0.75rem, 3vw, 2rem);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+h1 { margin: 0; font-size: clamp(1.25rem, 3vw, 1.75rem); }
+
+header button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible, canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+button:disabled { opacity: 0.6; cursor: default; }
+
+.map-frame {
+  position: relative;
+  min-height: 20rem;
+  height: 74dvh;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  overflow: clip;
+  background-color: var(--map);
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 2rem 2rem;
+}
+
+.map-canvas { position: absolute; inset: 0; }
+
+.map-status, .map-position {
+  position: absolute;
+  left: 0.75rem;
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.25rem;
+  background: var(--surface);
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+
+.map-status { top: 0.75rem; max-width: calc(100% - 5rem); }
+.map-position { bottom: 0.75rem; font-variant-numeric: tabular-nums; }
