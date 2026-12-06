@@ -1,20 +1,24 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+context: |
+  台北市買房環境查詢地圖。桌機優先且手機可用，介面使用繁體中文。
+  前端為 React、TypeScript、Vite、MapLibre GL JS。後端為 Cloudflare Workers（Hono）、R2（PMTiles、GeoJSON）與 D1。
+  僅使用政府開放資料與 OpenStreetMap。禁止爬取第三方網站。資料是否可重製、快取或公開散布須以來源條款查證。
+  Cloudflare 上線只由 GitHub push 觸發 Git 整合。資料管線由 GitHub Actions 排程。憑證以 GitHub Secrets 或環境變數引用。
+  不做帳號，收藏使用 localStorage。日照模擬留到第二階段。
+  Commit 採 [TAG] 繁體中文描述，不加 AI 署名。文件用繁體中文，spec 依 Spectra 規則用英文。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - 清楚列出能力與 change 的相依關係。
+    - 把跨 change 的範圍邊界與已核准的取捨寫清楚。
+  specs:
+    - 每個圖層須提供資料來源、授權與來源更新日期，並標示資料缺口。
+    - 用可觀察的情境驗收畫面行為與降級結果。
+  design:
+    - 清楚列出實作允許範圍、禁止觸碰範圍與必要驗收項目。
+    - 資料調查標為未證實的項目須有驗證條件、證據及降級方案。
+  tasks:
+    - 每個 change 最多 15 個任務，單一任務估時最多 60 分鐘，並有可獨立查核的結果。
+    - 數據門檻如未核定，標為建議值並列出實測方式與待確認決策。
+    - 每個需求至少對應一個驗收案例。前後相依任務使用 Spectra 的 after 標記。

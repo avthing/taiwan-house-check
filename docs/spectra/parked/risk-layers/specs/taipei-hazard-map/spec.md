@@ -1,0 +1,51 @@
+## Purpose
+
+Visitors can inspect separate official hazard layers and read the evidence available at a Taipei location.
+
+## ADDED Requirements
+
+### Requirement: Hazard overlays
+
+The map SHALL expose separate toggles for active faults, soil liquefaction and flood potential, with source, license, source update date and coverage status for each published layer. The flood layer SHALL identify the selected rainfall scenario and retain its original units.
+
+#### Scenario: Independent layers
+
+- **WHEN** a visitor toggles liquefaction while viewing the flood layer
+- **THEN** only the liquefaction visibility changes and the flood scenario remains selected
+
+### Requirement: Location hazard summary
+
+The system SHALL display source facts and separate red, yellow or green classifications under approved mapping rules, or a neutral unknown state when evidence is unavailable. It SHALL NOT calculate or display a composite score. Liquefaction SHALL carry a restriction against site-specific design and flooding SHALL carry a disaster prevention and response use restriction.
+
+#### Scenario: Covered point
+
+- **WHEN** a visitor selects a Taipei point with a known source result
+- **THEN** the card shows each hazard result and color separately, both usage restrictions, and no composite score
+
+#### Scenario: Missing result
+
+- **WHEN** a source times out, has no verified coverage, or has only a visual overlay
+- **THEN** the corresponding row displays an unknown state and does not render a green classification
+
+##### Example: low and unknown in the same card
+
+| Input | Expected Output |
+| --- | --- |
+| Liquefaction class Low in a covered polygon, approved Low-to-green mapping | Green liquefaction row labeled Low |
+| Fault WMS image without verified point-query coverage | Neutral fault row labeled Unknown |
+| Flood depth intentionally omitted by a source display cutoff | No displayed depth for the selected scenario, with the omission explained |
+
+### Requirement: Official hazard comparison
+
+The hazard pipeline SHALL preserve provenance for comparable official point checks. A layer and scenario SHALL qualify for graded publication only after meeting the approved sample and agreement criteria.
+
+#### Scenario: Ground truth regression
+
+- **WHEN** a candidate release is compared against recorded official results for 20 to 30 Taipei locations at matching versions and scenarios
+- **THEN** the comparison reports agreement per layer and lists mismatches by point, layer and source, retaining the previous validated release or using a verified fallback for a failing layer
+
+##### Example: candidate below the approved agreement cutoff
+
+- **GIVEN** a regression fixture with 24 comparable fault results and an approved minimum above 22 of 24
+- **WHEN** 22 results match the recorded official query
+- **THEN** that candidate does not qualify for graded publication
