@@ -23,6 +23,15 @@
 
 初始 `release.json` 的 `releaseId` 是 `null`。Worker 以這份 Git 檔案選擇正式版本，使用 R2 保存版本物件，本批無 D1 綁定或依賴。尚無發行版本或無法證明零支出時，`/api/health` 回 200，`/api/layers` 回 503，地圖保留平移和縮放。
 
+本機底圖預覽使用 `data/cache/scaffold-and-cicd-1.2/taipei-20261206-z15.pmtiles`。檔案保留在快取目錄，Vite 開發伺服器會從原路徑提供 HTTP Range 讀取。
+在專案根目錄的 `.env.local`（已由 Git 忽略）加入下列設定，再重啟前端 Vite。
+
+```dotenv
+VITE_DEV_BASEMAP_URL=/data/cache/scaffold-and-cicd-1.2/taipei-20261206-z15.pmtiles
+```
+
+移除變數並重啟 Vite 即可回到空白底圖。預覽的字型和圖示使用 Protomaps 官方資產，正式版需自行託管並保留 SIL OFL 和 MIT 授權。
+
 ### 免費方案與配額查核
 
 查證日期為 2026-12-06，台北時間。下列額度為服務商公開條件，實際帳戶資格與用量上界仍待驗證。

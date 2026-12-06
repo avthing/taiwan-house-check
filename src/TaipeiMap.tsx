@@ -1,11 +1,44 @@
-import { Map, NavigationControl } from 'maplibre-gl';
-import type { LngLatLike } from 'maplibre-gl';
+/// <reference types="vite/client" />
+
+import { Map, NavigationControl, addProtocol, removeProtocol } from 'maplibre-gl';
+import type { LngLatLike, StyleSpecification } from 'maplibre-gl';
+import { Protocol } from 'pmtiles';
+import { layers, namedTheme } from 'protomaps-themes-base';
 import { useEffect, useRef, useState } from 'react';
 
 const taipeiCenter = [121.5654, 25.038] satisfies LngLatLike;
 const taipeiZoom = 11;
 
+function getLocalBasemapUrl(value: string | undefined) {
+  const path = value?.trim();
+  if (!path || !URL.canParse(path, window.location.origin)) return;
+  const url = new URL(path, window.location.origin);
+  if (url.origin === window.location.origin) return url.href;
+}
+
+function createBasemapStyle(url: string): StyleSpecification {
+  const assets = 'https://protomaps.github.io/basemaps-assets';
+  return {
+    version: 8,
+    glyphs: `${assets}/fonts/{fontstack}/{range}.pbf`,
+    sprite: `${assets}/sprites/v4/light`,
+    sources: {
+      basemap: {
+        type: 'vector',
+        url: `pmtiles://${url}`,
+        attribution: [
+          '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+          '<a href="https://github.com/protomaps/basemaps">Protomaps</a>',
+          '<a href="https://esa-worldcover.org/en/data-access#citation">© ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium</a>',
+        ].join(' · '),
+      },
+    },
+    layers: layers('basemap', namedTheme('light'), { lang: 'zh-Hant' }),
+  };
+}
+
 export function TaipeiMap() {
+  const basemapUrl = import.meta.env.DEV ? getLocalBasemapUrl(import.meta.env.VITE_DEV_BASEMAP_URL) : undefined;
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<Map>(null);
   const [camera, setCamera] = useState({ lng: taipeiCenter[0], lat: taipeiCenter[1], zoom: taipeiZoom });
@@ -27,11 +60,15 @@ export function TaipeiMap() {
 
     let instance: Map;
     try {
+      const style: StyleSpecification = basemapUrl
+        ? createBasemapStyle(basemapUrl)
+        : { version: 8, sources: {}, layers: [] };
+      if (basemapUrl) addProtocol('pmtiles', new Protocol().tile);
       instance = new Map({
         container: container.current,
         center: taipeiCenter,
         zoom: taipeiZoom,
-        style: { version: 8, sources: {}, layers: [] },
+        style,
         interactive: true,
         dragPan: true,
         scrollZoom: true,
@@ -43,6 +80,7 @@ export function TaipeiMap() {
         },
       });
     } catch {
+      if (basemapUrl) removeProtocol('pmtiles');
       setMapFailed(true);
       return;
     }
@@ -57,8 +95,13 @@ export function TaipeiMap() {
     return () => {
       map.current = null;
       instance.remove();
+      if (basemapUrl) removeProtocol('pmtiles');
     };
-  }, []);
+  }, [basemapUrl]);
+
+  const mapStatus = mapFailed
+    ? '目前無法啟動地圖，請確認瀏覽器支援 WebGL。'
+    : basemapUrl ? '本機底圖預覽。' : '目前未提供底圖。你仍可平移及縮放。';
 
   return (
     <main>
@@ -71,7 +114,7 @@ export function TaipeiMap() {
       <section aria-label="台北市地圖" className="map-frame">
         <div ref={container} className="map-canvas" />
         <p className="map-status" role="status">
-          {mapFailed ? '目前無法啟動地圖，請確認瀏覽器支援 WebGL。' : '目前未提供底圖。你仍可平移及縮放。'}
+          {mapStatus}
           {releaseUnavailable && ' 目前也未提供可用圖層。'}
         </p>
         {!mapFailed && (
