@@ -55,3 +55,7 @@ Workers Free 的公開上限為每帳戶每天 100,000 次 Worker 請求，每�
 
 - 免費額度或條款可能調整，上線前須重核官方條款並留存日期，額度無法證明時維持停用。
 - 靜態資產來源可能須搬運整片才能回小段，須量測公開版的讀取放大及 CPU。跨片 Range 須核對位元組和回應標頭。
+
+## 2026-12-07 本機優先備註（ingest）
+
+Barry 決定先在本機跑通再上線（「先本地開發 跑通再說吧 不要一直想著上限」）。任務 3.3（免費額度驗證）、2.4 至 2.6（部署與 GitHub Secrets）、3.4（分支保護）因此**延後而非取消**，重啟條件：本機 UX 驗收通過（見 `local-multilayer-prototype` 4.2），且 Barry 提供 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID` 至 GitHub Secrets。仍適用「Cloudflare 一律走 GitHub 觸發部署、禁止手動部署」。本機版的 Worker、manifest、PMTiles Range 與公開輸出閘門已由 `local-multilayer-prototype` 實作並驗證。逐棟與 POI 資料量增加後，3.3 須重新量測檔數與大小。
