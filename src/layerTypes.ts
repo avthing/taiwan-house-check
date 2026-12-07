@@ -1,0 +1,256 @@
+import type { LayerEntry, LayerManifest, LayerScenario } from '../worker/manifest';
+
+export type { LayerEntry, LayerManifest, LayerScenario };
+
+export type PanelCategoryId = 'district' | 'hazard' | 'transit' | 'living' | 'nimby';
+
+export type PanelCategoryDefinition = {
+  id: PanelCategoryId;
+  label: string;
+  drawerTitle: string;
+  plannedItems: readonly string[];
+};
+
+/** 左側功能列五大分類定義（按任務書固定順序）。 */
+export const PANEL_CATEGORIES: readonly PanelCategoryDefinition[] = [
+  {
+    id: 'district',
+    label: '行政區',
+    drawerTitle: '行政區',
+    plannedItems: ['臺北市行政區界', '各行政區住宅均價', '逐棟成屋成交'],
+  },
+  {
+    id: 'hazard',
+    label: '自然現象',
+    drawerTitle: '自然現象',
+    plannedItems: ['降雨積水模擬圖', '活動斷層分布圖', '活動斷層地質敏感區', '初級土壤液化潛勢'],
+  },
+  {
+    id: 'transit',
+    label: '交通',
+    drawerTitle: '交通服務',
+    plannedItems: ['臺北捷運車站出入口', 'YouBike 2.0 站點', '臺北市公車站牌（視授權而定）'],
+  },
+  {
+    id: 'living',
+    label: '醫療與生活',
+    drawerTitle: '醫療與生活',
+    plannedItems: ['醫院與診所', '便利商店', '超市量販', '臺北市公園'],
+  },
+  {
+    id: 'nimby',
+    label: '嫌惡設施',
+    drawerTitle: '嫌惡設施',
+    plannedItems: ['加油站與加氣站', '土壤及地下水污染場址', '變電所', '殯儀館與焚化廠'],
+  },
+] as const;
+
+export function isPanelCategoryId(value: unknown): value is PanelCategoryId {
+  return value === 'district' || value === 'hazard' || value === 'transit' || value === 'living' || value === 'nimby';
+}
+
+export type PanelGroupId = PanelCategoryId;
+
+export type LegendSwatch = {
+  label: string;
+  color: string;
+  dashed?: boolean;
+  line?: boolean;
+  border?: string;
+};
+
+export type LayerLegend = {
+  unit?: string;
+  note?: string;
+  items: readonly LegendSwatch[];
+};
+
+/** 依圖層 ID 回傳對應圖例定義。 */
+export function getLayerLegend(layerId: string): LayerLegend | null {
+  switch (layerId) {
+    case 'district-boundary':
+      return {
+        items: [
+          { label: '臺北市行政區界', color: '#4a6b82', line: true },
+          { label: '滑過高亮區界', color: '#0284c7', line: true },
+        ],
+      };
+    case 'active-fault':
+      return {
+        items: [
+          { label: '活動斷層線', color: '#d32f2f', dashed: true },
+        ],
+      };
+    case 'fault-sensitive-zone':
+      return {
+        items: [
+          { label: '活動斷層地質敏感區', color: 'rgba(230, 81, 0, 0.45)', border: '#bf360c' },
+        ],
+      };
+    case 'soil-liquefaction':
+      return {
+        items: [
+          { label: '高潛勢', color: '#e53935' },
+          { label: '中潛勢', color: '#fdd835', border: '#c7a500' },
+          { label: '低潛勢', color: '#43a047' },
+        ],
+      };
+    case 'flood-potential':
+      return {
+        unit: '積水深度（m，保留來源原級別）',
+        note: '來源不顯示 0.15 m（15 cm）以下積水範圍',
+        items: [
+          { label: '0.15–0.30 m', color: '#90caf9' },
+          { label: '0.30–0.50 m', color: '#42a5f5' },
+          { label: '0.50–1.00 m', color: '#1e88e5' },
+          { label: '1.00–2.00 m', color: '#5e35b1' },
+          { label: '2.00 m 以上', color: '#311b92' },
+        ],
+      };
+    case 'district-price':
+      return {
+        unit: '萬元／坪（近 4 季住宅成屋均價）',
+        items: [
+          { label: '65 萬以下', color: '#e8f5e9', border: '#81c784' },
+          { label: '65–80 萬', color: '#a5d6a7', border: '#66bb6a' },
+          { label: '80–95 萬', color: '#ffe082', border: '#ffb300' },
+          { label: '95–110 萬', color: '#ffab91', border: '#f4511e' },
+          { label: '110 萬以上', color: '#e57373', border: '#c62828' },
+        ],
+      };
+    case 'price-points':
+      return {
+        unit: '萬元／坪（6 級分位切點；zoom 13–14.5 叢集，zoom ≥ 14.5 建物圖示，zoom ≥ 16 價格標籤）',
+        note: '本機驗證版：僅顯示近 4 季住宅成屋，預售屋未納入；標記前綴「※」代表僅有特殊交易，可能偏離市價',
+        items: [
+          { label: '55 萬以下', color: '#66bb6a', border: '#2e7d32' },
+          { label: '55–65 萬', color: '#9ccc65', border: '#558b2f' },
+          { label: '65–75 萬', color: '#d4e157', border: '#9e9d24' },
+          { label: '75–90 萬', color: '#ffca28', border: '#d97706' },
+          { label: '90–105 萬', color: '#ff8a65', border: '#ea580c' },
+          { label: '105 萬以上', color: '#e53935', border: '#c62828' },
+          { label: '※ 僅特殊交易', color: '#b0bec5', border: '#546e7a' },
+        ],
+      };
+    case 'poi-mrt-exits':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 顯示方框圖示；點擊可看名稱與來源',
+        items: [
+          { label: '[M+] 捷運無障礙出口', color: '#0369a1' },
+          { label: '[M] 一般捷運出口', color: '#0284c7' },
+        ],
+      };
+    case 'poi-youbike':
+      return {
+        note: '僅提供靜態站點位置，不即時查餘車；zoom 13–15 圓點，zoom ≥ 15 圓形圖示',
+        items: [
+          { label: '[U] YouBike 2.0 站點', color: '#d97706' },
+        ],
+      };
+    case 'poi-bus-stops':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 膠囊圖示（自動避讓）；點擊看站名',
+        items: [
+          { label: '[公] 公車站牌（OSM）', color: '#0f766e' },
+        ],
+      };
+    case 'poi-medical':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 方框／圓形圖示；點擊看院所名稱',
+        items: [
+          { label: '[+] 醫院（方框）', color: '#dc2626' },
+          { label: '[診] 診所（圓形）', color: '#e11d48' },
+        ],
+      };
+    case 'poi-stores':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 依業態顯示不同幾何圖示（自動避讓）',
+        items: [
+          { label: '[超] 便利商店（方框）', color: '#ea580c' },
+          { label: '[市] 超市（菱形）', color: '#059669' },
+          { label: '[場] 傳統市場（六角）', color: '#92400e' },
+        ],
+      };
+    case 'poi-parks':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 依類別顯示圖示；點擊看設施名稱與類別',
+        items: [
+          { label: '[園] 公園（圓形）', color: '#16a34a' },
+          { label: '[綠] 綠地（菱形）', color: '#15803d' },
+          { label: '[廣] 廣場（方框）', color: '#0f766e' },
+        ],
+      };
+    case 'poi-fuel':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 三角警示圖示；點擊看站名與來源',
+        items: [
+          { label: '[油] 加油站（三角）', color: '#7c3aed' },
+          { label: '[氣] 加氣站（三角）', color: '#4338ca' },
+        ],
+      };
+    case 'poi-nimby-facilities':
+      return {
+        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 菱形／八角警示圖示；僅含公開設施點位',
+        items: [
+          { label: '[電] 變電所（菱形）', color: '#b45309' },
+          { label: '[殯] 殯葬設施（八角）', color: '#475569' },
+          { label: '[廢] 焚化／廢棄物場（八角）', color: '#991b1b' },
+        ],
+      };
+    default:
+      return null;
+  }
+}
+
+/** 決定圖層應歸屬哪個側欄分類（底圖與純搜尋索引不列在疊圖面板中）。 */
+export function resolvePanelGroup(layer: LayerEntry): PanelCategoryId | null {
+  if (layer.group === 'basemap' || layer.id === 'basemap') return null;
+  if (layer.group === 'search' || layer.id === 'address-search') return null;
+  if (layer.group === 'boundary' || layer.group === 'price') return 'district';
+  if (layer.group === 'flood' || layer.group === 'geology') return 'hazard';
+  if (layer.group === 'transit') return 'transit';
+  if (layer.group === 'living') return 'living';
+  if (layer.group === 'nimby') return 'nimby';
+  if (layer.id.includes('boundary') || layer.id.includes('price')) return 'district';
+  if (layer.id.includes('flood') || layer.id.includes('fault') || layer.id.includes('liquefaction')) return 'hazard';
+  if (layer.id.includes('mrt') || layer.id.includes('youbike') || layer.id.includes('bus') || layer.id.includes('transit')) return 'transit';
+  if (layer.id.includes('medical') || layer.id.includes('hospital') || layer.id.includes('park') || layer.id.includes('store') || layer.id.includes('supermarket') || layer.id.includes('living')) return 'living';
+  if (layer.id.includes('nimby') || layer.id.includes('gas') || layer.id.includes('pollution') || layer.id.includes('substation') || layer.id.includes('funeral')) return 'nimby';
+  return null;
+}
+
+export function getLayerDisplayName(layer: LayerEntry): string {
+  if (layer.title) return layer.title;
+  const fallback: Record<string, string> = {
+    'district-boundary': '行政區界',
+    'active-fault': '1/25,000 臺灣活動斷層分布圖',
+    'fault-sensitive-zone': '活動斷層地質敏感區',
+    'soil-liquefaction': '初級土壤液化潛勢',
+    'flood-potential': '臺北市降雨積水模擬圖',
+    'district-price': '臺北市各行政區住宅均價',
+    'price-points': '逐棟成交',
+    'poi-mrt-exits': '臺北捷運出入口',
+    'poi-youbike': 'YouBike 2.0 站點',
+    'poi-bus-stops': '臺北市公車站牌',
+    'poi-medical': '醫院與診所',
+    'poi-stores': '超商、超市與市場',
+    'poi-parks': '臺北市公園綠地',
+    'poi-fuel': '加油站與加氣站',
+    'poi-nimby-facilities': '變電所、殯葬與廢棄物設施',
+  };
+  return fallback[layer.id] ?? layer.id;
+}
+
+export function isLayerInteractive(layer: LayerEntry): boolean {
+  if (layer.status === 'unavailable' || layer.status === 'unknown') return false;
+  return Boolean(layer.dataUrl || (layer.scenarios && layer.scenarios.length > 0));
+}
+
+export function statusLabel(status: LayerEntry['status']): string {
+  switch (status) {
+    case 'available': return '可用';
+    case 'degraded': return '部分可用';
+    case 'unavailable': return '暫停提供';
+    case 'unknown': return '狀態未明';
+  }
+}
