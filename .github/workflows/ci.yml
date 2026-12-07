@@ -1,0 +1,59 @@
+name: CI Validation and Release Gate
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate, Build and Check Assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Check public output gate
+        run: npm run check:public-output
+
+      - name: Build application
+        run: npm run build
+
+      - name: Check static assets limits
+        run: npm run check:assets
+
+  deploy:
+    name: Release Deploy Gate (Skeleton for Task 2.5)
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify release gate preconditions
+        env:
+          HAS_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          echo "main 分支必過驗證已全數通過，已保留部署條件骨架（正式部署串接將於任務 2.5 啟用）。"
+          echo "Secrets 設定狀態：CLOUDFLARE_API_TOKEN=${HAS_CLOUDFLARE_API_TOKEN}, CLOUDFLARE_ACCOUNT_ID=${HAS_CLOUDFLARE_ACCOUNT_ID}"

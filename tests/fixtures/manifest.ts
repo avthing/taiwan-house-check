@@ -6,7 +6,7 @@ export function manifestFixture(releaseId = 'taipei-001'): LayerManifest {
     releaseId,
     layers: [{
       id: 'basemap',
-      dataUrl: `/api/releases/${releaseId}/taipei.pmtiles`,
+      dataUrl: `/data/${releaseId}/taipei.pmtiles`,
       status: 'available',
       reason: null,
       usageNotice: '僅供環境概覽，勿作為買賣或建築決策依據。',

@@ -11,9 +11,16 @@ const dateTime = z.iso.datetime({ offset: true });
 export const releaseIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 const layerIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/);
 const filenamePattern = /^[a-z0-9][a-z0-9._-]{0,127}\.(?:pmtiles|geojson|json)$/;
+const nestedPublicPathPattern = /^[a-z0-9][a-z0-9._-]{0,63}(?:\/[a-z0-9][a-z0-9._-]{0,127})*\.(?:pmtiles|geojson|json)$/;
+const internalWmsPrefix = '/api/wms/gsmma?';
 
 export function isPublicFilename(filename: string): boolean {
   return filename !== 'manifest.json' && filenamePattern.test(filename);
+}
+
+function isPublicRelativeAssetPath(relPath: string): boolean {
+  if (relPath === 'manifest.json' || relPath.includes('..')) return false;
+  return filenamePattern.test(relPath) || nestedPublicPathPattern.test(relPath);
 }
 
 const sourceSchema = z.object({
@@ -27,9 +34,19 @@ const sourceSchema = z.object({
 
 const reasonSchema = z.object({ code: layerIdSchema, message: localized });
 
+const scenarioSchema = z.object({
+  id: layerIdSchema,
+  label: nonEmpty,
+  unit: nonEmpty,
+  dataUrl: nonEmpty,
+});
+
 const layerSchema = z.object({
   id: layerIdSchema,
+  title: localized.optional(),
+  group: z.enum(['basemap', 'boundary', 'flood', 'geology', 'price', 'search', 'transit', 'living', 'nimby']).optional(),
   dataUrl: nonEmpty.nullable(),
+  scenarios: z.array(scenarioSchema).min(1).optional(),
   status: z.enum(['available', 'degraded', 'unavailable', 'unknown']),
   reason: reasonSchema.nullable(),
   usageNotice: localized,
@@ -55,16 +72,37 @@ export const manifestSchema = z.object({
 });
 
 export type LayerManifest = z.infer<typeof manifestSchema>;
+export type LayerEntry = LayerManifest['layers'][number];
+export type LayerScenario = NonNullable<LayerEntry['scenarios']>[number];
+
+function hasCompleteLicenses(layer: LayerEntry): boolean {
+  return layer.sources.length > 0 && layer.sources.every((source) => Boolean(source.licenseId && source.licenseUrl));
+}
+
+function isValidVersionedDataUrl(url: string, prefix: string): boolean {
+  return url.startsWith(prefix) && isPublicRelativeAssetPath(url.slice(prefix.length));
+}
 
 export function validateManifest(input: unknown, releaseId: string, approvedExternalUrls: ReadonlySet<string> = new Set()): LayerManifest | null {
   const parsed = manifestSchema.safeParse(input);
   if (!parsed.success || parsed.data.releaseId !== releaseId) return null;
 
-  const prefix = `/api/releases/${releaseId}/`;
+  const prefix = `/data/${releaseId}/`;
   for (const layer of parsed.data.layers) {
+    if (layer.scenarios) {
+      if (!hasCompleteLicenses(layer)) return null;
+      for (const scenario of layer.scenarios) {
+        if (!isValidVersionedDataUrl(scenario.dataUrl, prefix)) return null;
+      }
+    }
+
     if (layer.dataUrl === null) continue;
-    if (layer.dataUrl.startsWith(prefix) && isPublicFilename(layer.dataUrl.slice(prefix.length))) {
-      if (layer.sources.length === 0 || layer.sources.some((source) => !source.licenseId || !source.licenseUrl)) return null;
+    if (isValidVersionedDataUrl(layer.dataUrl, prefix)) {
+      if (!hasCompleteLicenses(layer)) return null;
+      continue;
+    }
+    if (layer.serviceType === 'wms' && layer.dataUrl.startsWith(internalWmsPrefix)) {
+      if (!hasCompleteLicenses(layer)) return null;
       continue;
     }
     if (!webUrl.safeParse(layer.dataUrl).success || !approvedExternalUrls.has(layer.dataUrl)) return null;

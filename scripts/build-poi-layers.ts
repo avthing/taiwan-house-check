@@ -1,0 +1,694 @@
+import { createHash } from 'node:crypto';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { TextDecoder } from 'node:util';
+import { gunzipSync } from 'node:zlib';
+import { PMTiles } from 'pmtiles';
+import { parseCsvRecords } from './aggregate-district-prices.ts';
+import { loadTaipeiAddressLookup, lookupExactAddressCoord, parseTransactionAddressToHouseNumber } from './build-price-points.ts';
+import { pointInRing as ringContainsPoint, readTaipeiDistrictBoundaries } from './read-taipei-districts.ts';
+import type { DistrictBoundary } from './read-taipei-districts.ts';
+
+export type PoiFeature = {
+  type: 'Feature';
+  properties: {
+    id: string;
+    name: string;
+    subcategory: string;
+    iconKey: string;
+    source: string;
+    updatedAt: string;
+  };
+  geometry: {
+    type: 'Point';
+    coordinates: [number, number];
+  };
+};
+
+export type PoiGeoJson = {
+  type: 'FeatureCollection';
+  metadata: {
+    layerId: string;
+    count: number;
+    source: string;
+    updatedAt: string;
+  };
+  features: PoiFeature[];
+};
+
+export type PoiLayerBuildSummary = {
+  layerId: string;
+  filename: string;
+  rawCount: number;
+  taipeiCount: number;
+  bytes: number;
+  subcategories: Record<string, number>;
+};
+
+const TAIPEI_BBOX = { minLng: 121.45, maxLng: 121.67, minLat: 24.95, maxLat: 25.22 };
+
+function pointInTaipei(lng: number, lat: number, districtPolygons: readonly DistrictBoundary[]): boolean {
+  if (lng < TAIPEI_BBOX.minLng || lng > TAIPEI_BBOX.maxLng || lat < TAIPEI_BBOX.minLat || lat > TAIPEI_BBOX.maxLat) {
+    return false;
+  }
+  for (const d of districtPolygons) {
+    if (lng < d.bbox[0] || lng > d.bbox[2] || lat < d.bbox[1] || lat > d.bbox[3]) continue;
+    for (const poly of d.geometry.coordinates) {
+      if (poly.length === 0) continue;
+      if (!ringContainsPoint([lng, lat], poly[0])) continue;
+      let inHole = false;
+      for (let h = 1; h < poly.length; h += 1) {
+        if (ringContainsPoint([lng, lat], poly[h])) {
+          inHole = true;
+          break;
+        }
+      }
+      if (!inHole) return true;
+    }
+  }
+  return false;
+}
+
+/** 保留設施名稱，移除來源名稱中夾帶的門牌與電話。 */
+export function sanitizeFacilityName(raw: string, fallback: string): string {
+  const cleaned = raw
+    .replace(/\s+/g, ' ')
+    .replace(/(?:[臺台]北市|新北市)?[\p{Script=Han}]{1,4}[區鄉鎮][\p{Script=Han}]{1,12}[路街道][\p{Script=Han}\d]{0,12}?\d+號(?:[\p{Script=Han}\d]{0,8}[樓室])?/gu, '')
+    .replace(/([路街道](?:[一二三四五六七八九十0-9０-９]+段)?)\s*(?:[0-9０-９]+巷\s*)?(?:[0-9０-９]+弄\s*)?[0-9０-９]+(?:[-－_之][0-9０-９]+)?號(?:之[0-9０-９]+)?(?:[0-9０-９]+樓)?(?:前|旁|[東西南北]側)?/gu, '$1')
+    .replace(/(?<![0-9０-９])(?:[0０][9９][0-9０-９]{2}[-－ ]?[0-9０-９]{3}[-－ ]?[0-9０-９]{3}|[0０][2-8２-８][0-9０-９]?[-－ ][0-9０-９]{3,4}[-－ ]?[0-9０-９]{4})(?![0-9０-９])/gu, '')
+    .replace(/[()（）]\s*[()（）]/g, '')
+    .trim();
+  return cleaned || fallback;
+}
+
+function makePoiId(layerId: string, name: string, lng: number, lat: number): string {
+  return createHash('sha256')
+    .update(`${layerId}|${name}|${lng.toFixed(5)}|${lat.toFixed(5)}`)
+    .digest('hex')
+    .slice(0, 14);
+}
+
+/** 依座標格網去重（避免 MVT 相鄰圖磚邊界或重複標記產生重複點位）。 */
+function dedupeBySpatialGrid(features: PoiFeature[], cellDeg: number, byName = true): PoiFeature[] {
+  const seen = new Set<string>();
+  const out: PoiFeature[] = [];
+  for (const f of features) {
+    const [lng, lat] = f.geometry.coordinates;
+    const gx = Math.round(lng / cellDeg);
+    const gy = Math.round(lat / cellDeg);
+    const key = byName
+      ? `${f.properties.iconKey}|${f.properties.name}|${gx}|${gy}`
+      : `${f.properties.iconKey}|${gx}|${gy}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(f);
+  }
+  return out;
+}
+
+// --- 精簡內建 MVT (Protobuf) 解碼器：自本機 Protomaps PMTiles 抽取 OSM POI ---
+function readVarint(buf: Buffer, pos: number): [number, number] {
+  let val = 0;
+  let shift = 0;
+  while (pos < buf.length) {
+    const b = buf[pos++];
+    val |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) break;
+    shift += 7;
+  }
+  return [val, pos];
+}
+
+function tilePixelToLngLat(z: number, tx: number, ty: number, fx: number, fy: number): [number, number] {
+  const n = 2 ** z;
+  const lng = ((tx + fx) / n) * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * (ty + fy)) / n)));
+  const lat = (latRad * 180) / Math.PI;
+  return [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6];
+}
+
+type RawMvtPoi = {
+  kind: string;
+  name: string;
+  lng: number;
+  lat: number;
+};
+
+function decodeMvtPoisFromTile(rawBuf: Buffer, z: number, tx: number, ty: number): RawMvtPoi[] {
+  const buf = rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b ? gunzipSync(rawBuf) : rawBuf;
+  let pos = 0;
+  const out: RawMvtPoi[] = [];
+  while (pos < buf.length) {
+    const [tag, p1] = readVarint(buf, pos);
+    pos = p1;
+    const field = tag >> 3;
+    const wire = tag & 7;
+    if (wire === 2) {
+      const [len, p2] = readVarint(buf, pos);
+      pos = p2;
+      const slice = buf.subarray(pos, pos + len);
+      pos += len;
+      if (field !== 3) continue;
+
+      let lpos = 0;
+      let layerName = '';
+      let extent = 4096;
+      const keys: string[] = [];
+      const vals: (string | number | null)[] = [];
+      const feats: Buffer[] = [];
+
+      while (lpos < slice.length) {
+        const [lt, lp1] = readVarint(slice, lpos);
+        lpos = lp1;
+        const lf = lt >> 3;
+        const lw = lt & 7;
+        if (lw === 2) {
+          const [ll, lp2] = readVarint(slice, lpos);
+          lpos = lp2;
+          const sub = slice.subarray(lpos, lpos + ll);
+          lpos += ll;
+          if (lf === 1) layerName = sub.toString('utf8');
+          else if (lf === 3) keys.push(sub.toString('utf8'));
+          else if (lf === 4) {
+            let vp = 0;
+            let val: string | number | null = null;
+            while (vp < sub.length) {
+              const [vt, vp1] = readVarint(sub, vp);
+              vp = vp1;
+              const vf = vt >> 3;
+              const vw = vt & 7;
+              if (vw === 2) {
+                const [vl, vp2] = readVarint(sub, vp);
+                vp = vp2;
+                if (vf === 1) val = sub.subarray(vp, vp + vl).toString('utf8');
+                vp += vl;
+              } else if (vw === 0) {
+                const [vv, vp2] = readVarint(sub, vp);
+                vp = vp2;
+                val = vv;
+              } else if (vw === 1) vp += 8;
+              else if (vw === 5) vp += 4;
+            }
+            vals.push(val);
+          } else if (lf === 2) feats.push(sub);
+        } else if (lw === 0) {
+          const [lv, lp2] = readVarint(slice, lpos);
+          lpos = lp2;
+          if (lf === 5) extent = lv;
+        } else if (lw === 1) lpos += 8;
+        else if (lw === 5) lpos += 4;
+      }
+
+      if (layerName !== 'pois') continue;
+      for (const fbuf of feats) {
+        let fp = 0;
+        let geomType = 0;
+        const tagsArr: number[] = [];
+        const geomArr: number[] = [];
+        while (fp < fbuf.length) {
+          const [ft, fp1] = readVarint(fbuf, fp);
+          fp = fp1;
+          const ff = ft >> 3;
+          const fw = ft & 7;
+          if (fw === 0) {
+            const [fv, fp2] = readVarint(fbuf, fp);
+            fp = fp2;
+            if (ff === 3) geomType = fv;
+          } else if (fw === 2) {
+            const [fl, fp2] = readVarint(fbuf, fp);
+            fp = fp2;
+            const fsub = fbuf.subarray(fp, fp + fl);
+            fp += fl;
+            if (ff === 2) {
+              let tp = 0;
+              while (tp < fsub.length) {
+                const [tv, tp2] = readVarint(fsub, tp);
+                tp = tp2;
+                tagsArr.push(tv);
+              }
+            } else if (ff === 4) {
+              let gp = 0;
+              while (gp < fsub.length) {
+                const [gv, gp2] = readVarint(fsub, gp);
+                gp = gp2;
+                geomArr.push(gv);
+              }
+            }
+          } else if (fw === 1) fp += 8;
+          else if (fw === 5) fp += 4;
+        }
+        if (geomType !== 1 || geomArr.length < 3) continue;
+        const props: Record<string, string | number | null> = {};
+        for (let i = 0; i + 1 < tagsArr.length; i += 2) {
+          props[keys[tagsArr[i]]] = vals[tagsArr[i + 1]];
+        }
+        const kind = String(props.kind ?? '');
+        if (!kind) continue;
+        const dx = (geomArr[1] >> 1) ^ -(geomArr[1] & 1);
+        const dy = (geomArr[2] >> 1) ^ -(geomArr[2] & 1);
+        // 過濾圖磚外緩衝區（避免重複點位超出圖磚範圍）
+        if (dx < 0 || dx > extent || dy < 0 || dy > extent) continue;
+        const [lng, lat] = tilePixelToLngLat(z, tx, ty, dx / extent, dy / extent);
+        const name = String(props['name:zh-Hant'] ?? props.name ?? '').trim();
+        out.push({ kind, name, lng, lat });
+      }
+    } else if (wire === 0) {
+      const [, p2] = readVarint(buf, pos);
+      pos = p2;
+    } else if (wire === 1) pos += 8;
+    else if (wire === 5) pos += 4;
+  }
+  return out;
+}
+
+async function extractAllOsmPoisFromPmtiles(pmtilesPath: string): Promise<RawMvtPoi[]> {
+  const fh = await open(pmtilesPath, 'r');
+  try {
+    const pm = new PMTiles({
+      getKey: () => pmtilesPath,
+      async getBytes(offset, length) {
+        const buf = Buffer.alloc(length);
+        const { bytesRead } = await fh.read(buf, 0, length, offset);
+        return { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + bytesRead) };
+      },
+    });
+    const z = 15;
+    const lon2x = (lon: number) => Math.floor(((lon + 180) / 360) * (2 ** z));
+    const lat2y = (lat: number) => Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * (2 ** z));
+    const all: RawMvtPoi[] = [];
+    for (let x = lon2x(TAIPEI_BBOX.minLng); x <= lon2x(TAIPEI_BBOX.maxLng); x += 1) {
+      for (let y = lat2y(TAIPEI_BBOX.maxLat); y <= lat2y(TAIPEI_BBOX.minLat); y += 1) {
+        const tile = await pm.getZxy(z, x, y);
+        if (!tile?.data) continue;
+        const pts = decodeMvtPoisFromTile(Buffer.from(tile.data), z, x, y);
+        for (const p of pts) all.push(p);
+      }
+    }
+    return all;
+  } finally {
+    await fh.close();
+  }
+}
+
+function summarizeSubcategories(features: readonly PoiFeature[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const f of features) {
+    counts[f.properties.subcategory] = (counts[f.properties.subcategory] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export async function generateTaipeiPoiLayers(options: {
+  poiRawDir: string;
+  pmtilesPath: string;
+  townShpPath: string;
+  townDbfPath: string;
+  addressCsvPath: string;
+  outputDir: string;
+}): Promise<{
+  summaries: PoiLayerBuildSummary[];
+  landmarks: Array<{ label: string; layerId: string; name: string; lng: number; lat: number }>;
+}> {
+  const districts = await readTaipeiDistrictBoundaries(options.townShpPath, options.townDbfPath);
+  const inTaipei = (lng: number, lat: number) => pointInTaipei(lng, lat, districts);
+
+  const osmPois = await extractAllOsmPoisFromPmtiles(options.pmtilesPath);
+  const osmSource = 'OpenStreetMap / Protomaps（ODbL-1.0）';
+  const osmDate = '2026-12-06';
+
+  await mkdir(options.outputDir, { recursive: true });
+  const summaries: PoiLayerBuildSummary[] = [];
+  const generatedMap = new Map<string, PoiFeature[]>();
+
+  async function writeLayer(
+    layerId: string,
+    filename: string,
+    source: string,
+    updatedAt: string,
+    rawCount: number,
+    features: PoiFeature[],
+  ) {
+    const geojson: PoiGeoJson = {
+      type: 'FeatureCollection',
+      metadata: { layerId, count: features.length, source, updatedAt },
+      features,
+    };
+    const serialized = JSON.stringify(geojson);
+    const bytes = Buffer.byteLength(serialized, 'utf8');
+    await writeFile(path.join(options.outputDir, filename), serialized, 'utf8');
+    generatedMap.set(layerId, features);
+    summaries.push({
+      layerId,
+      filename,
+      rawCount,
+      taipeiCount: features.length,
+      bytes,
+      subcategories: summarizeSubcategories(features),
+    });
+  }
+
+  // 1. 臺北捷運車站出入口（data.gov.tw 128428，Big5 CSV，WGS84）
+  {
+    const rawBuf = await readFile(path.join(options.poiRawDir, 'mrt-exits-128428.csv'));
+    const text = new TextDecoder('big5').decode(rawBuf);
+    const rows = parseCsvRecords(text);
+    const h = rows[0] ?? [];
+    const iName = h.indexOf('出入口名稱');
+    const iLon = h.indexOf('經度');
+    const iLat = h.indexOf('緯度');
+    const iAcc = h.indexOf('是否為無障礙用');
+    const feats: PoiFeature[] = [];
+    for (let i = 1; i < rows.length; i += 1) {
+      const r = rows[i];
+      const lng = Number(r[iLon]);
+      const lat = Number(r[iLat]);
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
+      const name = sanitizeFacilityName(r[iName] ?? '', '捷運出入口');
+      const accessible = (r[iAcc] ?? '').trim() === '是';
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-mrt-exits', name, lng, lat),
+          name,
+          subcategory: accessible ? '捷運無障礙出口' : '捷運出口',
+          iconKey: accessible ? 'mrt-accessible' : 'mrt',
+          source: '臺北大眾捷運股份有限公司（資料集 128428）',
+          updatedAt: '2026-12-07',
+        },
+        geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+      });
+    }
+    await writeLayer('poi-mrt-exits', 'mrt-exits.geojson', '臺北大眾捷運股份有限公司（資料集 128428）', '2026-12-07', Math.max(0, rows.length - 1), feats);
+  }
+
+  // 2. YouBike 2.0 站點（data.gov.tw 137993，JSON，僅取靜態站點位置）
+  {
+    const list = JSON.parse(await readFile(path.join(options.poiRawDir, 'youbike-137993.json'), 'utf8')) as Array<{
+      sna?: string;
+      longitude?: number;
+      latitude?: number;
+      infoDate?: string;
+    }>;
+    const feats: PoiFeature[] = [];
+    for (const item of list) {
+      const lng = Number(item.longitude);
+      const lat = Number(item.latitude);
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
+      const name = sanitizeFacilityName((item.sna ?? '').replace(/^YouBike2\.0_/, ''), 'YouBike 站點');
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-youbike', name, lng, lat),
+          name,
+          subcategory: 'YouBike 2.0',
+          iconKey: 'youbike',
+          source: '臺北市政府交通局（資料集 137993）',
+          updatedAt: item.infoDate ?? '2026-12-07',
+        },
+        geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+      });
+    }
+    await writeLayer('poi-youbike', 'youbike.geojson', '臺北市政府交通局（資料集 137993）', '2026-12-07', list.length, dedupeBySpatialGrid(feats, 0.00015));
+  }
+
+  // 3. 臺北市公車站牌（OSM bus_stop，ODbL-1.0，35m 格網去重）
+  {
+    const busRaw = osmPois.filter((p) => p.kind === 'bus_stop');
+    const feats: PoiFeature[] = [];
+    for (const p of busRaw) {
+      if (!inTaipei(p.lng, p.lat)) continue;
+      const name = sanitizeFacilityName(p.name, '公車站');
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-bus-stops', name, p.lng, p.lat),
+          name,
+          subcategory: '公車站牌',
+          iconKey: 'bus',
+          source: osmSource,
+          updatedAt: osmDate,
+        },
+        geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      });
+    }
+    await writeLayer('poi-bus-stops', 'bus-stops.geojson', osmSource, osmDate, busRaw.length, dedupeBySpatialGrid(feats, 0.00035));
+  }
+
+  // 4. 醫院與診所（OSM hospital / clinic，ODbL-1.0）
+  {
+    const medRaw = osmPois.filter((p) => p.kind === 'hospital' || p.kind === 'clinic');
+    const feats: PoiFeature[] = [];
+    for (const p of medRaw) {
+      if (!inTaipei(p.lng, p.lat)) continue;
+      const isHospital = p.kind === 'hospital' && !p.name.endsWith('診所');
+      const name = sanitizeFacilityName(p.name, isHospital ? '醫院' : '診所');
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-medical', name, p.lng, p.lat),
+          name,
+          subcategory: isHospital ? '醫院' : '診所',
+          iconKey: isHospital ? 'hospital' : 'clinic',
+          source: osmSource,
+          updatedAt: osmDate,
+        },
+        geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      });
+    }
+    await writeLayer('poi-medical', 'medical.geojson', osmSource, osmDate, medRaw.length, dedupeBySpatialGrid(feats, 0.0002));
+  }
+
+  // 5. 超商、超市與市場（OSM convenience / supermarket / marketplace，ODbL-1.0）
+  {
+    const storeRaw = osmPois.filter((p) => p.kind === 'convenience' || p.kind === 'supermarket' || p.kind === 'marketplace');
+    const feats: PoiFeature[] = [];
+    for (const p of storeRaw) {
+      if (!inTaipei(p.lng, p.lat)) continue;
+      const sub = p.kind === 'convenience' ? '便利商店' : p.kind === 'supermarket' ? '超市' : '傳統市場';
+      const iconKey = p.kind === 'convenience' ? 'convenience' : p.kind === 'supermarket' ? 'supermarket' : 'market';
+      const name = sanitizeFacilityName(p.name, sub);
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-stores', name, p.lng, p.lat),
+          name,
+          subcategory: sub,
+          iconKey,
+          source: osmSource,
+          updatedAt: osmDate,
+        },
+        geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      });
+    }
+    await writeLayer('poi-stores', 'stores.geojson', osmSource, osmDate, storeRaw.length, dedupeBySpatialGrid(feats, 0.00018));
+  }
+
+  // 6. 臺北市公園（data.gov.tw 128366，JSON，WGS84）
+  {
+    const parks = JSON.parse(await readFile(path.join(options.poiRawDir, 'taipei-parks-128366.json'), 'utf8')) as Array<{
+      pm_name?: string;
+      pm_type?: string;
+      pm_Longitude?: string | number;
+      pm_Latitude?: string | number;
+    }>;
+    const feats: PoiFeature[] = [];
+    for (const item of parks) {
+      const lng = Number(item.pm_Longitude);
+      const lat = Number(item.pm_Latitude);
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
+      const name = sanitizeFacilityName(item.pm_name ?? '', '公園');
+      const sub = (item.pm_type ?? '').trim() || '公園';
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-parks', name, lng, lat),
+          name,
+          subcategory: sub,
+          iconKey: sub === '綠地' ? 'green-space' : sub === '廣場' ? 'plaza' : 'park',
+          source: '臺北市政府工務局公園路燈工程管理處（資料集 128366）',
+          updatedAt: '2026-12-07',
+        },
+        geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+      });
+    }
+    await writeLayer('poi-parks', 'parks.geojson', '臺北市政府工務局公園路燈工程管理處（資料集 128366）', '2026-12-07', parks.length, dedupeBySpatialGrid(feats, 0.00015));
+  }
+
+  // 7. 加油站與加氣站（中油 6065 加油站 + 中油 16834 加氣站門牌定位 + OSM fuel 補全他牌）
+  {
+    const feats: PoiFeature[] = [];
+    let rawTotal = 0;
+
+    // 7a. 中油加油站 6065 XML
+    const gasXml = await readFile(path.join(options.poiRawDir, 'cpc-gas-6065.xml'), 'utf8');
+    const tables = [...gasXml.matchAll(/<Table>([\s\S]*?)<\/Table>/g)];
+    rawTotal += tables.length;
+    const tagVal = (block: string, tag: string) => block.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1]?.trim() ?? '';
+    for (const m of tables) {
+      const blk = m[1];
+      const lng = Number(tagVal(blk, '經度'));
+      const lat = Number(tagVal(blk, '緯度'));
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
+      const name = sanitizeFacilityName(`中油${tagVal(blk, '站名')}`, '中油加油站');
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-fuel', name, lng, lat),
+          name,
+          subcategory: '加油站',
+          iconKey: 'fuel',
+          source: '台灣中油股份有限公司（資料集 6065）',
+          updatedAt: '2026-12-07',
+        },
+        geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+      });
+    }
+
+    // 7b. 中油加氣站 16834 JSON（以 155472 門牌表精準轉換座標）
+    const lpgList = JSON.parse(await readFile(path.join(options.poiRawDir, 'cpc-lpg-16834.json'), 'utf8')) as Array<{
+      站名?: string;
+      地址?: string;
+    }>;
+    rawTotal += lpgList.length;
+    const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath);
+    for (const item of lpgList) {
+      const addr = item.地址 ?? '';
+      const distMatch = /([中大信內北南士文松萬][\p{Script=Han}]區)/u.exec(addr);
+      if (!distMatch) continue;
+      const parsed = parseTransactionAddressToHouseNumber(distMatch[1], addr);
+      if (!parsed.ok) continue;
+      const hit = lookupExactAddressCoord(parsed.parsed, exactMap);
+      if (!hit || !inTaipei(hit.coord.lng, hit.coord.lat)) continue;
+      const name = sanitizeFacilityName((item.站名 ?? '').replace(/^[A-Z0-9]+/, ''), '中油加氣站');
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-fuel', name, hit.coord.lng, hit.coord.lat),
+          name,
+          subcategory: '加氣站',
+          iconKey: 'lpg',
+          source: '台灣中油股份有限公司（資料集 16834，門牌轉 WGS84）',
+          updatedAt: '2026-12-07',
+        },
+        geometry: { type: 'Point', coordinates: [hit.coord.lng, hit.coord.lat] },
+      });
+    }
+
+    // 7c. OSM fuel 補全他牌加油站（60m 內已有站點則不重複加入）
+    const osmFuel = osmPois.filter((p) => p.kind === 'fuel');
+    rawTotal += osmFuel.length;
+    for (const p of osmFuel) {
+      if (!inTaipei(p.lng, p.lat)) continue;
+      const tooClose = feats.some((e) => {
+        const [elng, elat] = e.geometry.coordinates;
+        return Math.abs(elng - p.lng) < 0.0006 && Math.abs(elat - p.lat) < 0.0006;
+      });
+      if (tooClose) continue;
+      const name = sanitizeFacilityName(p.name, '加油站');
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-fuel', name, p.lng, p.lat),
+          name,
+          subcategory: '加油站',
+          iconKey: 'fuel',
+          source: osmSource,
+          updatedAt: osmDate,
+        },
+        geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      });
+    }
+
+    await writeLayer('poi-fuel', 'fuel.geojson', '台灣中油（資料集 6065、16834）與 OpenStreetMap', '2026-12-07', rawTotal, feats);
+  }
+
+  // 8. 變電所、殯葬與廢棄物設施（OSM，ODbL-1.0）
+  {
+    const feats: PoiFeature[] = [];
+    let rawCount = 0;
+    for (const p of osmPois) {
+      let sub: string | null = null;
+      let iconKey: string | null = null;
+      if (p.kind === 'substation' || (p.kind === 'industrial' && p.name.includes('變電所'))) {
+        sub = '變電所';
+        iconKey = 'substation';
+      } else if (
+        p.kind === 'crematorium' ||
+        p.kind === 'funeral_hall' ||
+        p.kind === 'funeral_directors' ||
+        p.kind === 'cemetery' ||
+        p.kind === 'grave_yard' ||
+        p.name.includes('殯儀館') ||
+        p.name.includes('火化場')
+      ) {
+        sub = '殯葬設施';
+        iconKey = 'funeral';
+      } else if (
+        p.kind === 'waste_transfer_station' ||
+        p.kind === 'waste_disposal' ||
+        p.name.includes('焚化')
+      ) {
+        sub = '焚化／廢棄物場';
+        iconKey = 'waste';
+      }
+      if (!sub || !iconKey) continue;
+      rawCount += 1;
+      if (!inTaipei(p.lng, p.lat)) continue;
+      const name = sanitizeFacilityName(p.name, sub);
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-nimby-facilities', name, p.lng, p.lat),
+          name,
+          subcategory: sub,
+          iconKey,
+          source: osmSource,
+          updatedAt: osmDate,
+        },
+        geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      });
+    }
+    await writeLayer('poi-nimby-facilities', 'nimby-facilities.geojson', osmSource, osmDate, rawCount, dedupeBySpatialGrid(feats, 0.0003));
+  }
+
+  // 抽查 4 個已知臺北市地標座標吻合度
+  const landmarks: Array<{ label: string; layerId: string; name: string; lng: number; lat: number }> = [];
+  const pickLandmark = (label: string, layerId: string, matchFn: (f: PoiFeature) => boolean) => {
+    const found = (generatedMap.get(layerId) ?? []).find(matchFn);
+    if (found) {
+      landmarks.push({
+        label,
+        layerId,
+        name: found.properties.name,
+        lng: found.geometry.coordinates[0],
+        lat: found.geometry.coordinates[1],
+      });
+    }
+  };
+  pickLandmark('台北車站捷運出口', 'poi-mrt-exits', (f) => f.properties.name.includes('台北車站'));
+  pickLandmark('臺大醫院', 'poi-medical', (f) => f.properties.name.includes('臺大醫院') || f.properties.name.includes('台大醫院'));
+  pickLandmark('大安森林公園', 'poi-parks', (f) => f.properties.name.includes('大安森林公園'));
+  pickLandmark('中油加油站（中崙站）', 'poi-fuel', (f) => f.properties.name.includes('中崙'));
+  pickLandmark('北投焚化爐', 'poi-nimby-facilities', (f) => f.properties.name.includes('北投焚化'));
+
+  return { summaries, landmarks };
+}
+
+async function main() {
+  const releaseRaw = JSON.parse(await readFile(path.resolve('release.json'), 'utf8')) as { releaseId?: string | null };
+  const releaseId = releaseRaw.releaseId ?? 'taipei-20261206';
+  const result = await generateTaipeiPoiLayers({
+    poiRawDir: path.resolve('data/raw/poi/2026-12-07'),
+    pmtilesPath: path.resolve('data/cache/scaffold-and-cicd-1.2/taipei-20261206-z15.pmtiles'),
+    townShpPath: path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.shp'),
+    townDbfPath: path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.dbf'),
+    addressCsvPath: path.resolve('data/raw/address/155472/address-155472.csv'),
+    outputDir: path.resolve('dist', 'data', releaseId, 'poi'),
+  });
+  console.log(JSON.stringify(result, null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await main();
+}

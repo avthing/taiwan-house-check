@@ -67,7 +67,7 @@ describe('圖層清單驗證', () => {
     const manifest = manifestFixture();
     const layer = manifest.layers[0];
     expect(validateManifest(manifest, 'taipei-002')).toBeNull();
-    for (const url of ['/api/releases/taipei-002/taipei.pmtiles', `/api/releases/${id}/../taipei.pmtiles`, 'https://example.test/wms']) {
+    for (const url of ['/data/taipei-002/taipei.pmtiles', `/data/${id}/../taipei.pmtiles`, 'https://example.test/wms']) {
       layer.dataUrl = url;
       expect(validateManifest(manifest, id)).toBeNull();
     }

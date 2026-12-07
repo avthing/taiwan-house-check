@@ -1,0 +1,946 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import readline from 'node:readline';
+import { pathToFileURL } from 'node:url';
+import {
+  formatDisplayRoad,
+  normalizeHouseNumber,
+  normalizeSectionDigits,
+  toHalfWidth,
+} from '../src/addressNormalize.ts';
+import {
+  DEFAULT_CURRENT_WINDOW,
+  MAX_VALID_PRICE_PER_PING,
+  MIN_VALID_PRICE_PER_PING,
+  SQM_PER_PING,
+  TAIPEI_DISTRICTS,
+  parseCsvRecords,
+  parseRocIsoDate,
+} from './aggregate-district-prices.ts';
+import {
+  TAIPEI_BBOX,
+  TAIPEI_DISTRICT_CODE_MAP,
+  twd97Tm2ToWgs84,
+} from './build-address-index.ts';
+
+/** 特殊交易備註判定關鍵字清單（僅保留會顯著偏離市價者；增建／陽台外推改列固定資訊標籤 tags）。 */
+export const SPECIAL_TRANSACTION_KEYWORDS = [
+  '親友',
+  '員工',
+  '關係企業',
+  '特殊關係',
+  '共有人',
+  '急買急賣',
+  '債權債務',
+  '法拍',
+  '毛胚',
+  '瑕疵',
+  '預售',
+  '合建',
+  '二親等',
+  '三親等',
+  '母子',
+  '父子',
+  '夫妻',
+  '兄弟',
+  '姊妹',
+] as const;
+
+/** 固定列舉的建物現況資訊標籤（僅輸出白名單列舉值，不輸出備註原文，不影響最近成交價與均價）。 */
+export const BUILDING_TX_INFO_TAGS = ['增建', '陽台外推'] as const;
+export type BuildingTxInfoTag = (typeof BUILDING_TX_INFO_TAGS)[number];
+
+/** 臺北市 12 區英文檔名對照（用於 local-only/price-points/<slug>.geojson）。 */
+export const DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
+  '中山區': 'zhongshan',
+  '中正區': 'zhongzheng',
+  '信義區': 'xinyi',
+  '內湖區': 'neihu',
+  '北投區': 'beitou',
+  '南港區': 'nangang',
+  '士林區': 'shilin',
+  '大同區': 'datong',
+  '大安區': 'daan',
+  '文山區': 'wenshan',
+  '松山區': 'songshan',
+  '萬華區': 'wanhua',
+};
+
+export type BuildingCategory = 'highrise' | 'midrise' | 'apartment' | 'townhouse' | 'other';
+export type AgeTier = 'under10' | '10to20' | '20to30' | 'over30' | 'unknown';
+
+export type BuildingTransaction = {
+  date: string;                     // YYYY-MM-DD
+  floor: string;                    // 移轉層次（簡化可讀）
+  totalFloors: number | null;       // 總樓層數
+  buildingType: string;             // 建物型態
+  buildingCategory: BuildingCategory;
+  hasElevator: boolean | null;      // 電梯有無
+  builtYearMonth: string | null;    // 建築完成年月（民國 YYYMM）
+  totalPriceWan: number;            // 總價（萬元）
+  unitPriceWan: number;             // 單價（萬元／坪）
+  areaPing: number | null;          // 建物移轉面積（坪）
+  ageYears: number | null;          // 屋齡（年）
+  hasParking: boolean;
+  parkingType: string | null;
+  special: boolean;
+  tags: BuildingTxInfoTag[];        // 固定列舉資訊標籤（增建／陽台外推），不含備註原文
+};
+
+export type BuildingPointFeature = {
+  type: 'Feature';
+  properties: {
+    id: string;                     // 門牌鍵 SHA-256 前 16 碼（不含內政部編號）
+    address: string;                // 正規化到「號」之門牌
+    district: string;
+    count: number;
+    nonSpecialCount: number;
+    avgUnitPriceWan: number | null;
+    buildingType: string;           // 同一門牌取最近一筆之建物型態
+    buildingCategory: BuildingCategory;
+    totalFloors: number | null;
+    hasElevator: boolean | null;
+    builtYearMonth: string | null;  // 建築完成年月（民國 YYYMM）
+    ageYears: number | null;        // 由建築完成年月與最近交易日推算之屋齡
+    ageTier: AgeTier;
+    latest: {
+      date: string;
+      unitPriceWan: number;
+      totalPriceWan: number;
+    } | null;
+    latestAny: {                    // 最近一筆成交（含特殊交易，供全為特殊交易時標示 ※ 價格）
+      date: string;
+      unitPriceWan: number;
+      totalPriceWan: number;
+      special: boolean;
+    };
+    transactions: BuildingTransaction[];
+  };
+  geometry: {
+    type: 'Point';
+    coordinates: [number, number];
+  };
+};
+
+export type BuildingPointsDistrictGeoJson = {
+  type: 'FeatureCollection';
+  metadata: {
+    district: string;
+    slug: string;
+    period: string;
+    buildingCount: number;
+    transactionCount: number;
+    bbox: [number, number, number, number] | null;
+  };
+  features: BuildingPointFeature[];
+};
+
+export type BuildingPointsIndexFile = {
+  version: string;
+  period: string;
+  totalBuildings: number;
+  totalTransactions: number;
+  maxTransactionsPerBuilding: number;
+  specialKeywords: readonly string[];
+  districts: Array<{
+    district: string;
+    slug: string;
+    dataUrl: string;
+    buildingCount: number;
+    transactionCount: number;
+    bbox: [number, number, number, number] | null;
+  }>;
+};
+
+export type ParsedAddressKey = {
+  district: string;
+  roadNorm: string;
+  roadDisplay: string;
+  lane: string;
+  alley: string;
+  houseNumber: string;
+  matchKey: string;
+  canonicalAddress: string;
+};
+
+export type AddressCoordEntry = {
+  lng: number;
+  lat: number;
+  canonicalAddress: string;
+};
+
+const ZH_NUM_FLOOR: Record<string, number> = {
+  '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
+  '六': 6, '七': 7, '八': 8, '九': 9, '十': 10,
+};
+
+/** 將中文樓層（如「十二層」「二十三層」）轉為整數；無法轉換回 null。 */
+export function parseChineseFloorNumber(raw: string): number | null {
+  const s = toHalfWidth(raw).replace(/層|樓|\s+/g, '');
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  if (s.length === 1 && s in ZH_NUM_FLOOR) return ZH_NUM_FLOOR[s];
+  const tensMatch = /^([一二三四五六七八九])?十([一二三四五六七八九])?$/.exec(s);
+  if (tensMatch) {
+    const tens = tensMatch[1] ? ZH_NUM_FLOOR[tensMatch[1]] : 1;
+    const ones = tensMatch[2] ? ZH_NUM_FLOOR[tensMatch[2]] : 0;
+    return tens * 10 + ones;
+  }
+  return null;
+}
+
+/** 格式化移轉層次（單一樓層轉阿拉伯數字，多層或複合文字保留原簡稱）。 */
+export function formatFloorLabel(rawFloor: string): string {
+  const trimmed = rawFloor.trim();
+  if (!trimmed) return '未知';
+  const single = parseChineseFloorNumber(trimmed);
+  if (single !== null) return String(single);
+  return trimmed.replace(/([一二三四五六七八九十]+)層/g, (m, zh: string) => {
+    const num = parseChineseFloorNumber(zh);
+    return num !== null ? `${num}層` : m;
+  });
+}
+
+/** 依內政部建物型態文字歸類為 5 種圖示分類。 */
+export function classifyBuildingCategory(buildingType: string): BuildingCategory {
+  const s = buildingType.trim();
+  if (s.includes('住宅大樓')) return 'highrise';
+  if (s.includes('華廈')) return 'midrise';
+  if (s.includes('公寓')) return 'apartment';
+  if (s.includes('透天')) return 'townhouse';
+  return 'other';
+}
+
+/** 依屋齡（年）歸類為 5 種屋齡色階。 */
+export function classifyAgeTier(ageYears: number | null): AgeTier {
+  if (ageYears === null || !Number.isFinite(ageYears)) return 'unknown';
+  if (ageYears < 10) return 'under10';
+  if (ageYears < 20) return '10to20';
+  if (ageYears < 30) return '20to30';
+  return 'over30';
+}
+
+/** 解析實價登錄「電梯」欄位（有／無）。 */
+export function parseElevatorFlag(raw: string): boolean | null {
+  const s = raw.trim();
+  if (s === '有') return true;
+  if (s === '無') return false;
+  return null;
+}
+
+/** 將建築完成年月正規化為民國 YYYMM（若僅有年則為 YYY，無效或空白回 null）。 */
+export function normalizeBuiltYearMonth(raw: string): string | null {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 3 || digits.length > 7) return null;
+  let rocYear: number;
+  let builtMonth: number | null = null;
+  if (digits.length >= 6) {
+    rocYear = Number(digits.slice(0, digits.length - 4));
+    builtMonth = Number(digits.slice(digits.length - 4, digits.length - 2));
+  } else if (digits.length >= 4) {
+    rocYear = Number(digits.slice(0, digits.length - 2));
+    builtMonth = Number(digits.slice(digits.length - 2));
+  } else {
+    rocYear = Number(digits);
+  }
+  if (!Number.isInteger(rocYear) || rocYear < 10 || rocYear > 130) return null;
+  const yearStr = String(rocYear).padStart(3, '0');
+  if (builtMonth !== null && Number.isInteger(builtMonth) && builtMonth >= 1 && builtMonth <= 12) {
+    return `${yearStr}${String(builtMonth).padStart(2, '0')}`;
+  }
+  return yearStr;
+}
+
+/** 由建築完成年月（民國 YYYMMDD / YYYMM / YYY）與交易日推算屋齡（年）。 */
+export function computeAgeYears(builtRaw: string, txIsoDate: string): number | null {
+  const digits = builtRaw.replace(/\D/g, '');
+  if (digits.length < 3 || digits.length > 7) return null;
+
+  let rocYear: number;
+  let builtMonth = 6;
+  if (digits.length >= 6) {
+    rocYear = Number(digits.slice(0, digits.length - 4));
+    builtMonth = Number(digits.slice(digits.length - 4, digits.length - 2));
+  } else if (digits.length >= 4) {
+    rocYear = Number(digits.slice(0, digits.length - 2));
+    builtMonth = Number(digits.slice(digits.length - 2));
+  } else {
+    rocYear = Number(digits);
+  }
+  if (!Number.isInteger(rocYear) || rocYear < 10 || rocYear > 130) return null;
+  if (!Number.isInteger(builtMonth) || builtMonth < 1 || builtMonth > 12) builtMonth = 6;
+
+  const [txY, txM] = txIsoDate.split('-').map(Number);
+  if (!Number.isFinite(txY) || !Number.isFinite(txM)) return null;
+  const builtYear = rocYear + 1911;
+  const age = (txY - builtYear) + (txM - builtMonth) / 12;
+  if (!Number.isFinite(age) || age > 150) return null;
+  return Math.max(0, Math.round(age * 10) / 10);
+}
+
+/** 判斷備註欄是否命中特殊交易關鍵字。 */
+export function isSpecialTransaction(noteRaw: string): boolean {
+  if (!noteRaw) return false;
+  return SPECIAL_TRANSACTION_KEYWORDS.some((kw) => noteRaw.includes(kw));
+}
+
+/** 由備註欄擷取固定列舉的現況資訊標籤（僅回傳白名單常數，絕不回傳備註原文）。 */
+export function extractTransactionInfoTags(noteRaw: string): BuildingTxInfoTag[] {
+  if (!noteRaw) return [];
+  const tags: BuildingTxInfoTag[] = [];
+  for (const tag of BUILDING_TX_INFO_TAGS) {
+    if (noteRaw.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+
+/** 建構正規化門牌比對鍵（區|正規化路街段|巷|弄|號）。 */
+export function buildAddressMatchKey(
+  district: string,
+  roadNorm: string,
+  lane: string,
+  alley: string,
+  houseNumber: string,
+): string {
+  return `${district}|${roadNorm}|${lane}|${alley}|${houseNumber}`;
+}
+
+/** 內政部實價登錄 CSV 常見 Big5 造字區（PUA）字元正規化表。 */
+const PUA_CHAR_MAP: Readonly<Record<string, string>> = {
+  '\uE16D': '舘', // 北投「公舘路」於 MOI CSV 常見 U+E16D
+};
+
+function normalizePuaChars(input: string): string {
+  let out = input;
+  for (const [from, to] of Object.entries(PUA_CHAR_MAP)) {
+    if (out.includes(from)) out = out.replaceAll(from, to);
+  }
+  return out;
+}
+
+const ZH_SINGLE_DIGITS: Readonly<Record<string, string>> = {
+  '一': '1', '二': '2', '三': '3', '四': '4', '五': '5',
+  '六': '6', '七': '7', '八': '8', '九': '9',
+};
+
+/** 正規化「巷」欄位：處理命名巷內的中文數字（如「光華一巷」→「光華1巷」）。 */
+function normalizeLaneName(rawLane: string): string {
+  const half = normalizePuaChars(toHalfWidth(rawLane)).replace(/\s+/g, '');
+  if (!half) return '';
+  return half.replace(/([一二三四五六七八九])巷$/, (_, d: string) => `${ZH_SINGLE_DIGITS[d] ?? d}巷`);
+}
+
+/**
+ * 將實價登錄成屋地址正規化到「號」，保留巷、弄、號與「之」子號，去除樓層與戶別。
+ * 明確拒絕模糊區段門牌（如「1~30號」遮罩區段），不猜測座標。
+ */
+export function parseTransactionAddressToHouseNumber(
+  district: string,
+  rawAddress: string,
+): { ok: true; parsed: ParsedAddressKey } | { ok: false; reason: string; cleanedSample: string } {
+  if (!rawAddress || !district) {
+    return { ok: false, reason: 'empty-address', cleanedSample: '' };
+  }
+
+  let s = normalizePuaChars(toHalfWidth(rawAddress))
+    .replace(/\s+/g, '')
+    .replace(/台/g, '臺')
+    // 去掉括號備註（如 (含公設)）
+    .replace(/\([^)]*\)/g, '')
+    // 去掉尾端多餘標點
+    .replace(/[、,，。.;；]+$/g, '');
+
+  // 移除開頭郵遞區號、臺北市與行政區名
+  s = s.replace(/^\d{3,6}/, '').replace(/^臺北市/, '');
+  if (s.startsWith(district)) {
+    s = s.slice(district.length);
+  }
+  // 偶見資料夾帶村里（如「信義區西村里市府路1號」），若緊接路街大道前有「xx里」則先剝除
+  s = s.replace(/^[\p{Script=Han}]{1,4}里(?=[\p{Script=Han}]+[路街道巷])/u, '');
+
+  // 拒絕遮罩號段（如「1~30號」「31~60號」「1至30號」或「地號」無門牌）
+  if (/\d+\s*[~～至]\s*\d+\s*號/.test(s)) {
+    return { ok: false, reason: 'masked-range', cleanedSample: s.slice(0, 24) };
+  }
+  if (/地號/.test(s) && !/\d+號/.test(s)) {
+    return { ok: false, reason: 'land-parcel-only', cleanedSample: s.slice(0, 24) };
+  }
+
+  // 多門牌並列（如「忠孝東路四段12號、14號」或「12號及14號」或「12、14號」）：取第一個明確門牌
+  s = s.replace(/^(.+?號(?:之\d+)?)[、,，及與].*$/, '$1');
+  s = s.replace(/^(.+?)(\d+)[、,，]\d+號/, '$1$2號');
+  // 去掉「30之7、」這種缺「號」字但在尾端接標點或樓層的情況
+  s = s.replace(/(\d+之\d+)(?:$|(?=[一二三四五六七八九十\d]+[樓層]|地下))/, '$1號');
+
+  // 統一中文數字段 → 阿拉伯數字段
+  s = normalizeSectionDigits(s);
+
+  // 處理「巷」「弄」「號」拆解：支援 路/街/段/大道/公路/村/里/特區名，並支援命名巷（如「大屯路光華1巷」「中和街錫安巷」「溫泉路銀光巷」）
+  const namedLaneMatch = /^(?<road>.+?(?:[1-9]\d*段|大道|公路|路|街))(?<lane>[^\d路街道段]{1,6}(?:\d+|[一二三四五六七八九])?巷)(?<alley>\d+弄)?(?<num>\d+(?:[之-]\d+)?號(?:之\d+)?)/.exec(s);
+  const match = namedLaneMatch ?? /^(?<road>[^\d]+?(?:[1-9]\d*段[^\d]*?)?)(?<lane>\d+巷)?(?<alley>\d+弄)?(?<num>\d+(?:[之-]\d+)?號(?:之\d+)?)/.exec(s);
+  if (!match?.groups) {
+    return { ok: false, reason: 'unparseable-pattern', cleanedSample: s.slice(0, 28) };
+  }
+
+  let roadRaw = match.groups.road.trim();
+  const lane = normalizeLaneName(match.groups.lane ?? '');
+  const alley = match.groups.alley ?? '';
+  const houseNumber = normalizeHouseNumber(match.groups.num);
+  if (!houseNumber) {
+    return { ok: false, reason: 'invalid-house-number', cleanedSample: s.slice(0, 28) };
+  }
+
+  roadRaw = roadRaw.replace(/[、,，]+$/g, '');
+  const roadNorm = normalizeSectionDigits(roadRaw);
+  const roadDisplay = formatDisplayRoad(roadNorm);
+  const matchKey = buildAddressMatchKey(district, roadNorm, lane, alley, houseNumber);
+  const canonicalAddress = `臺北市${district}${roadDisplay}${lane}${alley}${houseNumber}`;
+
+  return {
+    ok: true,
+    parsed: {
+      district,
+      roadNorm,
+      roadDisplay,
+      lane,
+      alley,
+      houseNumber,
+      matchKey,
+      canonicalAddress,
+    },
+  };
+}
+
+/** 讀取 155472 門牌位置 CSV 建立 `matchKey -> { lng, lat, canonicalAddress }` 查詢表（純離線）。 */
+export async function loadTaipeiAddressLookup(csvPath: string): Promise<{
+  exactMap: Map<string, AddressCoordEntry>;
+  roadNamesByDistrict: Map<string, Set<string>>;
+  totalUniqueKeys: number;
+}> {
+  const rl = readline.createInterface({
+    input: createReadStream(csvPath, { encoding: 'utf8' }),
+    crlfDelay: Infinity,
+  });
+
+  const exactMap = new Map<string, AddressCoordEntry>();
+  const roadNamesByDistrict = new Map<string, Set<string>>();
+
+  let isHeader = true;
+  let idxDist = 1;
+  let idxRoad = 4;
+  let idxArea = 5;
+  let idxLane = 6;
+  let idxAlley = 7;
+  let idxNum = 8;
+  let idxX = 9;
+  let idxY = 10;
+
+  for await (const rawLine of rl) {
+    const line = isHeader ? rawLine.replace(/^\uFEFF/, '') : rawLine;
+    if (!line.trim()) continue;
+    const cols = line.includes('"') ? (parseCsvRecords(line)[0] ?? []) : line.split(',');
+    if (isHeader) {
+      isHeader = false;
+      idxDist = cols.indexOf('鄉鎮市區代碼');
+      idxRoad = cols.indexOf('街路段');
+      idxArea = cols.indexOf('地區');
+      idxLane = cols.indexOf('巷');
+      idxAlley = cols.indexOf('弄');
+      idxNum = cols.indexOf('號');
+      idxX = cols.indexOf('橫座標');
+      idxY = cols.indexOf('縱座標');
+      continue;
+    }
+
+    const district = TAIPEI_DISTRICT_CODE_MAP[cols[idxDist] ?? ''];
+    const rawRoad = (cols[idxRoad] ?? '').trim();
+    const rawArea = (cols[idxArea] ?? '').trim();
+    const houseNumber = normalizeHouseNumber(cols[idxNum] ?? '');
+    if (!district || (!rawRoad && !rawArea) || !houseNumber) continue;
+
+    const x = Number(cols[idxX]);
+    const y = Number(cols[idxY]);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x <= 0 || y <= 0) continue;
+
+    const { lng, lat } = twd97Tm2ToWgs84(x, y);
+    if (lat < TAIPEI_BBOX.minLat || lat > TAIPEI_BBOX.maxLat || lng < TAIPEI_BBOX.minLng || lng > TAIPEI_BBOX.maxLng) {
+      continue;
+    }
+
+    const lane = normalizeLaneName(cols[idxLane] ?? '');
+    const alley = toHalfWidth(cols[idxAlley] ?? '').replace(/\s+/g, '');
+
+    const roadCandidates: string[] = [];
+    if (rawRoad) roadCandidates.push(rawRoad);
+    if (rawArea && rawArea !== rawRoad) roadCandidates.push(rawArea);
+    if (rawRoad && rawArea && rawRoad !== rawArea) roadCandidates.push(`${rawRoad}${rawArea}`);
+
+    for (const candidateRoad of roadCandidates) {
+      const displayRoad = formatDisplayRoad(candidateRoad).replace(/台/g, '臺');
+      const roadNorm = normalizeSectionDigits(toHalfWidth(displayRoad).replace(/\s+/g, '')).replace(/台/g, '臺');
+      const key = buildAddressMatchKey(district, roadNorm, lane, alley, houseNumber);
+      if (!exactMap.has(key)) {
+        exactMap.set(key, {
+          lng,
+          lat,
+          canonicalAddress: `臺北市${district}${displayRoad}${lane}${alley}${houseNumber}`,
+        });
+      }
+      let set = roadNamesByDistrict.get(district);
+      if (!set) {
+        set = new Set();
+        roadNamesByDistrict.set(district, set);
+      }
+      set.add(roadNorm);
+    }
+  }
+
+  return {
+    exactMap,
+    roadNamesByDistrict,
+    totalUniqueKeys: exactMap.size,
+  };
+}
+
+/** 精準比對門牌座標：嚴格比對到同門牌號，僅處理路名附帶冗餘詞（如「xx路光華」→「xx路」）而不改掛鄰近號。 */
+export function lookupExactAddressCoord(
+  parsed: ParsedAddressKey,
+  exactMap: ReadonlyMap<string, AddressCoordEntry>,
+): { coord: AddressCoordEntry; matchKey: string } | null {
+  const direct = exactMap.get(parsed.matchKey);
+  if (direct) return { coord: direct, matchKey: parsed.matchKey };
+
+  // 僅針對「路／街／大道／段」後附帶多餘社區／地名後綴（例如「八德路一段光華」→「八德路1段」），
+  // 嚴格保留相同 lane、alley、houseNumber，絕不猜測鄰近號！
+  const strippedRoadMatch = /^(.+(?:[1-9]\d*段|大道|公路|路|街))[^\d]+$/.exec(parsed.roadNorm);
+  if (strippedRoadMatch) {
+    const trimmedRoad = strippedRoadMatch[1];
+    const altKey = buildAddressMatchKey(parsed.district, trimmedRoad, parsed.lane, parsed.alley, parsed.houseNumber);
+    const alt = exactMap.get(altKey);
+    if (alt) return { coord: alt, matchKey: altKey };
+  }
+
+  // 若原始寫法將「xx巷」併寫或含子號「12號之1」與主號「12號」——絕不把 12號之1 降為 12號，保持子號獨立！
+  return null;
+}
+
+function isResidentialTargetAndUse(target: string, mainUse: string): boolean {
+  const validTarget = target === '房地(土地+建物)' || target === '房地(土地+建物)+車位';
+  if (!validTarget) return false;
+  const u = mainUse.trim();
+  return u === '住家用' || u === '國民住宅' || u === '集合住宅';
+}
+
+function computePointsBbox(features: readonly BuildingPointFeature[]): [number, number, number, number] | null {
+  if (features.length === 0) return null;
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  for (const f of features) {
+    const [lng, lat] = f.geometry.coordinates;
+    if (lng < minLng) minLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lng > maxLng) maxLng = lng;
+    if (lat > maxLat) maxLat = lat;
+  }
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+export type BuildPricePointsStats = {
+  period: string;
+  totalRows: number;
+  residentialRows: number;
+  parseableRows: number;
+  matchedRows: number;
+  unmatchedParseableRows: number;
+  unparseableRows: number;
+  overallHitRateOverResidentialPct: number;
+  overallHitRateOverParseablePct: number;
+  totalBuildings: number;
+  maxTransactionsPerBuilding: number;
+  byDistrict: Record<string, {
+    residential: number;
+    parseable: number;
+    matched: number;
+    hitRatePct: number;
+    buildings: number;
+  }>;
+  topUnmatchedPatterns: Array<{ pattern: string; reason: string; count: number }>;
+};
+
+/** 核心純函式：將多個季別成屋 CSV 與門牌座標表做精準 Join 並分組為 12 行政區逐棟 GeoJSON。 */
+export function buildDistrictBuildingPoints(options: {
+  csvList: readonly string[];
+  exactMap: ReadonlyMap<string, AddressCoordEntry>;
+  startDate: string;
+  endDate: string;
+  periodLabel: string;
+  releaseId: string;
+}): {
+  districtFiles: Map<string, BuildingPointsDistrictGeoJson>;
+  indexFile: BuildingPointsIndexFile;
+  stats: BuildPricePointsStats;
+} {
+  const { csvList, exactMap, startDate, endDate, periodLabel, releaseId } = options;
+  const validDistricts = new Set<string>(TAIPEI_DISTRICTS);
+  const seenSerials = new Set<string>();
+
+  const buildingsByKey = new Map<string, {
+    matchKey: string;
+    address: string;
+    district: string;
+    lng: number;
+    lat: number;
+    transactions: BuildingTransaction[];
+  }>();
+
+  const byDistrict: BuildPricePointsStats['byDistrict'] = {};
+  for (const d of TAIPEI_DISTRICTS) {
+    byDistrict[d] = { residential: 0, parseable: 0, matched: 0, hitRatePct: 0, buildings: 0 };
+  }
+
+  let totalRows = 0;
+  let residentialRows = 0;
+  let parseableRows = 0;
+  let matchedRows = 0;
+  let unparseableRows = 0;
+  const unmatchedCounter = new Map<string, { reason: string; count: number }>();
+
+  for (const csvText of csvList) {
+    const rows = parseCsvRecords(csvText);
+    if (rows.length < 2) continue;
+
+    const header = rows[0];
+    const idxDist = header.indexOf('鄉鎮市區');
+    const idxTarget = header.indexOf('交易標的');
+    const idxAddr = header.indexOf('土地位置建物門牌');
+    const idxDate = header.indexOf('交易年月日');
+    const idxFloor = header.indexOf('移轉層次');
+    const idxTotalFloors = header.indexOf('總樓層數');
+    const idxBldgType = header.indexOf('建物型態');
+    const idxMainUse = header.indexOf('主要用途');
+    const idxBuiltDate = header.indexOf('建築完成年月');
+    const idxBldgArea = header.indexOf('建物移轉總面積平方公尺');
+    const idxTotalPrice = header.indexOf('總價元');
+    const idxUnitSqm = header.indexOf('單價元平方公尺');
+    const idxParkType = header.indexOf('車位類別');
+    const idxParkArea = header.indexOf('車位移轉總面積平方公尺');
+    const idxNote = header.indexOf('備註');
+    const idxSerial = header.indexOf('編號');
+    const idxElevator = header.indexOf('電梯');
+
+    if (idxDist === -1 || idxTarget === -1 || idxAddr === -1 || idxMainUse === -1 || idxUnitSqm === -1) {
+      throw new Error('實價登錄 CSV 缺少逐棟建置必要欄位。');
+    }
+
+    const startRow = rows[1]?.[idxDist]?.toLowerCase().includes('district') ? 2 : 1;
+
+    for (let i = startRow; i < rows.length; i += 1) {
+      const row = rows[i];
+      totalRows += 1;
+
+      if (idxSerial !== -1 && row[idxSerial]) {
+        const serial = row[idxSerial];
+        if (seenSerials.has(serial)) continue;
+        seenSerials.add(serial);
+      }
+
+      const district = row[idxDist] ?? '';
+      if (!validDistricts.has(district)) continue;
+
+      const target = row[idxTarget] ?? '';
+      const mainUse = row[idxMainUse] ?? '';
+      if (!isResidentialTargetAndUse(target, mainUse)) continue;
+
+      const isoDate = idxDate !== -1 && row[idxDate] ? parseRocIsoDate(row[idxDate]) : null;
+      if (!isoDate || isoDate < startDate || isoDate > endDate) continue;
+
+      const rawUnitSqm = (row[idxUnitSqm] ?? '').replace(/,/g, '');
+      const unitSqm = Number(rawUnitSqm);
+      if (!rawUnitSqm || !Number.isFinite(unitSqm) || unitSqm <= 0) continue;
+
+      const pricePerPing = unitSqm * SQM_PER_PING;
+      if (pricePerPing < MIN_VALID_PRICE_PER_PING || pricePerPing > MAX_VALID_PRICE_PER_PING) continue;
+
+      const rawTotal = (row[idxTotalPrice] ?? '').replace(/,/g, '');
+      const totalNtd = Number(rawTotal);
+      if (!Number.isFinite(totalNtd) || totalNtd <= 0) continue;
+
+      // 通過所有近 4 季有效住宅口徑
+      residentialRows += 1;
+      byDistrict[district].residential += 1;
+
+      const rawAddr = row[idxAddr] ?? '';
+      const parsedAddr = parseTransactionAddressToHouseNumber(district, rawAddr);
+      if (!parsedAddr.ok) {
+        unparseableRows += 1;
+        const pKey = `${district}:${parsedAddr.reason}:${parsedAddr.cleanedSample.replace(/\d+/g, 'N')}`;
+        const prev = unmatchedCounter.get(pKey) ?? { reason: parsedAddr.reason, count: 0 };
+        prev.count += 1;
+        unmatchedCounter.set(pKey, prev);
+        continue;
+      }
+
+      parseableRows += 1;
+      byDistrict[district].parseable += 1;
+
+      const hit = lookupExactAddressCoord(parsedAddr.parsed, exactMap);
+      if (!hit) {
+        const pKey = `${district}:not-in-155472:${parsedAddr.parsed.roadNorm}${parsedAddr.parsed.lane ? 'N巷' : ''}${parsedAddr.parsed.alley ? 'N弄' : ''}N號`;
+        const prev = unmatchedCounter.get(pKey) ?? { reason: 'not-in-155472', count: 0 };
+        prev.count += 1;
+        unmatchedCounter.set(pKey, prev);
+        continue;
+      }
+
+      matchedRows += 1;
+      byDistrict[district].matched += 1;
+
+      const bldgAreaSqm = Number((row[idxBldgArea] ?? '').replace(/,/g, ''));
+      const areaPing = Number.isFinite(bldgAreaSqm) && bldgAreaSqm > 0
+        ? Math.round((bldgAreaSqm / SQM_PER_PING) * 100) / 100
+        : null;
+      const parkArea = Number((row[idxParkArea] ?? '').replace(/,/g, ''));
+      const parkType = (row[idxParkType] ?? '').trim() || null;
+      const hasParking = target.includes('車位') || Boolean(parkType) || (Number.isFinite(parkArea) && parkArea > 0);
+      const note = idxNote !== -1 ? (row[idxNote] ?? '') : '';
+      const buildingType = (idxBldgType !== -1 ? (row[idxBldgType] ?? '') : '').trim() || '其他';
+      const builtYearMonth = idxBuiltDate !== -1 ? normalizeBuiltYearMonth(row[idxBuiltDate] ?? '') : null;
+      const hasElevator = idxElevator !== -1 ? parseElevatorFlag(row[idxElevator] ?? '') : null;
+
+      // 嚴格白名單欄位（不含編號、移轉編號、備註原文）
+      const tx: BuildingTransaction = {
+        date: isoDate,
+        floor: formatFloorLabel(idxFloor !== -1 ? (row[idxFloor] ?? '') : ''),
+        totalFloors: idxTotalFloors !== -1 ? parseChineseFloorNumber(row[idxTotalFloors] ?? '') : null,
+        buildingType,
+        buildingCategory: classifyBuildingCategory(buildingType),
+        hasElevator,
+        builtYearMonth,
+        totalPriceWan: Math.round((totalNtd / 10_000) * 100) / 100,
+        unitPriceWan: Math.round((pricePerPing / 10_000) * 100) / 100,
+        areaPing,
+        ageYears: builtYearMonth ? computeAgeYears(builtYearMonth, isoDate) : null,
+        hasParking,
+        parkingType: parkType,
+        special: isSpecialTransaction(note),
+        tags: extractTransactionInfoTags(note),
+      };
+
+      let group = buildingsByKey.get(hit.matchKey);
+      if (!group) {
+        group = {
+          matchKey: hit.matchKey,
+          address: hit.coord.canonicalAddress,
+          district,
+          lng: hit.coord.lng,
+          lat: hit.coord.lat,
+          transactions: [],
+        };
+        buildingsByKey.set(hit.matchKey, group);
+      }
+      group.transactions.push(tx);
+    }
+  }
+
+  // 分組輸出至 12 行政區 GeoJSON
+  const featuresByDistrict = new Map<string, BuildingPointFeature[]>();
+  for (const d of TAIPEI_DISTRICTS) featuresByDistrict.set(d, []);
+
+  let maxTransactionsPerBuilding = 0;
+  for (const group of buildingsByKey.values()) {
+    // 依交易日由新到舊排序（同日依單價與總價穩定排序，不用交易編號）
+    group.transactions.sort((a, b) =>
+      b.date.localeCompare(a.date) ||
+      b.unitPriceWan - a.unitPriceWan ||
+      b.totalPriceWan - a.totalPriceWan ||
+      a.floor.localeCompare(b.floor, 'zh-Hant'),
+    );
+
+    const nonSpecial = group.transactions.filter((t) => !t.special);
+    const latestNonSpecial = nonSpecial[0] ?? null;
+    const avgUnitPriceWan = nonSpecial.length > 0
+      ? Math.round((nonSpecial.reduce((s, t) => s + t.unitPriceWan, 0) / nonSpecial.length) * 100) / 100
+      : null;
+
+    if (group.transactions.length > maxTransactionsPerBuilding) {
+      maxTransactionsPerBuilding = group.transactions.length;
+    }
+
+    const newestTx = group.transactions[0];
+    const bldgType = newestTx.buildingType;
+    const bldgCategory = newestTx.buildingCategory;
+    const bldgTotalFloors = group.transactions.find((t) => t.totalFloors !== null)?.totalFloors ?? null;
+    const bldgHasElevator = group.transactions.find((t) => t.hasElevator !== null)?.hasElevator ?? null;
+    const bldgBuiltYM = group.transactions.find((t) => t.builtYearMonth !== null)?.builtYearMonth ?? null;
+    const bldgAgeYears = bldgBuiltYM ? computeAgeYears(bldgBuiltYM, newestTx.date) : null;
+    const bldgAgeTier = classifyAgeTier(bldgAgeYears);
+
+    const id = createHash('sha256').update(group.matchKey).digest('hex').slice(0, 16);
+    const feature: BuildingPointFeature = {
+      type: 'Feature',
+      properties: {
+        id,
+        address: group.address,
+        district: group.district,
+        count: group.transactions.length,
+        nonSpecialCount: nonSpecial.length,
+        avgUnitPriceWan,
+        buildingType: bldgType,
+        buildingCategory: bldgCategory,
+        totalFloors: bldgTotalFloors,
+        hasElevator: bldgHasElevator,
+        builtYearMonth: bldgBuiltYM,
+        ageYears: bldgAgeYears,
+        ageTier: bldgAgeTier,
+        latest: latestNonSpecial
+          ? {
+            date: latestNonSpecial.date,
+            unitPriceWan: latestNonSpecial.unitPriceWan,
+            totalPriceWan: latestNonSpecial.totalPriceWan,
+          }
+          : null,
+        latestAny: {
+          date: newestTx.date,
+          unitPriceWan: newestTx.unitPriceWan,
+          totalPriceWan: newestTx.totalPriceWan,
+          special: newestTx.special,
+        },
+        transactions: group.transactions,
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [group.lng, group.lat],
+      },
+    };
+    featuresByDistrict.get(group.district)!.push(feature);
+  }
+
+  const districtFiles = new Map<string, BuildingPointsDistrictGeoJson>();
+  const indexDistricts: BuildingPointsIndexFile['districts'] = [];
+
+  for (const district of TAIPEI_DISTRICTS) {
+    const slug = DISTRICT_SLUG_MAP[district];
+    const features = featuresByDistrict.get(district)!;
+    features.sort((a, b) => b.properties.count - a.properties.count || a.properties.address.localeCompare(b.properties.address, 'zh-Hant'));
+
+    const txCount = features.reduce((sum, f) => sum + f.properties.count, 0);
+    const bbox = computePointsBbox(features);
+    byDistrict[district].buildings = features.length;
+    byDistrict[district].hitRatePct = byDistrict[district].parseable > 0
+      ? Math.round((byDistrict[district].matched / byDistrict[district].parseable) * 10_000) / 100
+      : 0;
+
+    districtFiles.set(slug, {
+      type: 'FeatureCollection',
+      metadata: {
+        district,
+        slug,
+        period: periodLabel,
+        buildingCount: features.length,
+        transactionCount: txCount,
+        bbox,
+      },
+      features,
+    });
+
+    indexDistricts.push({
+      district,
+      slug,
+      dataUrl: `/data/${releaseId}/local-only/price-points/${slug}.geojson`,
+      buildingCount: features.length,
+      transactionCount: txCount,
+      bbox,
+    });
+  }
+
+  const indexFile: BuildingPointsIndexFile = {
+    version: '1',
+    period: periodLabel,
+    totalBuildings: buildingsByKey.size,
+    totalTransactions: matchedRows,
+    maxTransactionsPerBuilding,
+    specialKeywords: SPECIAL_TRANSACTION_KEYWORDS,
+    districts: indexDistricts,
+  };
+
+  const topUnmatchedPatterns = [...unmatchedCounter.entries()]
+    .map(([pattern, info]) => ({ pattern, reason: info.reason, count: info.count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 20);
+
+  const stats: BuildPricePointsStats = {
+    period: periodLabel,
+    totalRows,
+    residentialRows,
+    parseableRows,
+    matchedRows,
+    unmatchedParseableRows: parseableRows - matchedRows,
+    unparseableRows,
+    overallHitRateOverResidentialPct: residentialRows > 0 ? Math.round((matchedRows / residentialRows) * 10_000) / 100 : 0,
+    overallHitRateOverParseablePct: parseableRows > 0 ? Math.round((matchedRows / parseableRows) * 10_000) / 100 : 0,
+    totalBuildings: buildingsByKey.size,
+    maxTransactionsPerBuilding,
+    byDistrict,
+    topUnmatchedPatterns,
+  };
+
+  return { districtFiles, indexFile, stats };
+}
+
+/** 讀取本機近 4 季實價與 155472 門牌檔，輸出 12 區分檔與 index.json 至 local-only/price-points/。 */
+export async function generateLocalPricePoints(options: {
+  moiBaseDir: string;
+  addressCsvPath: string;
+  outputDir: string;
+  releaseId: string;
+}) {
+  const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath);
+  const csvList = await Promise.all(
+    DEFAULT_CURRENT_WINDOW.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, 'a_lvr_land_a.csv'), 'utf8')),
+  );
+  const built = buildDistrictBuildingPoints({
+    csvList,
+    exactMap,
+    startDate: DEFAULT_CURRENT_WINDOW.startDate,
+    endDate: DEFAULT_CURRENT_WINDOW.endDate,
+    periodLabel: DEFAULT_CURRENT_WINDOW.label,
+    releaseId: options.releaseId,
+  });
+
+  await mkdir(options.outputDir, { recursive: true });
+  let totalBytes = 0;
+  for (const [slug, geojson] of built.districtFiles.entries()) {
+    const serialized = JSON.stringify(geojson);
+    totalBytes += Buffer.byteLength(serialized, 'utf8');
+    await writeFile(path.join(options.outputDir, `${slug}.geojson`), serialized, 'utf8');
+  }
+  const indexSerialized = JSON.stringify(built.indexFile, null, 2);
+  totalBytes += Buffer.byteLength(indexSerialized, 'utf8');
+  await writeFile(path.join(options.outputDir, 'index.json'), `${indexSerialized}\n`, 'utf8');
+
+  return {
+    outputDir: options.outputDir,
+    totalBytes,
+    indexFile: built.indexFile,
+    stats: built.stats,
+  };
+}
+
+async function main() {
+  const releaseRaw = JSON.parse(await readFile(path.resolve('release.json'), 'utf8')) as { releaseId?: string | null };
+  const releaseId = releaseRaw.releaseId ?? 'taipei-20261206';
+  const moiBaseDir = path.resolve(process.argv[2] ?? 'data/raw/price/moi');
+  const addressCsvPath = path.resolve(process.argv[3] ?? 'data/raw/address/155472/address-155472.csv');
+  const outputDir = path.resolve(process.argv[4] ?? `data/cache/price-points-preview`);
+
+  const result = await generateLocalPricePoints({ moiBaseDir, addressCsvPath, outputDir, releaseId });
+  console.log(JSON.stringify({ ok: true, totalBytes: result.totalBytes, stats: result.stats }, null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await main();
+}

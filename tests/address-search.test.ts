@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TAIPEI_BBOX,
+  twd97Tm2ToWgs84,
+} from '../scripts/build-address-index';
+import {
+  matchAddressCandidates,
+  normalizeAddressQuery,
+  normalizeHouseNumber,
+} from '../src/addressNormalize';
+import type { AddressShardFile, RoadIndexEntry } from '../src/addressNormalize';
+
+describe('門牌地址正規化、座標轉換與離線比對（3.4）', () => {
+  it('正確轉換 TWD97 TM2 座標至 WGS84（以臺北市信義區市府路 1 號驗證）', () => {
+    // 實測自 data.gov.tw 155472 臺北市政府市府路 1 號原始 TWD97 TM2 座標
+    const { lng, lat } = twd97Tm2ToWgs84(306891.63355369843, 2770052.1507132701);
+    expect(lat).toBeGreaterThan(25.037);
+    expect(lat).toBeLessThan(25.038);
+    expect(lng).toBeGreaterThan(121.563);
+    expect(lng).toBeLessThan(121.565);
+    expect(lat).toBeGreaterThanOrEqual(TAIPEI_BBOX.minLat);
+    expect(lat).toBeLessThanOrEqual(TAIPEI_BBOX.maxLat);
+    expect(lng).toBeGreaterThanOrEqual(TAIPEI_BBOX.minLng);
+    expect(lng).toBeLessThanOrEqual(TAIPEI_BBOX.maxLng);
+  });
+
+  it('支援全形數字、臺／台、之／-、中文與阿拉伯數字段、省略縣市與區', () => {
+    expect(normalizeAddressQuery('台北市信義區市府路１號')).toMatchObject({
+      district: '信義區',
+      withoutPrefix: '市府路1號',
+    });
+    expect(normalizeAddressQuery('臺北市大安區仁愛路四段12-1號')).toMatchObject({
+      district: '大安區',
+      withoutPrefix: '仁愛路4段12號之1',
+    });
+    expect(normalizeAddressQuery('仁愛路4段12之1號')).toMatchObject({
+      district: null,
+      withoutPrefix: '仁愛路4段12號之1',
+    });
+    expect(normalizeHouseNumber('４５號二樓')).toBe('45號');
+    expect(normalizeHouseNumber('１２號之３地下一層')).toBe('12號之3');
+  });
+
+  it('離線候選比對支援路名建議與載入分片後的門牌精準定位', () => {
+    const roads: RoadIndexEntry[] = [
+      { id: 'r0001', d: '信義區', r: '市府路', k: '市府路', s: 's01', lng: 121.564, lat: 25.0375, n: 2 },
+      { id: 'r0002', d: '大安區', r: '仁愛路四段', k: '仁愛路4段', s: 's02', lng: 121.55, lat: 25.038, n: 2 },
+    ];
+    const shards = new Map<string, AddressShardFile>([
+      ['s01', { r0001: [['1號', 121.563784, 25.037523], ['45號', 121.5639, 25.034]] }],
+      ['s02', { r0002: [['12號之1', 121.548, 25.0378], ['100號', 121.552, 25.0379]] }],
+    ]);
+
+    // 省略縣市與區、全形數字也能命中「臺北市信義區市府路1號」
+    const res1 = matchAddressCandidates(roads, shards, '市府路１號');
+    expect(res1[0]).toMatchObject({
+      kind: 'address',
+      label: '臺北市信義區市府路1號',
+      lng: 121.563784,
+      lat: 25.037523,
+    });
+
+    // 阿拉伯數字「4段」與「12-1號」也能命中「臺北市大安區仁愛路四段12號之1」
+    const res2 = matchAddressCandidates(roads, shards, '仁愛路4段12-1號');
+    expect(res2[0]).toMatchObject({
+      kind: 'address',
+      label: '臺北市大安區仁愛路四段12號之1',
+    });
+
+    // 僅輸入 2 字路名回傳路中心
+    const res3 = matchAddressCandidates(roads, new Map(), '市府');
+    expect(res3[0]).toMatchObject({
+      kind: 'road',
+      label: '臺北市信義區市府路',
+    });
+  });
+});

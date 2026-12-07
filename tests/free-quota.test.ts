@@ -50,18 +50,17 @@ describe('未取得免費資格時的 HTTP 行為', () => {
   const app = createWorker({ releaseId: id });
 
   it.each([
-    ['缺證據', undefined],
+    ['空白證據', ''],
     ['證據 JSON 損毀', '{'],
     ['需要付款方式', JSON.stringify({ ...freeQuotaFixture(), paymentMethodRequired: true })],
     ['配額上界未證實', JSON.stringify({ ...freeQuotaFixture(), accountCapsEnforced: false })],
     ['超過帳戶預算', JSON.stringify({ ...freeQuotaFixture(), otherClassA: 1_000_000 })],
   ])('%s 時健康端點正常、清單與目前版本圖資停用', async (_name, evidence) => {
-    const get = vi.fn();
-    const env = { RELEASES: { get }, FREE_QUOTA_EVIDENCE: evidence };
+    const fetchMock = vi.fn();
+    const env = { ASSETS: { fetch: fetchMock }, FREE_QUOTA_EVIDENCE: evidence };
     expect((await app.request('/api/health', {}, env)).status).toBe(200);
     expect((await app.request('/api/layers', {}, env)).status).toBe(503);
-    expect((await app.request(`/api/releases/${id}/manifest.json`, {}, env)).status).toBe(503);
-    expect((await app.request(`/api/releases/${id}/taipei.pmtiles`, { headers: { Range: 'bytes=0-3' } }, env)).status).toBe(503);
-    expect(get).not.toHaveBeenCalled();
+    expect((await app.request(`/data/${id}/taipei.pmtiles`, { headers: { Range: 'bytes=0-3' } }, env)).status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

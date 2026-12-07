@@ -9,7 +9,11 @@
     "dev:worker": "wrangler dev --local",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare:local-release": "node scripts/assemble-release-assets.ts local",
+    "check:public-output": "node scripts/public-output-gate.ts",
+    "check:local-output": "node scripts/public-output-gate.ts --allow-local-only",
+    "check:assets": "node scripts/check-assets.ts"
   },
   "dependencies": {
     "hono": "4.13.23",
