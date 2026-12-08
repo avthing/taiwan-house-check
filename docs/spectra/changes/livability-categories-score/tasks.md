@@ -12,6 +12,6 @@
 
 ## 3. 評分
 
-- [ ] 3.1 與 Barry 確認權重與距離門檻（建議值加台北分布實測）；驗證：決策記錄在本 change 的 design。 [after: 2.3]
-- [ ] 3.2 建置階段預算各建物各面向距離與分數；驗證：10 棟抽樣獨立腳本重算一致。（Requirement: Published formula and calibration） [after: 3.1]
-- [ ] 3.3 建物明細顯示總分、各面向與展開說明，標示參考分數；驗證：UI 測試與截圖，無資料面向顯示「未計分」。（Requirement: Reference score with visible breakdown; Not an investment judgment） [after: 3.2]
+- [x] 3.1 與 Barry 確認權重與距離門檻（建議值加台北分布實測）；驗證：決策記錄在本 change 的 design。已完成（2026-12-08）：權重 30／25／15／10、權重可調、嫌惡緩衝 500m 經 Barry 核准；全市 6,724 棟分布校正後微調生活機能與公園兩面向門檻，理由與分位數見 design.md「3.1 決策紀錄」。 [after: 2.3]
+- [x] 3.2 建置階段預算各建物各面向距離與分數；驗證：10 棟抽樣獨立腳本重算一致。已完成（2026-12-08）：`scripts/build-livability-scores.ts` 串入 `prepare:local-release`；獨立驗證（Python 暴力距離＋自寫 ray-casting）10 棟各面向與總分誤差全為 0，紀錄見 `docs/dev-log/2026-12-08/livability-verification.md`。公開版衍生 12 行政區平均分 `district-score.geojson` 並通過公開閘門。（Requirement: Published formula and calibration） [after: 3.1]
+- [x] 3.3 建物明細顯示總分、各面向與展開說明，標示參考分數；驗證：UI 測試與截圖，無資料面向顯示「未計分」。已完成（2026-12-08）：`src/LivabilityScorePanel.tsx`（總分、六面向展開明細、權重滑桿即時重算、資料更新日期、「未計分」狀態），`tests/livability-ui.test.tsx` 與 `tests/livability-score.test.ts` 通過；行政區卡片同步顯示區平均參考分數。（Requirement: Reference score with visible breakdown; Not an investment judgment） [after: 3.2]

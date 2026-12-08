@@ -1,3 +1,7 @@
+import type { BuildingLivabilityScore } from './livabilityScore';
+
+export type { BuildingLivabilityScore };
+
 export type PriceDisplayMode = 'unit' | 'total';
 export type BuildingCategory = 'highrise' | 'midrise' | 'apartment' | 'townhouse' | 'other';
 export type AgeTier = 'under10' | '10to20' | '20to30' | 'over30' | 'unknown';
@@ -46,6 +50,8 @@ export type BuildingPointProperties = {
     totalPriceWan: number;
     special: boolean;
   };
+  /** 建物生活機能參考分數（建置階段預算後嵌入；無評分資料時缺席）。 */
+  livability?: BuildingLivabilityScore;
   transactions: BuildingTransaction[];
 };
 

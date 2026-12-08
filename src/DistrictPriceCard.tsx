@@ -25,6 +25,9 @@ export function buildDistrictAriaLabel(data: DistrictCardData): string {
   ];
   if (data.lowSample) parts.push('樣本少，僅供參考');
   if (yoy) parts.push(yoy.text);
+  if (typeof data.scoreTotal === 'number') {
+    parts.push(`環境參考分數平均 ${data.scoreTotal.toFixed(1)} 分（參考分數）`);
+  }
   parts.push('點擊縮放至該行政區');
   return parts.join('，');
 }
@@ -80,6 +83,11 @@ export function DistrictPriceCard({
         {yoy && (
           <span className={`district-card-yoy is-${yoy.trend}`}>
             {yoy.text}
+          </span>
+        )}
+        {typeof data.scoreTotal === 'number' && (
+          <span className="district-card-score">
+            環境參考分數 {data.scoreTotal.toFixed(1)}（{data.scoredBuildingCount ?? 0} 棟平均）
           </span>
         )}
       </span>
@@ -146,6 +154,13 @@ export function createDistrictMarkerElement(
     yoySpan.className = `district-card-yoy is-${yoy.trend}`;
     yoySpan.textContent = yoy.text;
     detailsSpan.append(yoySpan);
+  }
+
+  if (typeof data.scoreTotal === 'number') {
+    const scoreSpan = document.createElement('span');
+    scoreSpan.className = 'district-card-score';
+    scoreSpan.textContent = `環境參考分數 ${data.scoreTotal.toFixed(1)}（${data.scoredBuildingCount ?? 0} 棟平均）`;
+    detailsSpan.append(scoreSpan);
   }
 
   button.append(nameSpan, priceSpan, detailsSpan);

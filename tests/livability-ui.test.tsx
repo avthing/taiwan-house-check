@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
+import { DistrictPriceCard, buildDistrictAriaLabel } from '../src/DistrictPriceCard';
+import { buildLivabilityScore } from '../src/livabilityScore';
+import type { LivabilityMeasurements } from '../src/livabilityScore';
+import type { BuildingPointProperties } from '../src/buildingPointsTypes';
+import type { DistrictCardData } from '../src/districtCardConfig';
+
+function sampleMeasurements(): LivabilityMeasurements {
+  return {
+    transit: { mrtNearestName: '捷運忠孝復興站', mrtDistanceM: 250, busNearestName: '仁愛敦化路口', busDistanceM: 80, busBonus: 10 },
+    living: { storeCount500: 12, nearestName: '全家便利商店', nearestDistanceM: 60 },
+    medical: { nearestName: '某診所', nearestKind: 'clinic', nearestDistanceM: 300, hospitalDistanceM: 1200, clinicDistanceM: 300 },
+    park: { nearestName: '敦安公園', nearestDistanceM: 200, count800: 9 },
+    hazard: { worstScenario: '100mm', depthLevel: '0.30m_0.50m', minDepthCm: 30, deduction: 13, liquefactionScored: false },
+    nimby: { nearestName: '中油加油站', nearestKind: '加油站', distanceM: 450, deduction: 3 },
+  };
+}
+
+function sampleBuilding(withScore: boolean): BuildingPointProperties {
+  const base: BuildingPointProperties = {
+    id: 'bldg-score-01',
+    address: '臺北市大安區忠孝東路四段1號',
+    district: '大安區',
+    count: 1,
+    nonSpecialCount: 1,
+    avgUnitPriceWan: 100,
+    buildingType: '住宅大樓(11層含以上有電梯)',
+    buildingCategory: 'highrise',
+    totalFloors: 12,
+    hasElevator: true,
+    builtYearMonth: '09407',
+    ageYears: 20.5,
+    ageTier: '20to30',
+    latest: { date: '2026-05-15', unitPriceWan: 100, totalPriceWan: 3000 },
+    transactions: [
+      {
+        date: '2026-05-15',
+        floor: '5',
+        totalFloors: 12,
+        buildingType: '住宅大樓(11層含以上有電梯)',
+        buildingCategory: 'highrise',
+        hasElevator: true,
+        builtYearMonth: '09407',
+        totalPriceWan: 3000,
+        unitPriceWan: 100,
+        areaPing: 30,
+        ageYears: 20.4,
+        hasParking: false,
+        parkingType: null,
+        special: false,
+      },
+    ],
+  };
+  if (withScore) {
+    base.livability = buildLivabilityScore(sampleMeasurements(), {
+      transit: '2026-12-07',
+      living: '2026-12-06',
+      medical: '2026-12-06',
+      park: '2026-12-07',
+      hazard: '2023-12-31',
+      nimby: '2026-12-06',
+    });
+  }
+  return base;
+}
+
+describe('建物明細環境參考分數面板（3.3）', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(() => root.unmount());
+    host.remove();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('顯示總分、各面向分數與「參考分數」標示，展開可看最近設施與距離', async () => {
+    const building = sampleBuilding(true);
+    await act(async () => {
+      root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
+    });
+
+    const panel = host.querySelector('.livability-panel')!;
+    expect(panel).toBeTruthy();
+    expect(panel.textContent).toContain('參考分數');
+    expect(panel.textContent).toContain('不是房價預測');
+    expect(panel.querySelector('[data-testid="livability-total"]')?.textContent).toBe(String(building.livability!.score));
+
+    // 六面向列齊全；淹水扣分以「扣 N 分」呈現
+    const heads = [...host.querySelectorAll('.livability-item-head')];
+    expect(heads).toHaveLength(6);
+    expect(panel.textContent).toContain('扣 13 分');
+    expect(panel.textContent).toContain('扣 3 分');
+
+    // 展開交通面向：最近設施、距離、資料日期
+    const transitHead = heads.find((h) => h.textContent?.includes('交通'))!;
+    await act(async () => { (transitHead as HTMLButtonElement).click(); });
+    const detail = host.querySelector('.livability-item-detail')!;
+    expect(detail.textContent).toContain('捷運忠孝復興站');
+    expect(detail.textContent).toContain('250 公尺');
+    expect(detail.textContent).toContain('2026-12-07');
+
+    // 展開自然災害：說明液化未計分
+    const hazardHead = heads.find((h) => h.textContent?.includes('自然災害'))!;
+    await act(async () => { (hazardHead as HTMLButtonElement).click(); });
+    expect(host.querySelector('.livability-item-detail')?.textContent).toContain('土壤液化');
+    expect(host.querySelector('.livability-item-detail')?.textContent).toContain('未納入計分');
+  });
+
+  it('無評分資料的建物不顯示分數面板', async () => {
+    await act(async () => {
+      root.render(<BuildingPriceDetail building={sampleBuilding(false)} period="2025 Q4～2026 Q3" onClose={() => {}} />);
+    });
+    expect(host.querySelector('.livability-panel')).toBeNull();
+  });
+
+  it('未計分面向顯示「未計分」且展開說明不列入總分', async () => {
+    const building = sampleBuilding(true);
+    const m = sampleMeasurements();
+    m.medical = { nearestName: null, nearestKind: null, nearestDistanceM: null, hospitalDistanceM: null, clinicDistanceM: null };
+    building.livability = buildLivabilityScore(m, {});
+    await act(async () => {
+      root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
+    });
+    const heads = [...host.querySelectorAll('.livability-item-head')];
+    const medicalHead = heads.find((h) => h.textContent?.includes('醫療'))!;
+    expect(medicalHead.textContent).toContain('未計分');
+    await act(async () => { (medicalHead as HTMLButtonElement).click(); });
+    expect(host.querySelector('.livability-item-detail')?.textContent).toContain('未計分');
+  });
+
+  it('調整權重滑桿後總分即時重算', async () => {
+    const building = sampleBuilding(true);
+    await act(async () => {
+      root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
+    });
+    const totalEl = host.querySelector('[data-testid="livability-total"]')!;
+    const before = Number(totalEl.textContent);
+    const slider = host.querySelector<HTMLInputElement>('input[aria-label="交通權重"]')!;
+    expect(slider).toBeTruthy();
+    await act(async () => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      nativeSetter.call(slider, '0');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const after = Number(host.querySelector('[data-testid="livability-total"]')!.textContent);
+    // 交通原為滿分面向，權重歸零後總分應下降（重新正規化其餘面向）
+    expect(after).toBeLessThan(before);
+    expect(host.querySelector('.livability-panel')?.textContent).toContain('已自訂');
+  });
+});
+
+describe('行政區卡片環境參考分數（公開版衍生）', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(() => root.unmount());
+    host.remove();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function sampleCardData(): DistrictCardData {
+    return {
+      district: '大安區',
+      avgPricePerPing: 1_000_000,
+      avgPriceWanPerPing: 100,
+      sampleCount: 800,
+      lowSample: false,
+      priorAvgPricePerPing: 980_000,
+      priorAvgPriceWanPerPing: 98,
+      priorSampleCount: 780,
+      yoyChangePct: 2.04,
+      period: '2025 Q4～2026 Q3',
+      priorPeriod: '2024 Q4～2025 Q3',
+      unit: '萬元／坪',
+      labelLng: 121.54,
+      labelLat: 25.03,
+      bbox: [121.5, 25.0, 121.58, 25.06],
+      scoreTotal: 83.4,
+      scoredBuildingCount: 950,
+    };
+  }
+
+  it('卡片展開區顯示區平均參考分數與棟數，aria-label 含參考分數', async () => {
+    const data = sampleCardData();
+    await act(async () => {
+      root.render(<DistrictPriceCard data={data} active />);
+    });
+    const scoreEl = host.querySelector('.district-card-score')!;
+    expect(scoreEl).toBeTruthy();
+    expect(scoreEl.textContent).toContain('83.4');
+    expect(scoreEl.textContent).toContain('950 棟平均');
+    expect(buildDistrictAriaLabel(data)).toContain('環境參考分數平均 83.4 分');
+  });
+
+  it('無評分資料時不顯示分數列', async () => {
+    const data = { ...sampleCardData(), scoreTotal: null };
+    await act(async () => {
+      root.render(<DistrictPriceCard data={data} active />);
+    });
+    expect(host.querySelector('.district-card-score')).toBeNull();
+  });
+});

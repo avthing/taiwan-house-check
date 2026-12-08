@@ -357,6 +357,8 @@ export function TaipeiMap() {
             labelLng: p.labelLng,
             labelLat: p.labelLat,
             bbox: Array.isArray(p.bbox) && p.bbox.length === 4 ? (p.bbox as [number, number, number, number]) : [p.labelLng - 0.02, p.labelLat - 0.02, p.labelLng + 0.02, p.labelLat + 0.02],
+            scoreTotal: typeof p.scoreTotal === 'number' ? p.scoreTotal : null,
+            scoredBuildingCount: typeof p.scoredBuildingCount === 'number' ? p.scoredBuildingCount : 0,
           });
         }
         setDistrictCards(cards);

@@ -1,0 +1,335 @@
+/**
+ * 建物生活機能參考分數（Spectra change: livability-categories-score 任務 3.1–3.3）。
+ *
+ * 公式與門檻為 Barry 於 2026-12-08 確認的決策（紀錄於該 change 的 design.md）：
+ * - 加分面向（交通／生活機能／醫療／公園）各 0–100 分，總分 = 加權平均（未計分面向不列入、權重重新正規化）
+ *   再扣自然災害與嫌惡設施扣分，夾在 0–100。
+ * - 權重可由使用者調整：建置階段輸出各面向原始量測與預設分數，前端以本模組即時重算總分。
+ * - 本分數僅為環境參考分數，不是房價預測，也不是適居與否的結論。
+ */
+
+export type LivabilityFactorKey = 'transit' | 'living' | 'medical' | 'park' | 'hazard' | 'nimby';
+
+/** 加分面向權重（百分比，四項合計 100；扣分面向不占權重）。 */
+export type LivabilityWeights = {
+  transit: number;
+  living: number;
+  medical: number;
+  park: number;
+};
+
+export const DEFAULT_LIVABILITY_WEIGHTS: LivabilityWeights = {
+  transit: 30,
+  living: 25,
+  medical: 15,
+  park: 10,
+};
+
+/** 各面向原始量測（建置階段輸出，前端重算權重時不需重算距離）。 */
+export type LivabilityMeasurements = {
+  transit: {
+    mrtNearestName: string | null;
+    mrtDistanceM: number | null;
+    busNearestName: string | null;
+    busDistanceM: number | null;
+    busBonus: number;
+  };
+  living: {
+    storeCount500: number;
+    nearestName: string | null;
+    nearestDistanceM: number | null;
+  };
+  medical: {
+    nearestName: string | null;
+    nearestKind: 'hospital' | 'clinic' | null;
+    nearestDistanceM: number | null;
+    hospitalDistanceM: number | null;
+    clinicDistanceM: number | null;
+  };
+  park: {
+    nearestName: string | null;
+    nearestDistanceM: number | null;
+    count800: number;
+  };
+  hazard: {
+    /** 命中的最嚴重淹水情境（如 '130mm'），未命中為 null。 */
+    worstScenario: string | null;
+    depthLevel: string | null;
+    minDepthCm: number | null;
+    deduction: number;
+    /** 土壤液化為 WMS 圖磚資料，無法逐棟計算，固定標示未計分。 */
+    liquefactionScored: false;
+  };
+  nimby: {
+    nearestName: string | null;
+    nearestKind: string | null;
+    distanceM: number | null;
+    deduction: number;
+  };
+};
+
+/** 單一面向評分（對應 design Implementation Contract 的 items 形狀，並加註 scored／detail／updatedAt）。 */
+export type LivabilityItem = {
+  key: LivabilityFactorKey;
+  label: string;
+  nearest: string | null;
+  distanceM: number | null;
+  /** 加分面向為 0–100；扣分面向為負值（0 至 -20／-15）；未計分為 null。 */
+  points: number | null;
+  scored: boolean;
+  detail: string | null;
+  updatedAt: string | null;
+};
+
+export type BuildingLivabilityScore = {
+  /** 以預設權重計算的總分（0–100，整數）。 */
+  score: number;
+  items: LivabilityItem[];
+  measurements: LivabilityMeasurements;
+  weights: LivabilityWeights;
+};
+
+export const LIVABILITY_FACTOR_LABELS: Readonly<Record<LivabilityFactorKey, string>> = {
+  transit: '交通',
+  living: '生活機能',
+  medical: '醫療',
+  park: '公園',
+  hazard: '自然災害',
+  nimby: '嫌惡設施',
+};
+
+/** 線性距離衰減：distanceM ≤ fullAtM 得 100，≥ zeroAtM 得 0，中間線性。 */
+export function linearDecayPoints(distanceM: number, fullAtM: number, zeroAtM: number): number {
+  if (!Number.isFinite(distanceM)) return 0;
+  if (distanceM <= fullAtM) return 100;
+  if (distanceM >= zeroAtM) return 0;
+  return (100 * (zeroAtM - distanceM)) / (zeroAtM - fullAtM);
+}
+
+/** 交通：捷運出入口距離衰減（≤300m 滿分 → 2000m 歸零）；公車站 ≤100m +10、≤300m +5，上限 100。 */
+export function transitPoints(mrtDistanceM: number | null, busDistanceM: number | null): { points: number | null; busBonus: number } {
+  if (mrtDistanceM === null) return { points: null, busBonus: 0 };
+  const busBonus = busDistanceM === null ? 0 : busDistanceM <= 100 ? 10 : busDistanceM <= 300 ? 5 : 0;
+  return { points: Math.min(100, linearDecayPoints(mrtDistanceM, 300, 2000) + busBonus), busBonus };
+}
+
+/**
+ * 生活機能：500m 內超商／超市／市場家數飽和曲線（級距制）。
+ * 原確認曲線（≥5 家滿分）經 2026-12-08 全臺北 6,724 棟實測校正後廢棄：
+ * 商店家數 P10 即達 6 家，原曲線會讓九成建物同為 100 分、失去鑑別度，
+ * 故依實測分布（P10=6、P25=11、P50=19、P75=26、P90=33）改為下列級距（理由詳 design.md 3.1 決策紀錄）。
+ */
+export const LIVING_COUNT_BANDS: readonly { maxCount: number; points: number }[] = [
+  { maxCount: 0, points: 0 },
+  { maxCount: 4, points: 20 },
+  { maxCount: 8, points: 40 },
+  { maxCount: 13, points: 60 },
+  { maxCount: 20, points: 78 },
+  { maxCount: 30, points: 92 },
+  { maxCount: Number.POSITIVE_INFINITY, points: 100 },
+];
+
+export function livingPoints(storeCount500: number): number {
+  for (const band of LIVING_COUNT_BANDS) {
+    if (storeCount500 <= band.maxCount) return band.points;
+  }
+  return 100;
+}
+
+/**
+ * 醫療：醫院以完整線性衰減（≤500m 滿分 → 3000m 歸零）計分；
+ * 診所距離衰減後以 85% 折算；取兩者高者（醫院權重高於診所）。
+ */
+export function medicalPoints(hospitalDistanceM: number | null, clinicDistanceM: number | null): number | null {
+  const candidates: number[] = [];
+  if (hospitalDistanceM !== null) candidates.push(linearDecayPoints(hospitalDistanceM, 500, 3000));
+  if (clinicDistanceM !== null) candidates.push(linearDecayPoints(clinicDistanceM, 500, 3000) * 0.85);
+  if (candidates.length === 0) return null;
+  return Math.max(...candidates);
+}
+
+/**
+ * 公園家數飽和曲線（800m 內，級距制）。
+ * 原曲線（≥4 處滿分）經 2026-12-08 實測校正後廢棄：800m 內公園數 P10 即達 6 處，
+ * 原曲線同樣失去鑑別度，依實測分布（P10=6、P50=13、P90=19）改為下列級距。
+ */
+export const PARK_COUNT_BANDS: readonly { maxCount: number; points: number }[] = [
+  { maxCount: 0, points: 0 },
+  { maxCount: 3, points: 25 },
+  { maxCount: 6, points: 45 },
+  { maxCount: 10, points: 65 },
+  { maxCount: 15, points: 82 },
+  { maxCount: 20, points: 92 },
+  { maxCount: Number.POSITIVE_INFINITY, points: 100 },
+];
+
+export function parkCountPoints(count800: number): number {
+  for (const band of PARK_COUNT_BANDS) {
+    if (count800 <= band.maxCount) return band.points;
+  }
+  return 100;
+}
+
+/**
+ * 公園：最近公園距離衰減與 800m 內家數各半。
+ * 距離門檻經實測校正：原 ≤300m 滿分 → 1500m 歸零，因最近公園距離 P90 僅 316m、
+ * 九成建物距離分數近滿分，改為 ≤150m 滿分 → 1000m 歸零（理由詳 design.md 3.1 決策紀錄）。
+ */
+export function parkPoints(nearestDistanceM: number | null, count800: number): number | null {
+  if (nearestDistanceM === null) return null;
+  return 0.5 * linearDecayPoints(nearestDistanceM, 150, 1000) + 0.5 * parkCountPoints(count800);
+}
+
+/** 淹水深度加扣：最小深度 ≥200cm +4、≥100cm +3、≥50cm +2、≥30cm +1、其餘 +0。 */
+export function floodDepthBonus(minDepthCm: number): number {
+  if (minDepthCm >= 200) return 4;
+  if (minDepthCm >= 100) return 3;
+  if (minDepthCm >= 50) return 2;
+  if (minDepthCm >= 30) return 1;
+  return 0;
+}
+
+/** 淹水情境基礎扣分（取最嚴重一筆，不累加；含深度加扣後上限 20）。 */
+export const FLOOD_SCENARIO_BASE_DEDUCTION: Readonly<Record<string, number>> = {
+  '78.8mm': 8,
+  '100mm': 12,
+  '130mm': 16,
+};
+
+export function floodDeduction(scenario: string | null, minDepthCm: number | null): number {
+  if (scenario === null) return 0;
+  const base = FLOOD_SCENARIO_BASE_DEDUCTION[scenario] ?? 0;
+  const bonus = minDepthCm === null ? 0 : floodDepthBonus(minDepthCm);
+  return Math.min(20, base + bonus);
+}
+
+/** 嫌惡設施扣分：最近設施 ≤100m −15、≤300m −8、≤500m −3、>500m 0（緩衝半徑 500m）。 */
+export function nimbyDeduction(distanceM: number | null): number {
+  if (distanceM === null) return 0;
+  if (distanceM <= 100) return 15;
+  if (distanceM <= 300) return 8;
+  if (distanceM <= 500) return 3;
+  return 0;
+}
+
+const POSITIVE_KEYS: readonly (keyof LivabilityWeights)[] = ['transit', 'living', 'medical', 'park'];
+
+/**
+ * 依面向分數與權重計算總分：加分面向做加權平均（未計分面向排除、權重重新正規化），
+ * 再扣扣分面向（points 為負值），結果夾在 0–100 並四捨五入為整數。
+ */
+export function computeLivabilityTotal(items: readonly LivabilityItem[], weights: LivabilityWeights): number {
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (const key of POSITIVE_KEYS) {
+    const item = items.find((i) => i.key === key);
+    if (!item || !item.scored || item.points === null) continue;
+    const w = Math.max(0, weights[key] ?? 0);
+    weightedSum += item.points * w;
+    weightTotal += w;
+  }
+  let deductions = 0;
+  for (const item of items) {
+    if ((item.key === 'hazard' || item.key === 'nimby') && item.scored && item.points !== null) {
+      deductions += -item.points;
+    }
+  }
+  const base = weightTotal > 0 ? weightedSum / weightTotal : 0;
+  return Math.max(0, Math.min(100, Math.round(base - deductions)));
+}
+
+/** 由原始量測組出完整評分物件（建置腳本與前端重算共用同一條公式路徑）。 */
+export function buildLivabilityScore(
+  measurements: LivabilityMeasurements,
+  updatedAt: Partial<Record<LivabilityFactorKey, string | null>>,
+  weights: LivabilityWeights = DEFAULT_LIVABILITY_WEIGHTS,
+): BuildingLivabilityScore {
+  const transit = transitPoints(measurements.transit.mrtDistanceM, measurements.transit.busDistanceM);
+  const living = livingPoints(measurements.living.storeCount500);
+  const medical = medicalPoints(measurements.medical.hospitalDistanceM, measurements.medical.clinicDistanceM);
+  const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800);
+  const hazardDed = floodDeduction(measurements.hazard.worstScenario, measurements.hazard.minDepthCm);
+  const nimbyDed = nimbyDeduction(measurements.nimby.distanceM);
+
+  const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
+
+  const items: LivabilityItem[] = [
+    {
+      key: 'transit',
+      label: LIVABILITY_FACTOR_LABELS.transit,
+      nearest: measurements.transit.mrtNearestName,
+      distanceM: measurements.transit.mrtDistanceM,
+      points: round1(transit.points),
+      scored: transit.points !== null,
+      detail: transit.busBonus > 0
+        ? `公車站 ${measurements.transit.busDistanceM !== null ? Math.round(measurements.transit.busDistanceM) : '—'} 公尺內，加 ${transit.busBonus} 分`
+        : null,
+      updatedAt: updatedAt.transit ?? null,
+    },
+    {
+      key: 'living',
+      label: LIVABILITY_FACTOR_LABELS.living,
+      nearest: measurements.living.nearestName,
+      distanceM: measurements.living.nearestDistanceM,
+      points: round1(living),
+      scored: true,
+      detail: `500 公尺內超商／超市／市場共 ${measurements.living.storeCount500} 家`,
+      updatedAt: updatedAt.living ?? null,
+    },
+    {
+      key: 'medical',
+      label: LIVABILITY_FACTOR_LABELS.medical,
+      nearest: measurements.medical.nearestName,
+      distanceM: measurements.medical.nearestDistanceM,
+      points: round1(medical),
+      scored: medical !== null,
+      detail: measurements.medical.nearestKind === 'hospital'
+        ? '最近為醫院，以完整距離衰減計分'
+        : measurements.medical.nearestKind === 'clinic'
+          ? '最近為診所，距離衰減後以 85% 折算；若醫院較近則以醫院計分'
+          : null,
+      updatedAt: updatedAt.medical ?? null,
+    },
+    {
+      key: 'park',
+      label: LIVABILITY_FACTOR_LABELS.park,
+      nearest: measurements.park.nearestName,
+      distanceM: measurements.park.nearestDistanceM,
+      points: round1(park),
+      scored: park !== null,
+      detail: `800 公尺內公園綠地共 ${measurements.park.count800} 處（距離與家數各半計分）`,
+      updatedAt: updatedAt.park ?? null,
+    },
+    {
+      key: 'hazard',
+      label: LIVABILITY_FACTOR_LABELS.hazard,
+      nearest: measurements.hazard.worstScenario
+        ? `${measurements.hazard.worstScenario}/h 情境${measurements.hazard.depthLevel ? `（${measurements.hazard.depthLevel}）` : ''}`
+        : null,
+      distanceM: null,
+      points: hazardDed === 0 ? 0 : -hazardDed,
+      scored: true,
+      detail: measurements.hazard.worstScenario
+        ? '位於淹水模擬範圍內，依最嚴重情境與深度扣分（不累加）'
+        : '不在淹水模擬範圍內；土壤液化為圖磚資料，未納入逐棟計分',
+      updatedAt: updatedAt.hazard ?? null,
+    },
+    {
+      key: 'nimby',
+      label: LIVABILITY_FACTOR_LABELS.nimby,
+      nearest: measurements.nimby.nearestName,
+      distanceM: measurements.nimby.distanceM,
+      points: nimbyDed === 0 ? 0 : -nimbyDed,
+      scored: measurements.nimby.distanceM !== null,
+      detail: measurements.nimby.nearestKind ? `最近嫌惡設施類別：${measurements.nimby.nearestKind}（500 公尺內分級扣分）` : null,
+      updatedAt: updatedAt.nimby ?? null,
+    },
+  ];
+
+  return {
+    score: computeLivabilityTotal(items, weights),
+    items,
+    measurements,
+    weights: { ...weights },
+  };
+}

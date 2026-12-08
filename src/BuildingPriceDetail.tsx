@@ -10,6 +10,7 @@ import type { BuildingPointProperties } from './buildingPointsTypes';
 
 import { isPriceRangeActive, matchesPriceRange } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
+import { LivabilityScorePanel } from './LivabilityScorePanel';
 
 export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
@@ -146,6 +147,8 @@ export function BuildingPriceDetail({ building, period, priceFilter, onClose }: 
           <span className="bldg-stat-sub">{totalFloorsText} · {elevatorText}</span>
         </div>
       </div>
+
+      {building.livability && <LivabilityScorePanel score={building.livability} />}
 
       <div className="building-detail-table-wrap" tabIndex={0} aria-label="成交明細表格捲動區">
         <table className="building-detail-table">

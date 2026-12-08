@@ -12,6 +12,7 @@ import {
   generateSeasonalDistrictPriceFiles,
 } from './aggregate-district-prices.ts';
 import { buildTaipeiAddressIndex } from './build-address-index.ts';
+import { generateLivabilityScores } from './build-livability-scores.ts';
 import { generateTaipeiPoiLayers } from './build-poi-layers.ts';
 import { generateLocalPricePoints } from './build-price-points.ts';
 import { checkStaticAssetsDirectory } from './check-assets.ts';
@@ -359,6 +360,14 @@ async function main() {
       : null;
     const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
 
+    // 6. 建物生活機能評分（逐棟分數嵌入 local-only；行政區平均分輸出公開 district-score.geojson）
+    const livabilitySummary = pricePointsSummary && poiResult && priceSummary && hasFloodRaw
+      ? await generateLivabilityScores({
+        releaseDataDir,
+        pricePointsDir: path.join(releaseDataDir, 'local-only', 'price-points'),
+      })
+      : null;
+
     const layers = [
       {
         id: 'basemap',
@@ -572,6 +581,50 @@ async function main() {
             licenseUrl: 'https://data.gov.tw/license',
             sourceUpdatedAt: '2025-03-18',
             sourceVersion: '1140318',
+          },
+        ],
+      },
+      {
+        id: 'district-score',
+        title: '行政區環境參考分數',
+        dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
+        status: livabilitySummary ? 'available' : 'unavailable',
+        reason: livabilitySummary ? null : { code: 'missing-score-inputs', message: '本機尚未齊備逐棟成交、POI 與淹水資料，無法計算行政區環境參考分數。' },
+        usageNotice: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，淹水與嫌惡設施扣分），不是房價預測，也不是適居與否的結論。逐棟分數僅供本機驗證版，不公開。',
+        coverage: {
+          area: '臺北市 12 行政區',
+          includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／自然災害扣分／嫌惡設施扣分）'],
+          excludedCategories: ['逐棟分數與門牌（僅本機版）', '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）'],
+          notes: livabilitySummary
+            ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與校正紀錄見 docs/spectra/changes/livability-categories-score/design.md。`
+            : null,
+        },
+        importedAt: livabilitySummary ? '2026-12-08T00:00:00+08:00' : null,
+        serviceType: livabilitySummary ? 'static' : 'none',
+        sources: [
+          {
+            sourceName: '內政部不動產交易實價查詢服務網（歷史季別批次開放下載）',
+            sourceUrl: 'https://plvr.land.moi.gov.tw/DownloadOpenData',
+            licenseId: 'OGDL-Taiwan-1.0',
+            licenseUrl: 'https://data.gov.tw/license',
+            sourceUpdatedAt: '2026-12-07',
+            sourceVersion: DEFAULT_CURRENT_WINDOW.seasons.join(','),
+          },
+          {
+            sourceName: 'OpenStreetMap contributors / Protomaps（POI 點位）',
+            sourceUrl: 'https://www.openstreetmap.org/copyright',
+            licenseId: 'ODbL-1.0',
+            licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+            sourceUpdatedAt: '2026-12-06',
+            sourceVersion: '20261206',
+          },
+          {
+            sourceName: '臺北市政府工務局水利工程處（資料集 121550）',
+            sourceUrl: 'https://data.gov.tw/dataset/121550',
+            licenseId: 'OGDL-Taiwan-1.0',
+            licenseUrl: 'https://data.gov.tw/license',
+            sourceUpdatedAt: '2023-12-31',
+            sourceVersion: '112年更新版',
           },
         ],
       },
@@ -878,6 +931,9 @@ async function main() {
       pricePointsStats: pricePointsSummary?.stats ?? null,
       poiSummaries: poiResult?.summaries ?? null,
       poiLandmarks: poiResult?.landmarks ?? null,
+      livability: livabilitySummary
+        ? { buildingCount: livabilitySummary.buildingCount, districtScores: livabilitySummary.districtScores }
+        : null,
       addressIndex: addressStats,
     }, null, 2));
     if (!verification.ok) process.exitCode = 1;

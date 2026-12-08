@@ -917,6 +917,13 @@ button:disabled {
   color: var(--muted);
 }
 
+.district-card-score {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #0369a1;
+  font-variant-numeric: tabular-nums;
+}
+
 .district-card-yoy {
   font-size: 0.7rem;
   font-weight: 700;
@@ -1764,6 +1771,166 @@ button:disabled {
 
 .building-detail-disclaimer {
   font-size: 0.72rem;
+  color: var(--muted);
+}
+
+/* 建物環境參考分數面板 */
+.livability-panel {
+  border-bottom: 1px solid var(--line);
+  padding: 0.7rem 0.95rem 0.8rem;
+  background: #f4fafc;
+}
+
+.livability-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.livability-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.livability-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.livability-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #075985;
+  border: 1px solid #0284c7;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  background: #e0f2fe;
+}
+
+.livability-total {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #0369a1;
+  font-variant-numeric: tabular-nums;
+}
+
+.livability-note {
+  margin: 0.35rem 0 0.55rem;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.livability-weights {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  margin-bottom: 0.55rem;
+}
+
+.livability-weights-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.livability-weight-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+}
+
+.livability-weight-row input[type='range'] {
+  width: 84px;
+}
+
+.livability-weight-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.livability-weight-reset {
+  font-size: 0.72rem;
+  color: #0369a1;
+  background: none;
+  border: 1px solid #7dd3fc;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  cursor: pointer;
+}
+
+.livability-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.livability-item {
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.livability-item-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.8rem;
+  text-align: left;
+}
+
+.livability-item-label {
+  font-weight: 700;
+}
+
+.livability-item-points {
+  margin-left: auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.livability-item-points.is-unscored {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.livability-item-toggle {
+  font-size: 0.7rem;
+  color: #0369a1;
+}
+
+.livability-item-detail {
+  padding: 0 0.6rem 0.5rem;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.livability-item-detail p {
+  margin: 0.15rem 0;
+}
+
+.livability-item-date {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.livability-footer {
+  margin: 0.5rem 0 0;
+  font-size: 0.7rem;
   color: var(--muted);
 }
 

@@ -89,6 +89,15 @@ export const DEFAULT_ALLOWED_PROPERTY_FIELDS = new Set([
   'labelLat',
   'bbox',
   'isSynthetic',
+  // 行政區環境參考分數彙總（僅區級平均，無逐棟或門牌資訊）
+  'scoreTotal',
+  'scoreTransit',
+  'scoreLiving',
+  'scoreMedical',
+  'scorePark',
+  'hazardDeduction',
+  'nimbyDeduction',
+  'scoredBuildingCount',
 ]);
 
 /** 僅限 poi/*.geojson 的設施點位屬性。 */

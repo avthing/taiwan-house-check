@@ -34,6 +34,10 @@ export type DistrictCardData = {
   bbox: [number, number, number, number];
   /** 是否有任何篩選條件作用中（由前端以符合篩選的交易重算均價與樣本數）。 */
   isFiltered?: boolean;
+  /** 行政區環境參考分數平均（逐棟評分彙總；無評分資料時為 null）。 */
+  scoreTotal?: number | null;
+  /** 參與評分平均的建物棟數。 */
+  scoredBuildingCount?: number;
 };
 
 /** 格式化「與去年同期」變動文字與語意類別（不單靠顏色，附方向符號）。 */
