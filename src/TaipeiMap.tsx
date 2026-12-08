@@ -1677,18 +1677,19 @@ export function TaipeiMap() {
 
         <div className={`map-top-bar${drawerOpen ? ' has-drawer-open' : ''}`}>
           <h1 className="floating-brand">{cityId === DEFAULT_CITY_ID ? '台北市買房環境地圖' : `${activeCity.name}買房環境地圖`}</h1>
-          <div className="city-switcher" role="group" aria-label="切換城市">
-            {CITY_CONFIGS.map((city) => (
-              <button
-                key={city.id}
-                type="button"
-                className={`city-switcher-btn${city.id === cityId ? ' is-active' : ''}`}
-                aria-pressed={city.id === cityId}
-                onClick={() => handleCityChange(city.id)}
-              >
-                {city.name}
-              </button>
-            ))}
+          <div className="city-switcher">
+            <select
+              className="city-switcher-select"
+              aria-label="切換城市"
+              value={cityId}
+              onChange={(ev) => handleCityChange(ev.target.value)}
+            >
+              {CITY_CONFIGS.map((city) => (
+                <option key={city.id} value={city.id}>
+                  {city.name}
+                </option>
+              ))}
+            </select>
           </div>
           <AddressSearch
             roadsIndexUrl={roadsIndexUrl}

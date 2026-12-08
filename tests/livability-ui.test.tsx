@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
 import { createBuildingPricePillElement, updateBuildingMarkerTooltipScore } from '../src/BuildingMarker';
 import { DistrictPriceCard, buildDistrictAriaLabel, createDistrictMarkerElement } from '../src/DistrictPriceCard';
+import { LayerPanel } from '../src/LayerPanel';
 import { getLayerDisplayName, resolvePanelGroup } from '../src/layerTypes';
 import { buildLivabilityScore, formatLivabilityTooltipSummary } from '../src/livabilityScore';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
@@ -127,6 +128,12 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     await act(async () => { (hazardHead as HTMLButtonElement).click(); });
     expect(host.querySelector('.livability-item-detail')?.textContent).toContain('土壤液化');
     expect(host.querySelector('.livability-item-detail')?.textContent).toContain('未納入計分');
+
+    // 內含可展開的給分標準與「為何附近有超商分數仍偏低」說明
+    const guide = host.querySelector('.scoring-guide-details')!;
+    expect(guide).toBeTruthy();
+    expect(guide.textContent).toContain('1–4 家 20 分');
+    expect(guide.textContent).toContain('為何附近明明有超商，分數卻偏低');
   });
 
   it('無評分資料的建物不顯示分數面板', async () => {
@@ -302,5 +309,30 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     };
     expect(resolvePanelGroup(scoreLayer)).toBe('district');
     expect(getLayerDisplayName(scoreLayer)).toBe('評分模式（環境參考分數）');
+
+    // 行政區分類抽屜內的評分模式附有給分標準與常見疑問說明
+    await act(async () => {
+      root.render(
+        <LayerPanel
+          drawerOpen
+          onDrawerOpenChange={() => {}}
+          layers={[scoreLayer]}
+          loading={false}
+          manifestError={false}
+          enabledLayerIds={new Set(['district-score'])}
+          showPriceFill={false}
+          opacities={{}}
+          selectedScenarios={{}}
+          onToggleLayer={() => {}}
+          onTogglePriceFill={() => {}}
+          onOpacityChange={() => {}}
+          onScenarioChange={() => {}}
+        />,
+      );
+    });
+    const drawerGuide = host.querySelector('.scoring-guide-details');
+    expect(drawerGuide).toBeTruthy();
+    expect(drawerGuide?.textContent).toContain('給分標準說明');
+    expect(drawerGuide?.textContent).toContain('500 公尺內超商／超市／市場總家數');
   });
 });

@@ -10,6 +10,7 @@ import {
   statusLabel,
 } from './layerTypes';
 import type { LayerEntry, PanelCategoryId } from './layerTypes';
+import { LIVABILITY_LOW_SCORE_EXPLANATIONS, LIVABILITY_SCORING_RULES } from './livabilityScore';
 
 export type DistrictPriceSummary = {
   period: string;
@@ -453,6 +454,31 @@ export function LayerPanel({
                                 </div>
                               </div>
                             </>
+                          )}
+                          {layer.id === 'district-score' && (
+                            <details className="scoring-guide-details legend-subblock">
+                              <summary className="scoring-guide-summary" tabIndex={focusTabIndex}>
+                                給分標準說明（為何附近有超商分數仍偏低？）
+                              </summary>
+                              <div className="scoring-guide-body">
+                                <p className="scoring-guide-lead">
+                                  總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；行政區卡片為該區近 4 季成交建物之平均。
+                                </p>
+                                <ul className="scoring-guide-list">
+                                  {LIVABILITY_SCORING_RULES.map((entry) => (
+                                    <li key={entry.label}>
+                                      <strong>{entry.label}：</strong>{entry.rule}
+                                    </li>
+                                  ))}
+                                </ul>
+                                <div className="scoring-guide-faq-title">為何附近明明有超商，分數卻偏低？</div>
+                                <ul className="scoring-guide-list">
+                                  {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
+                                    <li key={text}>{text}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </details>
                           )}
                           {legend.note && <div className="legend-note">{legend.note}</div>}
                         </div>

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  LIVABILITY_LOW_SCORE_EXPLANATIONS,
+  LIVABILITY_SCORING_RULES,
   computeLivabilityBreakdown,
 } from './livabilityScore';
 import type {
@@ -105,6 +107,26 @@ export function LivabilityScorePanel({ score }: { score: BuildingLivabilityScore
         依建物周邊設施距離與淹水模擬範圍計算，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
         公式：交通、生活機能、醫療、公園四面向加權平均（未計分面向不列入），再扣自然災害與嫌惡設施扣分，總分介於 0–100。
       </p>
+      <details className="scoring-guide-details is-in-panel">
+        <summary className="scoring-guide-summary">
+          查看給分標準（為何附近有超商分數仍偏低？）
+        </summary>
+        <div className="scoring-guide-body">
+          <ul className="scoring-guide-list">
+            {LIVABILITY_SCORING_RULES.map((entry) => (
+              <li key={entry.label}>
+                <strong>{entry.label}：</strong>{entry.rule}
+              </li>
+            ))}
+          </ul>
+          <div className="scoring-guide-faq-title">為何附近明明有超商，分數卻偏低？</div>
+          <ul className="scoring-guide-list">
+            {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      </details>
 
       <div className="livability-weights" aria-label="權重調整">
         <span className="livability-weights-label">

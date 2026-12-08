@@ -640,30 +640,29 @@ button:disabled {
 
 .city-switcher {
   display: inline-flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
+  align-items: center;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
 }
 
-.city-switcher-btn {
+.city-switcher-select {
   border: 0;
-  border-radius: 0.35rem;
-  padding: 0.3rem 0.7rem;
+  border-radius: 0.45rem;
+  padding: 0.44rem 0.7rem;
   background: transparent;
   color: inherit;
+  font: inherit;
   font-size: 0.85rem;
   font-weight: 600;
   line-height: 1.25;
-  white-space: nowrap;
   cursor: pointer;
 }
 
-.city-switcher-btn.is-active {
-  background: var(--accent, #1f6f78);
-  color: #fff;
+.city-switcher-select:focus-visible {
+  outline: 2px solid var(--accent, #1f6f78);
+  outline-offset: 2px;
 }
 
 /* 離線地址搜尋框 */
@@ -1920,6 +1919,54 @@ button:disabled {
   font-size: 0.72rem;
   line-height: 1.5;
   color: var(--muted);
+}
+
+.scoring-guide-details {
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.scoring-guide-details.is-in-panel {
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #d5e5e2;
+  border-radius: 0.45rem;
+  background: #f6fbfa;
+}
+
+.scoring-guide-summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent, #1f6f78);
+  list-style-position: inside;
+}
+
+.scoring-guide-body {
+  margin-top: 0.4rem;
+}
+
+.scoring-guide-lead {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+}
+
+.scoring-guide-faq-title {
+  margin: 0.45rem 0 0.25rem;
+  font-weight: 700;
+  color: #153b43;
+}
+
+.scoring-guide-list {
+  margin: 0;
+  padding-left: 1.05rem;
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+}
+
+.scoring-guide-list strong {
+  color: var(--ink);
 }
 
 .livability-weights {

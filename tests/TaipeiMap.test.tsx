@@ -277,3 +277,27 @@ it('點擊活動斷層地質敏感區「看有資料的地方」時自動勾選�
   expect(checkboxes[1].checked).toBe(true);
   expect(checkboxes[0].checked).toBe(true);
 });
+
+it('頂欄提供城市切換下拉選單，選擇新北市後改向 /api/layers?city=newtaipei 載入圖層', async () => {
+  const fetchSpy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ schemaVersion: 1, releaseId: 'taipei-20261206', layers: [] }), { status: 200 }));
+  vi.stubGlobal('fetch', fetchSpy);
+
+  await act(async () => { root.render(<TaipeiMap />); });
+
+  const citySelect = host.querySelector<HTMLSelectElement>('select[aria-label="切換城市"]');
+  expect(citySelect).toBeTruthy();
+  expect(citySelect!.value).toBe('taipei');
+  expect([...citySelect!.options].map((o) => [o.value, o.textContent])).toEqual([
+    ['taipei', '臺北市'],
+    ['newtaipei', '新北市'],
+  ]);
+
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+    setter.call(citySelect, 'newtaipei');
+    citySelect!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  expect(fetchSpy).toHaveBeenCalledWith('/api/layers?city=newtaipei', expect.any(Object));
+  expect(host.querySelector('.floating-brand')?.textContent).toBe('新北市買房環境地圖');
+});
