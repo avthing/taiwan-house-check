@@ -10,8 +10,8 @@ export const PUBLIC_OUTPUT_FILENAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.(?:j
 
 /** 預設單檔大小嚴格上限（25 MiB = 26,214,400 bytes）。 */
 export const DEFAULT_MAX_FILE_BYTES = STATIC_ASSET_MAX_BYTES;
-/** 預設單一城市公開輸出總大小上限（250 MiB，涵蓋新北與大型縣市全圖層＋逐棟成交；單檔仍嚴格小於 25 MiB）。 */
-export const DEFAULT_MAX_TOTAL_BYTES = 250 * 1024 * 1024;
+/** 預設單城市公開輸出總大小上限（100 MiB）；城市可於 release.json 的 cities[].publicBundleMaxBytes 設定獨立額度，未設定時 fallback 本值。 */
+export const DEFAULT_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 /** 預設封裝解包最大允許位元組數（防壓縮炸彈）。 */
 export const DEFAULT_MAX_UNCOMPRESSED_BYTES = STATIC_ASSET_MAX_BYTES - 1;
 
@@ -837,6 +837,18 @@ export function formatSanitizedGateLog(report: PublicOutputGateReport): string {
   return sanitizeLogText(JSON.stringify(payload));
 }
 
+export type MultiCityGateCityReport = {
+  cityId: string | null;
+  releaseId: string;
+  ok: boolean;
+  checkedFiles: number;
+  approvedFileCount: number;
+  totalBytes: number;
+  maxTotalBytes: number;
+  violationCodes: GateViolationCode[];
+  violations: GateViolation[];
+};
+
 export type MultiCityGateReport = {
   ok: boolean;
   mode: 'checked' | 'no-active-release' | 'no-assembled-release';
@@ -845,18 +857,46 @@ export type MultiCityGateReport = {
   checkedFiles: number;
   totalBytes: number;
   violationCodes: GateViolationCode[];
-  cities: Array<{
-    releaseId: string;
-    ok: boolean;
-    checkedFiles: number;
-    approvedFileCount: number;
-    totalBytes: number;
-    violationCodes: GateViolationCode[];
-    violations: GateViolation[];
-  }>;
+  cities: MultiCityGateCityReport[];
 };
 
-/** 依 release.json（頂層 releaseId 與 cities 陣列）逐一驗證所有已組裝／同步的公開城市輸出目錄。 */
+type ReleaseCityEntry = {
+  id?: unknown;
+  releaseId?: unknown;
+  publicBundleMaxBytes?: unknown;
+};
+
+function parsePositiveIntegerBytes(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  return null;
+}
+
+/** 由 release.json 查得指定城市（依 releaseId 或 cityId）的公開閘門額度，未設定時 fallback 為 100 MiB。 */
+export async function resolveCityPublicBundleMaxBytes(
+  releaseIdOrCityId: string,
+  releaseConfigPath = path.resolve('release.json'),
+): Promise<number> {
+  try {
+    const releaseRaw = JSON.parse(await readFile(releaseConfigPath, 'utf8')) as {
+      cities?: ReleaseCityEntry[];
+    };
+    if (Array.isArray(releaseRaw.cities)) {
+      for (const city of releaseRaw.cities) {
+        if (city?.releaseId === releaseIdOrCityId || city?.id === releaseIdOrCityId) {
+          const configured = parsePositiveIntegerBytes(city?.publicBundleMaxBytes);
+          if (configured !== null) return configured;
+        }
+      }
+    }
+  } catch {
+    // 找不到或解析失敗時一律 fallback 回保守預設 100 MiB
+  }
+  return DEFAULT_MAX_TOTAL_BYTES;
+}
+
+/** 依 release.json（頂層 releaseId 與 cities 陣列）逐城讀取獨立額度並驗證所有已組裝／同步的公開城市輸出目錄。 */
 export async function validateConfiguredPublicReleases(options: {
   releaseConfigPath?: string;
   outputRootDir?: string;
@@ -867,25 +907,37 @@ export async function validateConfiguredPublicReleases(options: {
   const outputRootDir = path.resolve(options.outputRootDir ?? 'dist');
   const releaseRaw = JSON.parse(await readFile(releaseConfigPath, 'utf8')) as {
     releaseId?: unknown;
-    cities?: Array<{ id?: unknown; releaseId?: unknown }>;
+    cities?: ReleaseCityEntry[];
   };
 
-  const releaseIds: string[] = [];
+  type TargetCity = { cityId: string | null; releaseId: string; maxTotalBytes: number };
+  const targets: TargetCity[] = [];
   const seen = new Set<string>();
-  const addReleaseId = (value: unknown) => {
-    if (typeof value === 'string' && value.length > 0 && !seen.has(value)) {
-      seen.add(value);
-      releaseIds.push(value);
-    }
-  };
-  addReleaseId(releaseRaw.releaseId);
+
   if (Array.isArray(releaseRaw.cities)) {
     for (const city of releaseRaw.cities) {
-      addReleaseId(city?.releaseId);
+      if (typeof city?.releaseId === 'string' && city.releaseId.length > 0 && !seen.has(city.releaseId)) {
+        seen.add(city.releaseId);
+        const configuredMax = parsePositiveIntegerBytes(city.publicBundleMaxBytes);
+        targets.push({
+          cityId: typeof city.id === 'string' && city.id.length > 0 ? city.id : null,
+          releaseId: city.releaseId,
+          maxTotalBytes: options.maxTotalBytes ?? configuredMax ?? DEFAULT_MAX_TOTAL_BYTES,
+        });
+      }
     }
   }
 
-  if (releaseIds.length === 0) {
+  if (typeof releaseRaw.releaseId === 'string' && releaseRaw.releaseId.length > 0 && !seen.has(releaseRaw.releaseId)) {
+    seen.add(releaseRaw.releaseId);
+    targets.unshift({
+      cityId: null,
+      releaseId: releaseRaw.releaseId,
+      maxTotalBytes: options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES,
+    });
+  }
+
+  if (targets.length === 0) {
     return {
       ok: true,
       mode: 'no-active-release',
@@ -900,39 +952,46 @@ export async function validateConfiguredPublicReleases(options: {
 
   const checkedReleases: string[] = [];
   const skippedReleases: string[] = [];
-  const cities: MultiCityGateReport['cities'] = [];
+  const cities: MultiCityGateCityReport[] = [];
   let checkedFiles = 0;
   let totalBytes = 0;
   const violationCodeSet = new Set<GateViolationCode>();
 
-  for (const releaseId of releaseIds) {
-    const candidateDir = path.join(outputRootDir, 'data', releaseId);
+  for (const target of targets) {
+    const candidateDir = path.join(outputRootDir, 'data', target.releaseId);
     try {
       await lstat(candidateDir);
     } catch {
-      skippedReleases.push(releaseId);
+      skippedReleases.push(target.releaseId);
       continue;
     }
     const report = await validatePublicOutputDirectory(candidateDir, {
       allowLocalOnly: options.allowLocalOnly,
-      maxTotalBytes: options.maxTotalBytes,
+      maxTotalBytes: target.maxTotalBytes,
     });
-    checkedReleases.push(releaseId);
+    const cityLabel = target.cityId ? `${target.cityId}（${target.releaseId}）` : target.releaseId;
+    checkedReleases.push(target.releaseId);
     checkedFiles += report.checkedFiles;
     totalBytes += report.totalBytes;
     for (const code of report.violationCodes) violationCodeSet.add(code);
     cities.push({
-      releaseId,
+      cityId: target.cityId,
+      releaseId: target.releaseId,
       ok: report.ok,
       checkedFiles: report.checkedFiles,
       approvedFileCount: report.approvedFiles.length,
       totalBytes: report.totalBytes,
+      maxTotalBytes: target.maxTotalBytes,
       violationCodes: report.violationCodes,
       violations: report.violations.map((v) => ({
         code: v.code,
         file: v.file ? sanitizeLogText(v.file) : undefined,
         field: v.field ? sanitizeLogText(v.field) : undefined,
-        detail: sanitizeLogText(v.detail),
+        detail: sanitizeLogText(
+          v.code === 'oversized-package-rejected' && !v.file
+            ? `城市 ${cityLabel} ${v.detail}`
+            : v.detail,
+        ),
       })),
     });
   }
@@ -969,13 +1028,16 @@ async function main() {
   const targetDir = positionalArgs[0];
 
   if (targetDir) {
-    const report = await validatePublicOutputDirectory(targetDir, { allowLocalOnly });
-    console.log(formatSanitizedGateLog(report));
+    const releaseIdCandidate = path.basename(path.resolve(targetDir));
+    const maxTotalBytes = await resolveCityPublicBundleMaxBytes(releaseIdCandidate);
+    const report = await validatePublicOutputDirectory(targetDir, { allowLocalOnly, maxTotalBytes });
+    const summary = JSON.parse(formatSanitizedGateLog(report)) as Record<string, unknown>;
+    console.log(sanitizeLogText(JSON.stringify({ ...summary, releaseId: releaseIdCandidate, maxTotalBytes })));
     if (!report.ok) process.exitCode = 1;
     return;
   }
 
-  // 無指定目錄時，依 release.json 檢查所有已組裝／同步的公開靜態資料目錄（支援多城市）
+  // 無指定目錄時，依 release.json 逐城讀取獨立額度並檢查所有已組裝／同步的公開靜態資料目錄
   const report = await validateConfiguredPublicReleases({ allowLocalOnly });
   console.log(sanitizeLogText(JSON.stringify(report)));
   if (!report.ok) process.exitCode = 1;

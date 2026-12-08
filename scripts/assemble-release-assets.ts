@@ -25,7 +25,7 @@ import { NEWTAIPEI_DISTRICT_SLUG_MAP, generateLocalPricePoints } from './build-p
 import { NEWTAIPEI_COUNTY_NAMES } from './read-taipei-districts.ts';
 import { checkStaticAssetsDirectory } from './check-assets.ts';
 import { TAIPEI_FLOOD_SCENARIOS, convertFloodKmlDirectory } from './convert-flood-kml.ts';
-import { validatePublicOutputDirectory } from './public-output-gate.ts';
+import { resolveCityPublicBundleMaxBytes, validatePublicOutputDirectory } from './public-output-gate.ts';
 
 export type SplitFileOptions = {
   sourcePath: string;
@@ -931,9 +931,10 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   } | null = null;
 
   if (isPublicMode) {
-    const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false });
+    const maxTotalBytes = await resolveCityPublicBundleMaxBytes(releaseId);
+    const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false, maxTotalBytes });
     if (!gate.ok) {
-      console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
+      console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', releaseId, maxTotalBytes, totalBytes: gate.totalBytes, violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
       process.exitCode = 1;
       return;
     }
@@ -1634,9 +1635,10 @@ async function main() {
     } | null = null;
 
     if (isPublicMode) {
-      const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false });
+      const maxTotalBytes = await resolveCityPublicBundleMaxBytes(releaseId);
+      const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false, maxTotalBytes });
       if (!gate.ok) {
-        console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
+        console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', releaseId, maxTotalBytes, totalBytes: gate.totalBytes, violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
         process.exitCode = 1;
         return;
       }

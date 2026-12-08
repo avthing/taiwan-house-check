@@ -26,6 +26,7 @@ venv/
 # 原始資料與快取
 /data/raw/
 /data/cache/
+/data-incoming/
 
 # 作業系統檔案
 .DS_Store

@@ -7,6 +7,7 @@ import {
   buildPublicArtifactList,
   DEFAULT_MAX_TOTAL_BYTES,
   formatSanitizedGateLog,
+  resolveCityPublicBundleMaxBytes,
   sanitizeLogText,
   validateConfiguredPublicReleases,
   validatePublicOutputDirectory,
@@ -547,12 +548,12 @@ describe('公開資料輸出閘門（2.3）', () => {
     });
   });
 
-  describe('多城市公開閘門與額度', () => {
-    it('單城市預設總量上限已放寬至 250 MiB 以容納新北與大型縣市', () => {
-      expect(DEFAULT_MAX_TOTAL_BYTES).toBe(250 * 1024 * 1024);
+  describe('多城市公開閘門與每城市獨立額度', () => {
+    it('未設定獨立額度時的 fallback 預設上限維持 100 MiB', () => {
+      expect(DEFAULT_MAX_TOTAL_BYTES).toBe(100 * 1024 * 1024);
     });
 
-    it('依 release.json 逐一檢查所有已同步城市，其中一城違規時整體不通過', async () => {
+    it('依 release.json 讀取每城市獨立額度，未設定時 fallback 100 MiB，超限時指明超限城市', async () => {
       const distDir = path.join(tmpRoot, 'dist');
       const taipeiDir = path.join(distDir, 'data', 'taipei-20261206');
       const ntpcDir = path.join(distDir, 'data', 'newtaipei-20261206');
@@ -568,19 +569,48 @@ describe('公開資料輸出閘門（2.3）', () => {
       await writeFile(releaseConfigPath, JSON.stringify({
         releaseId: 'taipei-20261206',
         cities: [
-          { id: 'taipei', releaseId: 'taipei-20261206' },
-          { id: 'newtaipei', releaseId: 'newtaipei-20261206' },
+          { id: 'taipei', releaseId: 'taipei-20261206', publicBundleMaxBytes: 100 * 1024 * 1024 },
+          { id: 'newtaipei', releaseId: 'newtaipei-20261206', publicBundleMaxBytes: 160 * 1024 * 1024 },
           { id: 'taoyuan', releaseId: 'taoyuan-20261206' },
         ],
       }));
+
+      expect(await resolveCityPublicBundleMaxBytes('taipei-20261206', releaseConfigPath)).toBe(100 * 1024 * 1024);
+      expect(await resolveCityPublicBundleMaxBytes('newtaipei-20261206', releaseConfigPath)).toBe(160 * 1024 * 1024);
+      expect(await resolveCityPublicBundleMaxBytes('taoyuan-20261206', releaseConfigPath)).toBe(DEFAULT_MAX_TOTAL_BYTES);
 
       const okReport = await validateConfiguredPublicReleases({ releaseConfigPath, outputRootDir: distDir });
       expect(okReport.ok).toBe(true);
       expect(okReport.checkedReleases).toEqual(['taipei-20261206', 'newtaipei-20261206']);
       expect(okReport.skippedReleases).toEqual(['taoyuan-20261206']);
       expect(okReport.checkedFiles).toBe(4);
+      expect(okReport.cities.find((c) => c.releaseId === 'taipei-20261206')?.maxTotalBytes).toBe(100 * 1024 * 1024);
+      expect(okReport.cities.find((c) => c.releaseId === 'newtaipei-20261206')?.maxTotalBytes).toBe(160 * 1024 * 1024);
 
-      // 新北混入違規欄位時，整體驗證應失敗
+      // 新北額度設低於實測時，應單獨標示 newtaipei 超限、臺北仍通過
+      await writeFile(releaseConfigPath, JSON.stringify({
+        releaseId: 'taipei-20261206',
+        cities: [
+          { id: 'taipei', releaseId: 'taipei-20261206', publicBundleMaxBytes: 100 * 1024 * 1024 },
+          { id: 'newtaipei', releaseId: 'newtaipei-20261206', publicBundleMaxBytes: 100 },
+        ],
+      }));
+      const quotaFail = await validateConfiguredPublicReleases({ releaseConfigPath, outputRootDir: distDir });
+      expect(quotaFail.ok).toBe(false);
+      expect(quotaFail.violationCodes).toContain('oversized-package-rejected');
+      expect(quotaFail.cities.find((c) => c.releaseId === 'taipei-20261206')?.ok).toBe(true);
+      const ntpcQuotaCity = quotaFail.cities.find((c) => c.releaseId === 'newtaipei-20261206');
+      expect(ntpcQuotaCity?.ok).toBe(false);
+      expect(ntpcQuotaCity?.violations[0]?.detail).toContain('newtaipei');
+
+      // 恢復額度但新北混入違規欄位時，整體驗證應失敗
+      await writeFile(releaseConfigPath, JSON.stringify({
+        releaseId: 'taipei-20261206',
+        cities: [
+          { id: 'taipei', releaseId: 'taipei-20261206', publicBundleMaxBytes: 100 * 1024 * 1024 },
+          { id: 'newtaipei', releaseId: 'newtaipei-20261206', publicBundleMaxBytes: 160 * 1024 * 1024 },
+        ],
+      }));
       await writeFile(path.join(ntpcDir, 'bad.geojson'), JSON.stringify({
         type: 'FeatureCollection',
         features: [{
