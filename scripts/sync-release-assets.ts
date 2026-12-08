@@ -13,9 +13,16 @@ export type PublicBundleConfig = {
   bytes?: number;
 };
 
+export type ReleaseCityConfig = {
+  id?: string;
+  releaseId: string | null;
+  publicBundle?: PublicBundleConfig | null;
+};
+
 export type ReleaseConfig = {
   releaseId: string | null;
   publicBundle?: PublicBundleConfig | null;
+  cities?: ReleaseCityConfig[];
 };
 
 export type SyncPublicReleaseOptions = {
@@ -27,14 +34,34 @@ export type SyncPublicReleaseOptions = {
   fetchImpl?: typeof fetch;
 };
 
-export type SyncPublicReleaseResult = {
+export type SyncAction =
+  | 'skipped-env'
+  | 'skipped-no-release'
+  | 'skipped-no-bundle'
+  | 'skipped-existing'
+  | 'extracted-from-cache'
+  | 'downloaded-and-extracted';
+
+export type SyncPublicReleaseCityResult = {
   ok: boolean;
-  action: 'skipped-env' | 'skipped-no-release' | 'skipped-no-bundle' | 'skipped-existing' | 'extracted-from-cache' | 'downloaded-and-extracted';
+  cityId: string | null;
+  action: SyncAction;
   releaseId: string | null;
   targetDir: string | null;
   archivePath: string | null;
   sha256: string | null;
   bytes: number | null;
+};
+
+export type SyncPublicReleaseResult = {
+  ok: boolean;
+  action: SyncAction;
+  releaseId: string | null;
+  targetDir: string | null;
+  archivePath: string | null;
+  sha256: string | null;
+  bytes: number | null;
+  cities: SyncPublicReleaseCityResult[];
 };
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
@@ -109,41 +136,56 @@ async function resolveWritableCacheDir(preferredDir?: string): Promise<string> {
   throw new Error('無法建立公開圖資快取目錄。');
 }
 
-/** 依 release.json 同步並驗證公開圖資包至靜態資產輸出目錄（預設 dist/data/<releaseId>/）。 */
-export async function syncPublicReleaseAssets(options: SyncPublicReleaseOptions = {}): Promise<SyncPublicReleaseResult> {
-  if (process.env.SKIP_RELEASE_SYNC === '1') {
-    return {
-      ok: true,
-      action: 'skipped-env',
-      releaseId: null,
-      targetDir: null,
-      archivePath: null,
-      sha256: null,
-      bytes: null,
-    };
+type ResolvedCityTarget = {
+  cityId: string | null;
+  releaseId: string;
+  publicBundle: PublicBundleConfig | null;
+};
+
+function resolveCityTargets(rawConfig: ReleaseConfig): ResolvedCityTarget[] {
+  const targets: ResolvedCityTarget[] = [];
+  const seenReleaseIds = new Set<string>();
+  const topRelease = releaseIdSchema.safeParse(rawConfig.releaseId);
+  const topReleaseId = topRelease.success ? topRelease.data : null;
+
+  if (Array.isArray(rawConfig.cities) && rawConfig.cities.length > 0) {
+    for (const city of rawConfig.cities) {
+      const parsedCityRelease = releaseIdSchema.safeParse(city?.releaseId);
+      if (!parsedCityRelease.success) continue;
+      const cityReleaseId = parsedCityRelease.data;
+      if (seenReleaseIds.has(cityReleaseId)) continue;
+      seenReleaseIds.add(cityReleaseId);
+      const inheritedBundle = city?.publicBundle ?? (cityReleaseId === topReleaseId ? (rawConfig.publicBundle ?? null) : null);
+      targets.push({
+        cityId: typeof city?.id === 'string' && city.id.length > 0 ? city.id : null,
+        releaseId: cityReleaseId,
+        publicBundle: inheritedBundle,
+      });
+    }
   }
 
-  const releaseConfigPath = options.releaseConfigPath ?? path.resolve('release.json');
-  const outputRootDir = path.resolve(options.outputRootDir ?? 'dist');
-  const rawConfig = JSON.parse(await readFile(releaseConfigPath, 'utf8')) as ReleaseConfig;
-
-  const parsedId = releaseIdSchema.safeParse(rawConfig.releaseId);
-  if (!parsedId.success) {
-    return {
-      ok: true,
-      action: 'skipped-no-release',
-      releaseId: null,
-      targetDir: null,
-      archivePath: null,
-      sha256: null,
-      bytes: null,
-    };
+  if (topReleaseId && !seenReleaseIds.has(topReleaseId)) {
+    seenReleaseIds.add(topReleaseId);
+    targets.unshift({
+      cityId: null,
+      releaseId: topReleaseId,
+      publicBundle: rawConfig.publicBundle ?? null,
+    });
   }
-  const releaseId = parsedId.data;
-  const bundle = rawConfig.publicBundle;
+
+  return targets;
+}
+
+async function syncSingleCityBundle(
+  target: ResolvedCityTarget,
+  outputRootDir: string,
+  options: SyncPublicReleaseOptions,
+): Promise<SyncPublicReleaseCityResult> {
+  const { cityId, releaseId, publicBundle: bundle } = target;
   if (!bundle) {
     return {
       ok: true,
+      cityId,
       action: 'skipped-no-bundle',
       releaseId,
       targetDir: null,
@@ -155,7 +197,7 @@ export async function syncPublicReleaseAssets(options: SyncPublicReleaseOptions 
 
   const expectedSha256 = bundle.sha256.toLowerCase();
   if (!SHA256_HEX_PATTERN.test(expectedSha256)) {
-    throw new Error('release.json 的 publicBundle.sha256 格式無效（須為 64 字元小寫十六進位）。');
+    throw new Error(`release.json（${releaseId}）的 publicBundle.sha256 格式無效（須為 64 字元小寫十六進位）。`);
   }
   const bundleUrl = validateBundleUrl(bundle.url, options.allowInsecureHttp ?? false);
 
@@ -164,6 +206,7 @@ export async function syncPublicReleaseAssets(options: SyncPublicReleaseOptions 
   if (!options.force && (await pathExists(existingManifestPath))) {
     return {
       ok: true,
+      cityId,
       action: 'skipped-existing',
       releaseId,
       targetDir,
@@ -193,15 +236,15 @@ export async function syncPublicReleaseAssets(options: SyncPublicReleaseOptions 
       headers: { 'User-Agent': 'taiwan-house-check-release-sync' },
     });
     if (!response.ok) {
-      throw new Error(`下載公開圖資包失敗：HTTP ${response.status}（${bundleUrl.origin}${bundleUrl.pathname}）`);
+      throw new Error(`下載公開圖資包（${releaseId}）失敗：HTTP ${response.status}（${bundleUrl.origin}${bundleUrl.pathname}）`);
     }
     const payload = Buffer.from(await response.arrayBuffer());
     const actualSha = createHash('sha256').update(payload).digest('hex');
     if (actualSha !== expectedSha256) {
-      throw new Error(`公開圖資包 SHA-256 校驗失敗：預期 ${expectedSha256}，實際 ${actualSha}。`);
+      throw new Error(`公開圖資包（${releaseId}）SHA-256 校驗失敗：預期 ${expectedSha256}，實際 ${actualSha}。`);
     }
     if (bundle.bytes !== undefined && payload.byteLength !== bundle.bytes) {
-      throw new Error(`公開圖資包大小不符：預期 ${bundle.bytes} bytes，實際 ${payload.byteLength} bytes。`);
+      throw new Error(`公開圖資包（${releaseId}）大小不符：預期 ${bundle.bytes} bytes，實際 ${payload.byteLength} bytes。`);
     }
     const tempPath = `${archivePath}.tmp-${process.pid}-${Date.now()}`;
     await writeFile(tempPath, payload);
@@ -219,18 +262,70 @@ export async function syncPublicReleaseAssets(options: SyncPublicReleaseOptions 
   const manifestRaw = JSON.parse(await readFile(path.join(targetDir, 'manifest.json'), 'utf8')) as unknown;
   const manifest = validateManifest(manifestRaw, releaseId);
   if (!manifest) {
-    throw new Error('解壓後的公開圖資 manifest.json 未通過結構與授權驗證。');
+    throw new Error(`解壓後的公開圖資（${releaseId}）manifest.json 未通過結構與授權驗證。`);
   }
   const archiveStat = await stat(archivePath);
 
   return {
     ok: true,
+    cityId,
     action: downloaded ? 'downloaded-and-extracted' : 'extracted-from-cache',
     releaseId,
     targetDir,
     archivePath,
     sha256: expectedSha256,
     bytes: archiveStat.size,
+  };
+}
+
+/** 依 release.json 同步並驗證一個或多個城市的公開圖資包至靜態資產輸出目錄（預設 dist/data/<releaseId>/）。 */
+export async function syncPublicReleaseAssets(options: SyncPublicReleaseOptions = {}): Promise<SyncPublicReleaseResult> {
+  if (process.env.SKIP_RELEASE_SYNC === '1') {
+    return {
+      ok: true,
+      action: 'skipped-env',
+      releaseId: null,
+      targetDir: null,
+      archivePath: null,
+      sha256: null,
+      bytes: null,
+      cities: [],
+    };
+  }
+
+  const releaseConfigPath = options.releaseConfigPath ?? path.resolve('release.json');
+  const outputRootDir = path.resolve(options.outputRootDir ?? 'dist');
+  const rawConfig = JSON.parse(await readFile(releaseConfigPath, 'utf8')) as ReleaseConfig;
+  const targets = resolveCityTargets(rawConfig);
+
+  if (targets.length === 0) {
+    return {
+      ok: true,
+      action: 'skipped-no-release',
+      releaseId: null,
+      targetDir: null,
+      archivePath: null,
+      sha256: null,
+      bytes: null,
+      cities: [],
+    };
+  }
+
+  const cityResults: SyncPublicReleaseCityResult[] = [];
+  for (const target of targets) {
+    cityResults.push(await syncSingleCityBundle(target, outputRootDir, options));
+  }
+
+  const primary = cityResults.find((r) => r.releaseId === rawConfig.releaseId) ?? cityResults[0]!;
+  return {
+    ok: cityResults.every((r) => r.ok),
+    action: primary.action,
+    releaseId: primary.releaseId,
+    targetDir: primary.targetDir,
+    archivePath: primary.archivePath,
+    sha256: primary.sha256,
+    bytes: primary.bytes,
+    cities: cityResults,
   };
 }
 

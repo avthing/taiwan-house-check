@@ -5,8 +5,10 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   buildPublicArtifactList,
+  DEFAULT_MAX_TOTAL_BYTES,
   formatSanitizedGateLog,
   sanitizeLogText,
+  validateConfiguredPublicReleases,
   validatePublicOutputDirectory,
 } from '../scripts/public-output-gate';
 
@@ -542,6 +544,56 @@ describe('公開資料輸出閘門（2.3）', () => {
         file: filename,
         field: 'iconKey',
       }));
+    });
+  });
+
+  describe('多城市公開閘門與額度', () => {
+    it('單城市預設總量上限已放寬至 250 MiB 以容納新北與大型縣市', () => {
+      expect(DEFAULT_MAX_TOTAL_BYTES).toBe(250 * 1024 * 1024);
+    });
+
+    it('依 release.json 逐一檢查所有已同步城市，其中一城違規時整體不通過', async () => {
+      const distDir = path.join(tmpRoot, 'dist');
+      const taipeiDir = path.join(distDir, 'data', 'taipei-20261206');
+      const ntpcDir = path.join(distDir, 'data', 'newtaipei-20261206');
+      await mkdir(taipeiDir, { recursive: true });
+      await mkdir(ntpcDir, { recursive: true });
+
+      await writeFile(path.join(taipeiDir, 'manifest.json'), JSON.stringify(validManifest('taipei-20261206')));
+      await writeFile(path.join(taipeiDir, 'parks.geojson'), JSON.stringify(validGeoJson()));
+      await writeFile(path.join(ntpcDir, 'manifest.json'), JSON.stringify(validManifest('newtaipei-20261206')));
+      await writeFile(path.join(ntpcDir, 'parks.geojson'), JSON.stringify(validGeoJson()));
+
+      const releaseConfigPath = path.join(tmpRoot, 'release.json');
+      await writeFile(releaseConfigPath, JSON.stringify({
+        releaseId: 'taipei-20261206',
+        cities: [
+          { id: 'taipei', releaseId: 'taipei-20261206' },
+          { id: 'newtaipei', releaseId: 'newtaipei-20261206' },
+          { id: 'taoyuan', releaseId: 'taoyuan-20261206' },
+        ],
+      }));
+
+      const okReport = await validateConfiguredPublicReleases({ releaseConfigPath, outputRootDir: distDir });
+      expect(okReport.ok).toBe(true);
+      expect(okReport.checkedReleases).toEqual(['taipei-20261206', 'newtaipei-20261206']);
+      expect(okReport.skippedReleases).toEqual(['taoyuan-20261206']);
+      expect(okReport.checkedFiles).toBe(4);
+
+      // 新北混入違規欄位時，整體驗證應失敗
+      await writeFile(path.join(ntpcDir, 'bad.geojson'), JSON.stringify({
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [121.46, 25.01] },
+          properties: { address: '新北市板橋區違規門牌' },
+        }],
+      }));
+      const failReport = await validateConfiguredPublicReleases({ releaseConfigPath, outputRootDir: distDir });
+      expect(failReport.ok).toBe(false);
+      expect(failReport.violationCodes).toContain('forbidden-field-rejected');
+      expect(failReport.cities.find((c) => c.releaseId === 'taipei-20261206')?.ok).toBe(true);
+      expect(failReport.cities.find((c) => c.releaseId === 'newtaipei-20261206')?.ok).toBe(false);
     });
   });
 });

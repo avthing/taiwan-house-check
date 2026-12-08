@@ -301,22 +301,55 @@ async function pathExists(p: string): Promise<boolean> {
   }
 }
 
-/** 新北市 release 組裝（multi-city-rollout 第一期）：與臺北同一套參數化管線，只寫入 dist/data/newtaipei-20261206/。 */
-async function assembleNewTaipeiLocal(outputRootDir: string) {
+async function resolveFirstExistingPath(candidates: readonly string[]): Promise<string | null> {
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (await pathExists(resolved)) return resolved;
+  }
+  return null;
+}
+
+/** 新北市 release 組裝（multi-city-rollout 第一期）：與臺北同一套參數化管線，支援本機與公開封裝模式。 */
+async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   const releaseId = 'newtaipei-20261206';
   const releaseDataDir = path.join(outputRootDir, 'data', releaseId);
   const logicalFilename = 'newtaipei.pmtiles';
-  const basemapSourcePath = path.resolve('data/cache/multi-city-rollout/newtaipei-20261206-z15.pmtiles');
+  const basemapSourcePath = (await resolveFirstExistingPath([
+    'data/cache/multi-city-rollout/newtaipei-20261206-z15.pmtiles',
+    'data-incoming/ntpc/newtaipei-20261206-z15.pmtiles',
+    'data/raw/ntpc/newtaipei-20261206-z15.pmtiles',
+  ])) ?? path.resolve('data/cache/multi-city-rollout/newtaipei-20261206-z15.pmtiles');
   const townShpPath = path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.shp');
   const townDbfPath = path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.dbf');
-  const moiBaseDir = path.resolve('data-incoming/18703');
-  const addressCsvPath = path.resolve('data-incoming/ntpc/address/ntpc-address-full.csv');
+
+  // 實價登錄 f_lvr_land_a.csv：支援 data-incoming/18703/<season>/extracted/ 與 data/raw/price/moi/<season>/
+  const incomingMoiDir = path.resolve('data-incoming/18703');
+  const defaultMoiDir = path.resolve('data/raw/price/moi');
+  const hasIncomingMoi = (await Promise.all(
+    DEFAULT_CURRENT_WINDOW.seasons.map((s) => pathExists(path.join(incomingMoiDir, s, 'extracted', 'f_lvr_land_a.csv'))),
+  )).every(Boolean);
+  const hasDefaultMoi = (await Promise.all(
+    DEFAULT_CURRENT_WINDOW.seasons.map((s) => pathExists(path.join(defaultMoiDir, s, 'f_lvr_land_a.csv'))),
+  )).every(Boolean);
+  const moiBaseDir = hasIncomingMoi ? incomingMoiDir : defaultMoiDir;
+  const moiSeasonSubdir = hasIncomingMoi ? 'extracted' : undefined;
+  const hasCurrentSeasons = hasIncomingMoi || hasDefaultMoi;
+
+  const addressCsvPath = (await resolveFirstExistingPath([
+    'data-incoming/ntpc/address/ntpc-address-full.csv',
+    'data/raw/ntpc/address/ntpc-address-full.csv',
+    'data/raw/address/ntpc/ntpc-address-full.csv',
+  ])) ?? path.resolve('data-incoming/ntpc/address/ntpc-address-full.csv');
   const ntpcLookupOptions = {
     districtCodeMap: NEWTAIPEI_DISTRICT_CODE_MAP,
     bbox: NEWTAIPEI_ADDRESS_BBOX,
     cityName: '新北市',
     headerNames: NEWTAIPEI_ADDRESS_HEADER_NAMES,
   };
+
+  if (isPublicMode) {
+    await rm(releaseDataDir, { recursive: true, force: true });
+  }
 
   // 底圖分片（56MB → 4 片，單片 < 26,214,400 bytes）
   const split = await splitFileIntoShards({
@@ -329,9 +362,6 @@ async function assembleNewTaipeiLocal(outputRootDir: string) {
 
   // 1. 行政區界與區均價（18703 的 f_lvr_land_a.csv，近 4 季 vs 去年同期，算法與臺北相同）
   const hasBoundaries = (await pathExists(townShpPath)) && (await pathExists(townDbfPath));
-  const hasCurrentSeasons = (await Promise.all(
-    DEFAULT_CURRENT_WINDOW.seasons.map((s) => pathExists(path.join(moiBaseDir, s, 'extracted', 'f_lvr_land_a.csv'))),
-  )).every(Boolean);
   const priceSummary = hasCurrentSeasons && hasBoundaries
     ? await generateSeasonalDistrictPriceFiles({
       moiBaseDir,
@@ -340,7 +370,7 @@ async function assembleNewTaipeiLocal(outputRootDir: string) {
       boundariesOutputPath: path.join(releaseDataDir, 'newtaipei-districts.geojson'),
       priceOutputPath: path.join(releaseDataDir, 'district-price.geojson'),
       csvFilename: 'f_lvr_land_a.csv',
-      seasonSubdir: 'extracted',
+      seasonSubdir: moiSeasonSubdir,
       districts: NEWTAIPEI_DISTRICTS,
       countyNames: NEWTAIPEI_COUNTY_NAMES,
     })
@@ -369,7 +399,7 @@ async function assembleNewTaipeiLocal(outputRootDir: string) {
       releaseId,
       urlSubdir: 'price-points',
       csvFilename: 'f_lvr_land_a.csv',
-      seasonSubdir: 'extracted',
+      seasonSubdir: moiSeasonSubdir,
       lookupOptions: ntpcLookupOptions,
       districts: NEWTAIPEI_DISTRICTS,
       slugMap: NEWTAIPEI_DISTRICT_SLUG_MAP,
@@ -380,15 +410,19 @@ async function assembleNewTaipeiLocal(outputRootDir: string) {
   // 4. POI 圖層（捷運出口／YouBike／加油站用已下載官方資料；公園以門牌地理編碼；公車／醫療／商店／嫌惡自新北底圖 OSM 抽取）
   const poiStagingDir = path.resolve('data/cache/multi-city-rollout/ntpc-poi-raw');
   await mkdir(poiStagingDir, { recursive: true });
-  const poiStagingFiles: Array<[string, string]> = [
-    ['data-incoming/ntpc/mrt-exits/mrt-exits-128428.csv', 'mrt-exits-128428.csv'],
-    ['data-incoming/ntpc/youbike/youbike-ntpc.json', 'youbike-ntpc.json'],
-    ['data-incoming/ntpc/parks/ntpc-parks.json', 'ntpc-parks.json'],
-    ['data-incoming/ntpc/gas/cpc-gas-6065.xml', 'cpc-gas-6065.xml'],
-    ['data-incoming/ntpc/gas/cpc-lpg-16834.json', 'cpc-lpg-16834.json'],
+  const poiStagingCandidates: Array<[string[], string]> = [
+    [['data-incoming/ntpc/mrt-exits/mrt-exits-128428.csv', 'data/raw/poi/2026-12-07/mrt-exits-128428.csv'], 'mrt-exits-128428.csv'],
+    [['data-incoming/ntpc/youbike/youbike-ntpc.json', 'data/raw/ntpc/youbike/youbike-ntpc.json', 'data/raw/poi/ntpc/youbike-ntpc.json'], 'youbike-ntpc.json'],
+    [['data-incoming/ntpc/parks/ntpc-parks.json', 'data/raw/ntpc/parks/ntpc-parks.json', 'data/raw/poi/ntpc/ntpc-parks.json'], 'ntpc-parks.json'],
+    [['data-incoming/ntpc/gas/cpc-gas-6065.xml', 'data/raw/poi/2026-12-07/cpc-gas-6065.xml'], 'cpc-gas-6065.xml'],
+    [['data-incoming/ntpc/gas/cpc-lpg-16834.json', 'data/raw/poi/2026-12-07/cpc-lpg-16834.json'], 'cpc-lpg-16834.json'],
   ];
-  for (const [src, dest] of poiStagingFiles) {
-    await copyFile(path.resolve(src), path.join(poiStagingDir, dest));
+  for (const [candidates, dest] of poiStagingCandidates) {
+    const resolved = await resolveFirstExistingPath(candidates);
+    if (!resolved) {
+      throw new Error(`找不到新北市 POI 原始檔 ${dest}（已搜尋：${candidates.join(', ')}）。`);
+    }
+    await copyFile(resolved, path.join(poiStagingDir, dest));
   }
   const poiResult = hasBoundaries && hasAddressRaw
     ? await generateTaipeiPoiLayers({
@@ -887,14 +921,54 @@ async function assembleNewTaipeiLocal(outputRootDir: string) {
   const manifestPath = path.join(releaseDataDir, 'manifest.json');
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   const verification = await verifyShardedAsset(split.manifestPath);
+
+  let publicBundle: {
+    archivePath: string;
+    sha256: string;
+    bytes: number;
+    gateCheckedFiles: number;
+    assetFileCount: number;
+  } | null = null;
+
+  if (isPublicMode) {
+    const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false });
+    if (!gate.ok) {
+      console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    const limits = await checkStaticAssetsDirectory(outputRootDir);
+    if (!limits.ok) {
+      console.error(JSON.stringify({ ok: false, stage: 'asset-limits', violations: limits.violations }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    const bundleDir = path.resolve('data/cache/public-release');
+    await mkdir(bundleDir, { recursive: true });
+    const archivePath = path.join(bundleDir, `${releaseId}-public.tar.gz`);
+    await rm(archivePath, { force: true });
+    execFileSync('tar', ['-czf', archivePath, '-C', releaseDataDir, '.'], { stdio: 'inherit' });
+    const archiveStat = await stat(archivePath);
+    const archiveSha256 = await computeFileSha256(archivePath);
+    publicBundle = {
+      archivePath,
+      sha256: archiveSha256,
+      bytes: archiveStat.size,
+      gateCheckedFiles: gate.checkedFiles,
+      assetFileCount: limits.fileCount,
+    };
+  }
+
   console.log(JSON.stringify({
     ok: verification.ok,
+    mode: isPublicMode ? 'public-newtaipei' : 'local-newtaipei',
     releaseId,
     manifestPath,
     shardManifestPath: split.manifestPath,
     totalLength: split.manifest.totalLength,
     shards: split.manifest.shards.map((s) => ({ order: s.order, filename: s.filename, offset: s.offset, length: s.length })),
     reassembledSha256: verification.reassembledSha256,
+    publicBundle,
     priceCurrentStats: priceSummary?.currentStats ?? null,
     pricePriorStats: priceSummary?.priorStats ?? null,
     pricePointsStats: pricePointsSummary?.stats ?? null,
@@ -909,9 +983,12 @@ async function assembleNewTaipeiLocal(outputRootDir: string) {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'local-newtaipei') {
-    const outputRootDir = args[0] ?? path.resolve('dist');
-    await assembleNewTaipeiLocal(outputRootDir);
+  if (command === 'local-newtaipei' || command === 'public-newtaipei') {
+    const isPublicMode = command === 'public-newtaipei';
+    const outputRootDir = args[0]
+      ? path.resolve(args[0])
+      : path.resolve(isPublicMode ? 'data/cache/public-release/staging' : 'dist');
+    await assembleNewTaipei(outputRootDir, isPublicMode);
     return;
   }
   if (command === 'local' || command === 'public') {
@@ -1647,7 +1724,7 @@ async function main() {
     return;
   }
 
-  console.error('不支援的指令，請使用 local、public 或 split。');
+  console.error('不支援的指令，請使用 local、public、local-newtaipei、public-newtaipei 或 split。');
   process.exitCode = 1;
 }
 

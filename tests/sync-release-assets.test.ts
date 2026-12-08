@@ -189,4 +189,83 @@ describe('sync-release-assets', () => {
       fetchImpl: mockFetch,
     })).rejects.toThrow(/local-only/);
   });
+
+  it('支援多城市 release.json 同步：已設定 publicBundle 的城市全數解壓，尚未設定的城市略過不中斷', async () => {
+    const root = await makeTempDir();
+    const taipeiId = 'taipei-20261206';
+    const ntpcId = 'newtaipei-20261206';
+
+    const taipeiSrc = path.join(root, 'src-taipei');
+    await mkdir(taipeiSrc, { recursive: true });
+    await writeFile(path.join(taipeiSrc, 'manifest.json'), JSON.stringify(validPublicManifest(taipeiId)));
+    const taipeiBundle = await createTarGz(taipeiSrc, path.join(root, 'taipei.tar.gz'));
+
+    const ntpcSrc = path.join(root, 'src-ntpc');
+    await mkdir(ntpcSrc, { recursive: true });
+    await writeFile(path.join(ntpcSrc, 'manifest.json'), JSON.stringify(validPublicManifest(ntpcId)));
+    const ntpcBundle = await createTarGz(ntpcSrc, path.join(root, 'ntpc.tar.gz'));
+
+    const releaseConfigPath = path.join(root, 'release.json');
+    await writeFile(releaseConfigPath, JSON.stringify({
+      releaseId: taipeiId,
+      publicBundle: {
+        url: 'https://example.test/taipei.tar.gz',
+        sha256: taipeiBundle.sha256,
+        bytes: taipeiBundle.bytes,
+      },
+      cities: [
+        { id: 'taipei', releaseId: taipeiId },
+        {
+          id: 'newtaipei',
+          releaseId: ntpcId,
+          publicBundle: {
+            url: 'https://example.test/ntpc.tar.gz',
+            sha256: ntpcBundle.sha256,
+            bytes: ntpcBundle.bytes,
+          },
+        },
+        { id: 'taoyuan', releaseId: 'taoyuan-20261206' },
+      ],
+    }));
+
+    const fetchedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      fetchedUrls.push(url);
+      if (url.endsWith('taipei.tar.gz')) {
+        return new Response(new Uint8Array(taipeiBundle.buffer), { status: 200 });
+      }
+      if (url.endsWith('ntpc.tar.gz')) {
+        return new Response(new Uint8Array(ntpcBundle.buffer), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const outputRootDir = path.join(root, 'dist');
+    const cacheDir = path.join(root, 'cache');
+    const result = await syncPublicReleaseAssets({
+      releaseConfigPath,
+      outputRootDir,
+      cacheDir,
+      fetchImpl: mockFetch,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.releaseId).toBe(taipeiId);
+    expect(result.action).toBe('downloaded-and-extracted');
+    expect(result.cities.map((c) => [c.cityId, c.releaseId, c.action])).toEqual([
+      ['taipei', taipeiId, 'downloaded-and-extracted'],
+      ['newtaipei', ntpcId, 'downloaded-and-extracted'],
+      ['taoyuan', 'taoyuan-20261206', 'skipped-no-bundle'],
+    ]);
+    expect(fetchedUrls).toEqual([
+      'https://example.test/taipei.tar.gz',
+      'https://example.test/ntpc.tar.gz',
+    ]);
+
+    const extractedTaipei = JSON.parse(await readFile(path.join(outputRootDir, 'data', taipeiId, 'manifest.json'), 'utf8'));
+    const extractedNtpc = JSON.parse(await readFile(path.join(outputRootDir, 'data', ntpcId, 'manifest.json'), 'utf8'));
+    expect(extractedTaipei.releaseId).toBe(taipeiId);
+    expect(extractedNtpc.releaseId).toBe(ntpcId);
+  });
 });
