@@ -30,6 +30,7 @@ import type {
   BuildingPointsIndex,
   PriceDisplayMode,
 } from './buildingPointsTypes';
+import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from './cityConfig';
 import { createDistrictMarkerElement } from './DistrictPriceCard';
 import {
   DEFAULT_MAP_CENTER,
@@ -188,6 +189,8 @@ export function TaipeiMap() {
   const loadedPriceUrlRef = useRef<string | null>(null);
   const loadedBoundaryUrlRef = useRef<string | null>(null);
 
+  const [cityId, setCityId] = useState<string>(DEFAULT_CITY_ID);
+  const cityRef = useRef<string>(DEFAULT_CITY_ID);
   const [camera, setCamera] = useState({ lng: taipeiCenter[0], lat: taipeiCenter[1], zoom: taipeiZoom });
   const [mapFailed, setMapFailed] = useState(false);
   const [mapReadyTick, setMapReadyTick] = useState(0);
@@ -268,11 +271,27 @@ export function TaipeiMap() {
     }
   }
 
-  // 載入發行 manifest
+  // 載入發行 manifest（依目前城市；切換城市時清空前一城市的衍生狀態與快取）
   useEffect(() => {
     const controller = new AbortController();
     setManifestLoading(true);
-    fetch('/api/layers', { signal: controller.signal })
+    setManifestBasemapUrl(undefined);
+    setManifestLayers([]);
+    setDistrictCards([]);
+    setPriceSummary(null);
+    setPricePointsIndex(null);
+    setSelectedBuilding(null);
+    pricePointsIndexRef.current = null;
+    districtPointsCacheRef.current.clear();
+    districtPointsPendingRef.current.clear();
+    buildingByIdRef.current.clear();
+    rawBuildingByIdRef.current.clear();
+    loadedPoiUrlsRef.current.clear();
+    loadedFloodUrlRef.current = null;
+    loadedPriceUrlRef.current = null;
+    loadedBoundaryUrlRef.current = null;
+    const layersUrl = cityId === DEFAULT_CITY_ID ? '/api/layers' : `/api/layers?city=${encodeURIComponent(cityId)}`;
+    fetch(layersUrl, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) {
           setReleaseUnavailable(true);
@@ -322,7 +341,13 @@ export function TaipeiMap() {
         if (!controller.signal.aborted) setManifestLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [cityId]);
+
+  function handleCityChange(nextCityId: string) {
+    if (nextCityId === cityId) return;
+    cityRef.current = nextCityId;
+    setCityId(nextCityId);
+  }
 
   // 載入實價區級彙總 JSON 以產生 12 張互動卡片資料與摘要
   const priceLayerDataUrl = manifestLayers.find(
@@ -984,10 +1009,11 @@ export function TaipeiMap() {
         ? createBasemapStyle(basemapUrl)
         : { version: 8, sources: {}, layers: [] };
       if (basemapUrl) addProtocol('pmtiles', new Protocol().tile);
+      const initialCity = getCityConfig(cityRef.current);
       instance = new MapLibreMap({
         container: container.current,
-        center: taipeiCenter,
-        zoom: taipeiZoom,
+        center: initialCity.center,
+        zoom: initialCity.defaultZoom,
         style,
         interactive: true,
         dragPan: true,
@@ -1565,7 +1591,8 @@ export function TaipeiMap() {
   function handleResetView() {
     const instance = map.current;
     if (!instance) return;
-    instance.jumpTo({ center: taipeiCenter, zoom: taipeiZoom });
+    const city = getCityConfig(cityRef.current);
+    instance.jumpTo({ center: city.center, zoom: city.defaultZoom });
   }
 
   function handleJumpToFaultSensitiveDemo() {
@@ -1593,10 +1620,11 @@ export function TaipeiMap() {
     }
   }
 
+  const activeCity = getCityConfig(cityId);
   const mapStatus = mapFailed
     ? '目前無法啟動地圖，請確認瀏覽器支援 WebGL。'
     : manifestBasemapUrl
-      ? '已載入台北市底圖。'
+      ? (cityId === DEFAULT_CITY_ID ? '已載入台北市底圖。' : `已載入${activeCity.name}底圖。`)
       : devBasemapUrl
         ? '本機底圖預覽。'
         : '目前未提供底圖。你仍可平移及縮放。';
@@ -1604,7 +1632,7 @@ export function TaipeiMap() {
   return (
     <main className="app-viewport">
       <section
-        aria-label="台北市地圖"
+        aria-label={cityId === DEFAULT_CITY_ID ? '台北市地圖' : `${activeCity.name}地圖`}
         className="map-frame"
         data-price-points-stats={JSON.stringify({
           ...pricePointsStats,
@@ -1648,7 +1676,20 @@ export function TaipeiMap() {
         />
 
         <div className={`map-top-bar${drawerOpen ? ' has-drawer-open' : ''}`}>
-          <h1 className="floating-brand">台北市買房環境地圖</h1>
+          <h1 className="floating-brand">{cityId === DEFAULT_CITY_ID ? '台北市買房環境地圖' : `${activeCity.name}買房環境地圖`}</h1>
+          <div className="city-switcher" role="group" aria-label="切換城市">
+            {CITY_CONFIGS.map((city) => (
+              <button
+                key={city.id}
+                type="button"
+                className={`city-switcher-btn${city.id === cityId ? ' is-active' : ''}`}
+                aria-pressed={city.id === cityId}
+                onClick={() => handleCityChange(city.id)}
+              >
+                {city.name}
+              </button>
+            ))}
+          </div>
           <AddressSearch
             roadsIndexUrl={roadsIndexUrl}
             onSelectCandidate={handleSelectAddressCandidate}
@@ -1706,7 +1747,7 @@ export function TaipeiMap() {
           disabled={mapFailed}
           onClick={handleResetView}
         >
-          回到台北市
+          {cityId === DEFAULT_CITY_ID ? '回到台北市' : `回到${activeCity.name}`}
         </button>
 
         <BuildingPriceDetail

@@ -139,18 +139,26 @@ function isResidentialTransaction(target: string, mainUse: string): boolean {
   return normalizedUse === '住家用' || normalizedUse === '國民住宅' || normalizedUse === '集合住宅';
 }
 
-/** 彙總單一或多個季別 CSV（可選擇日期窗口過濾窗口外交易並跨檔去重）。 */
+/** 新北市 29 行政區（順序依門牌代碼 TOWNCODE）。 */
+export const NEWTAIPEI_DISTRICTS = [
+  '板橋區', '三重區', '中和區', '永和區', '新莊區', '新店區', '樹林區', '鶯歌區', '三峽區', '淡水區',
+  '汐止區', '瑞芳區', '土城區', '蘆洲區', '五股區', '泰山區', '林口區', '深坑區', '石碇區', '坪林區',
+  '三芝區', '石門區', '八里區', '平溪區', '雙溪區', '貢寮區', '金山區', '萬里區', '烏來區',
+] as const;
+
+/** 彙總單一或多個季別 CSV（可選擇日期窗口過濾窗口外交易並跨檔去重；districts 預設臺北市 12 區）。 */
 export function aggregateTaipeiDistrictPrices(
   csvInputs: string | readonly string[],
   dateWindow?: DateWindow,
+  districts: readonly string[] = TAIPEI_DISTRICTS,
 ): {
   districts: DistrictWindowAggregate[];
   stats: AggregationStats;
 } {
   const csvList = typeof csvInputs === 'string' ? [csvInputs] : csvInputs;
-  const validDistrictSet = new Set<string>(TAIPEI_DISTRICTS);
+  const validDistrictSet = new Set<string>(districts);
   const buckets = new Map<string, number[]>();
-  for (const d of TAIPEI_DISTRICTS) buckets.set(d, []);
+  for (const d of districts) buckets.set(d, []);
 
   let totalRows = 0;
   let acceptedRows = 0;
@@ -243,7 +251,7 @@ export function aggregateTaipeiDistrictPrices(
         ? acceptedYearMonths[0]
         : `${acceptedYearMonths[0]}～${acceptedYearMonths[acceptedYearMonths.length - 1]}`;
 
-  const districts: DistrictWindowAggregate[] = TAIPEI_DISTRICTS.map((district) => {
+  const districtAggregates: DistrictWindowAggregate[] = districts.map((district) => {
     const prices = buckets.get(district)!;
     if (prices.length === 0) {
       return {
@@ -271,7 +279,7 @@ export function aggregateTaipeiDistrictPrices(
   });
 
   return {
-    districts,
+    districts: districtAggregates,
     stats: {
       totalRows,
       acceptedRows,
@@ -396,30 +404,41 @@ export async function generateSeasonalDistrictPriceFiles(options: {
   priceOutputPath: string;
   currentWindow?: { seasons: readonly string[]; startDate: string; endDate: string; label: string };
   priorWindow?: { seasons: readonly string[]; startDate: string; endDate: string; label: string };
+  /** 每季資料夾內的縣市 CSV 檔名（臺北市 a_lvr_land_a.csv、新北市 f_lvr_land_a.csv）。 */
+  csvFilename?: string;
+  /** 季資料夾與 CSV 之間的子目錄（18703 資料集為 extracted）。 */
+  seasonSubdir?: string;
+  /** 目標縣市行政區清單（預設臺北市 12 區）。 */
+  districts?: readonly string[];
+  /** 區界 DBF 的 COUNTYNAME 篩選（預設臺北市）。 */
+  countyNames?: readonly string[];
 }) {
   const currentWin = options.currentWindow ?? DEFAULT_CURRENT_WINDOW;
   const priorWin = options.priorWindow ?? DEFAULT_PRIOR_WINDOW;
+  const csvFilename = options.csvFilename ?? 'a_lvr_land_a.csv';
+  const seasonSubdir = options.seasonSubdir ?? '';
+  const districtList = options.districts ?? TAIPEI_DISTRICTS;
 
-  const boundaries = await readTaipeiDistrictBoundaries(options.shpPath, options.dbfPath);
+  const boundaries = await readTaipeiDistrictBoundaries(options.shpPath, options.dbfPath, options.countyNames);
   const currentCsvs = await Promise.all(
-    currentWin.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, 'a_lvr_land_a.csv'), 'utf8')),
+    currentWin.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, seasonSubdir, csvFilename), 'utf8')),
   );
   const currentAgg = aggregateTaipeiDistrictPrices(currentCsvs, {
     startDate: currentWin.startDate,
     endDate: currentWin.endDate,
     label: currentWin.label,
-  });
+  }, districtList);
 
   let priorAgg: ReturnType<typeof aggregateTaipeiDistrictPrices> | null = null;
   try {
     const priorCsvs = await Promise.all(
-      priorWin.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, 'a_lvr_land_a.csv'), 'utf8')),
+      priorWin.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, seasonSubdir, csvFilename), 'utf8')),
     );
     priorAgg = aggregateTaipeiDistrictPrices(priorCsvs, {
       startDate: priorWin.startDate,
       endDate: priorWin.endDate,
       label: priorWin.label,
-    });
+    }, districtList);
   } catch {
     priorAgg = null;
   }

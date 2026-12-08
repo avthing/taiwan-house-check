@@ -29,12 +29,15 @@ describe('GitHub Actions 必過驗證工作流（2.1）', () => {
     }
   });
 
-  it('僅作驗證閘門，不執行手動部署指令且維持唯讀權限', () => {
+  it('僅作驗證閘門，部署改由 Cloudflare Workers Builds 負責且維持唯讀權限', () => {
+    // 2026-12-08 決策：移除 Actions 部署骨架（原 task 2.5），改走 Cloudflare Git 整合部署。
     expect(raw).toMatch(/^\s*contents:\s*read\b/m);
+    expect(raw).not.toContain('needs: validate');
     expect(raw).not.toMatch(/wrangler\s+(deploy|publish|pages\s+deploy|login)/);
+    expect(raw).toContain('Cloudflare Workers Builds');
   });
 
-  it('不持有或輸出任何 Cloudflare 憑證或明文權杖', () => {
+  it('workflow 不持有任何 Cloudflare 憑證且不輸出任何明文權杖', () => {
     expect(raw).not.toContain('CLOUDFLARE_API_TOKEN');
     expect(raw).not.toContain('CLOUDFLARE_ACCOUNT_ID');
     expect(raw).not.toMatch(/echo\s+.*TOKEN/i);

@@ -200,7 +200,10 @@ export type LivabilityBuildContext = {
   };
 };
 
-export async function loadLivabilityContext(releaseDataDir: string): Promise<LivabilityBuildContext> {
+export async function loadLivabilityContext(
+  releaseDataDir: string,
+  options: { includeFlood?: boolean; hazardUpdatedAt?: string | null } = {},
+): Promise<LivabilityBuildContext> {
   const poiDir = path.join(releaseDataDir, 'poi');
   const [mrt, bus, stores, medical, parks, fuel, nimbyFacilities] = await Promise.all([
     loadPoiLayer(poiDir, 'mrt-exits.geojson'),
@@ -212,11 +215,14 @@ export async function loadLivabilityContext(releaseDataDir: string): Promise<Liv
     loadPoiLayer(poiDir, 'nimby-facilities.geojson'),
   ]);
 
+  const includeFlood = options.includeFlood ?? true;
   const floodIndexes: FloodPolygonIndex[] = [];
-  for (const spec of TAIPEI_FLOOD_SCENARIOS) {
-    const scenarioKey = spec.outputFilename.replace(/^flood-/, '').replace(/\.geojson$/, '');
-    const geojson = JSON.parse(await readFile(path.join(releaseDataDir, spec.outputFilename), 'utf8'));
-    floodIndexes.push(...buildFloodIndex(scenarioKey, geojson));
+  if (includeFlood) {
+    for (const spec of TAIPEI_FLOOD_SCENARIOS) {
+      const scenarioKey = spec.outputFilename.replace(/^flood-/, '').replace(/\.geojson$/, '');
+      const geojson = JSON.parse(await readFile(path.join(releaseDataDir, spec.outputFilename), 'utf8'));
+      floodIndexes.push(...buildFloodIndex(scenarioKey, geojson));
+    }
   }
 
   return {
@@ -233,7 +239,7 @@ export async function loadLivabilityContext(releaseDataDir: string): Promise<Liv
       living: stores.updatedAt,
       medical: medical.updatedAt,
       park: parks.updatedAt,
-      hazard: '2023-12-31',
+      hazard: includeFlood ? (options.hazardUpdatedAt === undefined ? '2023-12-31' : options.hazardUpdatedAt) : null,
       nimby: nimbyFacilities.updatedAt,
     },
   };
@@ -323,7 +329,8 @@ export function measureBuilding(ctx: LivabilityBuildContext, lng: number, lat: n
 export type DistrictScoreAggregate = {
   district: string;
   buildingCount: number;
-  scoreTotal: number;
+  /** 無評分建物時為 null（不以 0 分冒充）。 */
+  scoreTotal: number | null;
   scoreTransit: number | null;
   scoreLiving: number | null;
   scoreMedical: number | null;
@@ -376,8 +383,12 @@ type BuildingFeature = {
 export async function generateLivabilityScores(options: {
   releaseDataDir: string;
   pricePointsDir: string;
+  /** 行政區界 GeoJSON 檔名（預設臺北 taipei-districts.geojson）。 */
+  boundariesFilename?: string;
+  /** 是否納入淹水情境扣分（新北淹水原始檔未取得時為 false，扣分恆為 0）。 */
+  includeFlood?: boolean;
 }): Promise<LivabilityGenerationSummary> {
-  const ctx = await loadLivabilityContext(options.releaseDataDir);
+  const ctx = await loadLivabilityContext(options.releaseDataDir, { includeFlood: options.includeFlood });
 
   const indexRaw = JSON.parse(await readFile(path.join(options.pricePointsDir, 'index.json'), 'utf8')) as {
     districts: { district: string; slug: string }[];
@@ -433,7 +444,7 @@ export async function generateLivabilityScores(options: {
     districtScores.push({
       district: districtMeta.district,
       buildingCount: totals.length,
-      scoreTotal: avg(totals) ?? 0,
+      scoreTotal: avg(totals),
       scoreTransit: avg(factorPoints.transit),
       scoreLiving: avg(factorPoints.living),
       scoreMedical: avg(factorPoints.medical),
@@ -444,7 +455,7 @@ export async function generateLivabilityScores(options: {
   }
 
   // 行政區平均分公開檔（僅區級彙總；幾何與標籤點沿用行政區界與區均價檔）
-  const boundaries = JSON.parse(await readFile(path.join(options.releaseDataDir, 'taipei-districts.geojson'), 'utf8')) as {
+  const boundaries = JSON.parse(await readFile(path.join(options.releaseDataDir, options.boundariesFilename ?? 'taipei-districts.geojson'), 'utf8')) as {
     features: { properties: { district: string; labelLng: number; labelLat: number; bbox: [number, number, number, number] }; geometry: unknown }[];
   };
   const priceGeojson = JSON.parse(await readFile(path.join(options.releaseDataDir, 'district-price.geojson'), 'utf8')) as {

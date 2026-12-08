@@ -27,6 +27,39 @@ export const TAIPEI_DISTRICT_CODE_MAP: Readonly<Record<string, string>> = {
   '63000120': '北投區',
 };
 
+/** 新北市 29 行政區代碼對照表（內政部門牌資料 TOWNCODE）。 */
+export const NEWTAIPEI_DISTRICT_CODE_MAP: Readonly<Record<string, string>> = {
+  '65000010': '板橋區',
+  '65000020': '三重區',
+  '65000030': '中和區',
+  '65000040': '永和區',
+  '65000050': '新莊區',
+  '65000060': '新店區',
+  '65000070': '樹林區',
+  '65000080': '鶯歌區',
+  '65000090': '三峽區',
+  '65000100': '淡水區',
+  '65000110': '汐止區',
+  '65000120': '瑞芳區',
+  '65000130': '土城區',
+  '65000140': '蘆洲區',
+  '65000150': '五股區',
+  '65000160': '泰山區',
+  '65000170': '林口區',
+  '65000180': '深坑區',
+  '65000190': '石碇區',
+  '65000200': '坪林區',
+  '65000210': '三芝區',
+  '65000220': '石門區',
+  '65000230': '八里區',
+  '65000240': '平溪區',
+  '65000250': '雙溪區',
+  '65000260': '貢寮區',
+  '65000270': '金山區',
+  '65000280': '萬里區',
+  '65000290': '烏來區',
+};
+
 /** 臺北市合理經緯度外框（用於檢核座標轉換結果並排除異常點）。 */
 export const TAIPEI_BBOX = {
   minLat: 24.95,
@@ -34,6 +67,47 @@ export const TAIPEI_BBOX = {
   minLng: 121.45,
   maxLng: 121.67,
 } as const;
+
+/** 新北市合理經緯度外框（與底圖裁切框一致）。 */
+export const NEWTAIPEI_BBOX = {
+  minLat: 24.64,
+  maxLat: 25.33,
+  minLng: 121.25,
+  maxLng: 122.04,
+} as const;
+
+export type AddressBbox = { minLat: number; maxLat: number; minLng: number; maxLng: number };
+
+export type AddressIndexOptions = {
+  districtCodeMap?: Readonly<Record<string, string>>;
+  bbox?: AddressBbox;
+  sourceLabel?: string;
+  /** 抽查點（以正規化路名比對）；傳 null 表示不抽查。預設為臺北市政府（信義區市府路 1 號）。 */
+  spotCheck?: { district: string; normRoad: string; suffix: string; cityName: string } | null;
+  /** CSV 欄位標頭別名（新北門牌 CSV 使用英文標頭）。 */
+  headerNames?: {
+    district: readonly string[];
+    road: readonly string[];
+    area: readonly string[];
+    lane: readonly string[];
+    alley: readonly string[];
+    number: readonly string[];
+    x: readonly string[];
+    y: readonly string[];
+  };
+};
+
+/** 新北門牌 CSV（data.ntpc.gov.tw）英文標頭別名。 */
+export const NEWTAIPEI_ADDRESS_HEADER_NAMES: NonNullable<AddressIndexOptions['headerNames']> = {
+  district: ['areacode'],
+  road: ['street、road、section'],
+  area: ['area'],
+  lane: ['lane'],
+  alley: ['alley'],
+  number: ['number'],
+  x: ['x_3826'],
+  y: ['y_3826'],
+};
 
 export const ADDRESS_SHARD_COUNT = 64;
 
@@ -89,13 +163,17 @@ export function twd97Tm2ToWgs84(x: number, y: number): { lng: number; lat: numbe
   };
 }
 
-function isInsideTaipeiBbox(lng: number, lat: number): boolean {
+function isInsideBbox(lng: number, lat: number, bbox: AddressBbox): boolean {
   return (
-    lat >= TAIPEI_BBOX.minLat &&
-    lat <= TAIPEI_BBOX.maxLat &&
-    lng >= TAIPEI_BBOX.minLng &&
-    lng <= TAIPEI_BBOX.maxLng
+    lat >= bbox.minLat &&
+    lat <= bbox.maxLat &&
+    lng >= bbox.minLng &&
+    lng <= bbox.maxLng
   );
+}
+
+function isInsideTaipeiBbox(lng: number, lat: number): boolean {
+  return isInsideBbox(lng, lat, TAIPEI_BBOX);
 }
 
 function hashToShard(key: string): string {
@@ -149,12 +227,29 @@ export type AddressIndexBuildStats = {
   cityHallCheck: { label: string; lng: number; lat: number } | null;
 };
 
-/** 串流讀取 155472 臺北市門牌位置 CSV，轉 WGS84、去重到門牌號並切分為 roads.json + 64 個分檔。 */
+/** 串流讀取門牌位置 CSV，轉 WGS84、去重到門牌號並切分為 roads.json + 64 個分檔（預設臺北市 155472）。 */
 export async function buildTaipeiAddressIndex(
   csvPath: string,
   outputSearchDir: string,
   version = '20261202',
+  options: AddressIndexOptions = {},
 ): Promise<AddressIndexBuildStats> {
+  const districtCodeMap = options.districtCodeMap ?? TAIPEI_DISTRICT_CODE_MAP;
+  const bbox = options.bbox ?? TAIPEI_BBOX;
+  const sourceLabel = options.sourceLabel ?? '臺北市民政局 臺北市門牌位置數值資料（資料集 155472）';
+  const spotCheck = options.spotCheck === undefined
+    ? { district: '信義區', normRoad: '市府路', suffix: '1號', cityName: '臺北市' }
+    : options.spotCheck;
+  const headerNames = options.headerNames;
+  const findColumn = (cols: string[], zhName: string, aliases?: readonly string[]): number => {
+    const byZh = cols.indexOf(zhName);
+    if (byZh !== -1) return byZh;
+    for (const alias of aliases ?? []) {
+      const idx = cols.indexOf(alias);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
   const rl = readline.createInterface({
     input: createReadStream(csvPath, { encoding: 'utf8' }),
     crlfDelay: Infinity,
@@ -189,19 +284,19 @@ export async function buildTaipeiAddressIndex(
     const cols = parseSimpleCsvLine(line);
     if (isHeader) {
       isHeader = false;
-      idxDist = cols.indexOf('鄉鎮市區代碼');
-      idxRoad = cols.indexOf('街路段');
-      idxArea = cols.indexOf('地區');
-      idxLane = cols.indexOf('巷');
-      idxAlley = cols.indexOf('弄');
-      idxNum = cols.indexOf('號');
-      idxX = cols.indexOf('橫座標');
-      idxY = cols.indexOf('縱座標');
+      idxDist = findColumn(cols, '鄉鎮市區代碼', headerNames?.district);
+      idxRoad = findColumn(cols, '街路段', headerNames?.road);
+      idxArea = findColumn(cols, '地區', headerNames?.area);
+      idxLane = findColumn(cols, '巷', headerNames?.lane);
+      idxAlley = findColumn(cols, '弄', headerNames?.alley);
+      idxNum = findColumn(cols, '號', headerNames?.number);
+      idxX = findColumn(cols, '橫座標', headerNames?.x);
+      idxY = findColumn(cols, '縱座標', headerNames?.y);
       continue;
     }
 
     totalRawRows += 1;
-    const district = TAIPEI_DISTRICT_CODE_MAP[cols[idxDist] ?? ''];
+    const district = districtCodeMap[cols[idxDist] ?? ''];
     const rawRoad = (cols[idxRoad] || cols[idxArea] || '').trim();
     const normNum = normalizeHouseNumber(cols[idxNum] ?? '');
     if (!district || !rawRoad || !normNum) {
@@ -217,7 +312,7 @@ export async function buildTaipeiAddressIndex(
     }
 
     const { lng, lat } = twd97Tm2ToWgs84(x, y);
-    if (!isInsideTaipeiBbox(lng, lat)) {
+    if (!isInsideBbox(lng, lat, bbox)) {
       excludedOutsideTaipeiBbox += 1;
       continue;
     }
@@ -267,8 +362,8 @@ export async function buildTaipeiAddressIndex(
       shardList.push([suffix, lng, lat]);
       uniqueAddresses += 1;
 
-      if (bucket.district === '信義區' && bucket.displayRoad === '市府路' && suffix === '1號') {
-        cityHallCheck = { label: `臺北市${bucket.district}${bucket.displayRoad}${suffix}`, lng, lat };
+      if (spotCheck && bucket.district === spotCheck.district && bucket.normRoad === spotCheck.normRoad && suffix === spotCheck.suffix) {
+        cityHallCheck = { label: `${spotCheck.cityName}${bucket.district}${bucket.displayRoad}${suffix}`, lng, lat };
       }
     }
 
@@ -294,7 +389,7 @@ export async function buildTaipeiAddressIndex(
 
   const roadsIndex: RoadsIndexFile = {
     version,
-    source: '臺北市民政局 臺北市門牌位置數值資料（資料集 155472）',
+    source: sourceLabel,
     totalRoads: roads.length,
     totalAddresses: uniqueAddresses,
     roads,

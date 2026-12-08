@@ -248,18 +248,28 @@ function parseShpPolygons(buf: Buffer): PolygonCoords[][] {
   return results;
 }
 
-/** 從國土測繪中心鄉鎮市區界線 SHP+DBF 讀出臺北市 12 行政區 MultiPolygon、區內部點與 bbox。 */
-export async function readTaipeiDistrictBoundaries(shpPath: string, dbfPath: string): Promise<DistrictBoundary[]> {
+/** 臺北市 COUNTYNAME 寫法（含全半形異體）。 */
+export const TAIPEI_COUNTY_NAMES: readonly string[] = ['臺北市', '台北市'];
+/** 新北市 COUNTYNAME 寫法。 */
+export const NEWTAIPEI_COUNTY_NAMES: readonly string[] = ['新北市'];
+
+/** 從國土測繪中心鄉鎮市區界線 SHP+DBF 讀出指定縣市行政區 MultiPolygon、區內部點與 bbox（預設臺北市）。 */
+export async function readTaipeiDistrictBoundaries(
+  shpPath: string,
+  dbfPath: string,
+  countyNames: readonly string[] = TAIPEI_COUNTY_NAMES,
+): Promise<DistrictBoundary[]> {
   const [shpBuf, dbfBuf] = await Promise.all([readFile(shpPath), readFile(dbfPath)]);
   const records = parseDbf(dbfBuf);
   const shapes = parseShpPolygons(shpBuf);
 
+  const countySet = new Set(countyNames);
   const boundaries: DistrictBoundary[] = [];
   const count = Math.min(records.length, shapes.length);
   for (let i = 0; i < count; i += 1) {
     const county = records[i].COUNTYNAME ?? '';
     const town = records[i].TOWNNAME ?? '';
-    if (county !== '臺北市' && county !== '台北市') continue;
+    if (!countySet.has(county)) continue;
     const polygons = shapes[i];
     if (!town || polygons.length === 0) continue;
     boundaries.push({

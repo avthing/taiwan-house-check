@@ -10,12 +10,19 @@ import type { ShardEntry, ShardManifest } from '../worker/shard-manifest.ts';
 import {
   DEFAULT_CURRENT_WINDOW,
   DEFAULT_PRIOR_WINDOW,
+  NEWTAIPEI_DISTRICTS,
   generateSeasonalDistrictPriceFiles,
 } from './aggregate-district-prices.ts';
-import { buildTaipeiAddressIndex } from './build-address-index.ts';
+import {
+  NEWTAIPEI_ADDRESS_HEADER_NAMES,
+  NEWTAIPEI_BBOX as NEWTAIPEI_ADDRESS_BBOX,
+  NEWTAIPEI_DISTRICT_CODE_MAP,
+  buildTaipeiAddressIndex,
+} from './build-address-index.ts';
 import { generateLivabilityScores } from './build-livability-scores.ts';
-import { generateTaipeiPoiLayers } from './build-poi-layers.ts';
-import { generateLocalPricePoints } from './build-price-points.ts';
+import { NEWTAIPEI_BBOX as NEWTAIPEI_POI_BBOX, generateTaipeiPoiLayers } from './build-poi-layers.ts';
+import { NEWTAIPEI_DISTRICT_SLUG_MAP, generateLocalPricePoints } from './build-price-points.ts';
+import { NEWTAIPEI_COUNTY_NAMES } from './read-taipei-districts.ts';
 import { checkStaticAssetsDirectory } from './check-assets.ts';
 import { TAIPEI_FLOOD_SCENARIOS, convertFloodKmlDirectory } from './convert-flood-kml.ts';
 import { validatePublicOutputDirectory } from './public-output-gate.ts';
@@ -294,8 +301,619 @@ async function pathExists(p: string): Promise<boolean> {
   }
 }
 
+/** 新北市 release 組裝（multi-city-rollout 第一期）：與臺北同一套參數化管線，只寫入 dist/data/newtaipei-20261206/。 */
+async function assembleNewTaipeiLocal(outputRootDir: string) {
+  const releaseId = 'newtaipei-20261206';
+  const releaseDataDir = path.join(outputRootDir, 'data', releaseId);
+  const logicalFilename = 'newtaipei.pmtiles';
+  const basemapSourcePath = path.resolve('data/cache/multi-city-rollout/newtaipei-20261206-z15.pmtiles');
+  const townShpPath = path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.shp');
+  const townDbfPath = path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.dbf');
+  const moiBaseDir = path.resolve('data-incoming/18703');
+  const addressCsvPath = path.resolve('data-incoming/ntpc/address/ntpc-address-full.csv');
+  const ntpcLookupOptions = {
+    districtCodeMap: NEWTAIPEI_DISTRICT_CODE_MAP,
+    bbox: NEWTAIPEI_ADDRESS_BBOX,
+    cityName: '新北市',
+    headerNames: NEWTAIPEI_ADDRESS_HEADER_NAMES,
+  };
+
+  // 底圖分片（56MB → 4 片，單片 < 26,214,400 bytes）
+  const split = await splitFileIntoShards({
+    sourcePath: basemapSourcePath,
+    outputRootDir,
+    releaseId,
+    logicalFilename,
+    shardCount: 4,
+  });
+
+  // 1. 行政區界與區均價（18703 的 f_lvr_land_a.csv，近 4 季 vs 去年同期，算法與臺北相同）
+  const hasBoundaries = (await pathExists(townShpPath)) && (await pathExists(townDbfPath));
+  const hasCurrentSeasons = (await Promise.all(
+    DEFAULT_CURRENT_WINDOW.seasons.map((s) => pathExists(path.join(moiBaseDir, s, 'extracted', 'f_lvr_land_a.csv'))),
+  )).every(Boolean);
+  const priceSummary = hasCurrentSeasons && hasBoundaries
+    ? await generateSeasonalDistrictPriceFiles({
+      moiBaseDir,
+      shpPath: townShpPath,
+      dbfPath: townDbfPath,
+      boundariesOutputPath: path.join(releaseDataDir, 'newtaipei-districts.geojson'),
+      priceOutputPath: path.join(releaseDataDir, 'district-price.geojson'),
+      csvFilename: 'f_lvr_land_a.csv',
+      seasonSubdir: 'extracted',
+      districts: NEWTAIPEI_DISTRICTS,
+      countyNames: NEWTAIPEI_COUNTY_NAMES,
+    })
+    : null;
+
+  // 2. 新北門牌離線搜尋索引（1,995,591 筆，EPSG:3826，含逐樓層列，比照臺北去重到號）
+  const hasAddressRaw = await pathExists(addressCsvPath);
+  const addressStats = hasAddressRaw
+    ? await buildTaipeiAddressIndex(addressCsvPath, path.join(releaseDataDir, 'search'), '20261208', {
+      districtCodeMap: NEWTAIPEI_DISTRICT_CODE_MAP,
+      bbox: NEWTAIPEI_ADDRESS_BBOX,
+      sourceLabel: '新北市政府民政局 新北市門牌位置資料（data.ntpc.gov.tw）',
+      headerNames: NEWTAIPEI_ADDRESS_HEADER_NAMES,
+      spotCheck: { district: '板橋區', normRoad: '中山路1段', suffix: '161號', cityName: '新北市' },
+    })
+    : null;
+
+  // 3. 逐棟成交點位與逐棟評分（與臺北一致輸出至 price-points/，嚴格排除交易編號與備註原文）
+  const ntpcPricePointsDir = path.join(releaseDataDir, 'price-points');
+  await rm(path.join(releaseDataDir, 'local-only'), { recursive: true, force: true });
+  const pricePointsSummary = hasCurrentSeasons && hasAddressRaw
+    ? await generateLocalPricePoints({
+      moiBaseDir,
+      addressCsvPath,
+      outputDir: ntpcPricePointsDir,
+      releaseId,
+      urlSubdir: 'price-points',
+      csvFilename: 'f_lvr_land_a.csv',
+      seasonSubdir: 'extracted',
+      lookupOptions: ntpcLookupOptions,
+      districts: NEWTAIPEI_DISTRICTS,
+      slugMap: NEWTAIPEI_DISTRICT_SLUG_MAP,
+      cityName: '新北市',
+    })
+    : null;
+
+  // 4. POI 圖層（捷運出口／YouBike／加油站用已下載官方資料；公園以門牌地理編碼；公車／醫療／商店／嫌惡自新北底圖 OSM 抽取）
+  const poiStagingDir = path.resolve('data/cache/multi-city-rollout/ntpc-poi-raw');
+  await mkdir(poiStagingDir, { recursive: true });
+  const poiStagingFiles: Array<[string, string]> = [
+    ['data-incoming/ntpc/mrt-exits/mrt-exits-128428.csv', 'mrt-exits-128428.csv'],
+    ['data-incoming/ntpc/youbike/youbike-ntpc.json', 'youbike-ntpc.json'],
+    ['data-incoming/ntpc/parks/ntpc-parks.json', 'ntpc-parks.json'],
+    ['data-incoming/ntpc/gas/cpc-gas-6065.xml', 'cpc-gas-6065.xml'],
+    ['data-incoming/ntpc/gas/cpc-lpg-16834.json', 'cpc-lpg-16834.json'],
+  ];
+  for (const [src, dest] of poiStagingFiles) {
+    await copyFile(path.resolve(src), path.join(poiStagingDir, dest));
+  }
+  const poiResult = hasBoundaries && hasAddressRaw
+    ? await generateTaipeiPoiLayers({
+      poiRawDir: poiStagingDir,
+      pmtilesPath: basemapSourcePath,
+      townShpPath,
+      townDbfPath,
+      addressCsvPath,
+      outputDir: path.join(releaseDataDir, 'poi'),
+      countyNames: NEWTAIPEI_COUNTY_NAMES,
+      bbox: NEWTAIPEI_POI_BBOX,
+      cityName: '新北市',
+      districts: NEWTAIPEI_DISTRICTS,
+      youbikeFormat: 'ntpc',
+      youbikeSource: '新北市政府交通局（YouBike 2.0 官方站點資料，data.ntpc.gov.tw）',
+      parksFormat: 'ntpc-geocode',
+      parksSource: '新北市政府（新北市公園基本資料，data.ntpc.gov.tw；以門牌資料地理編碼定位）',
+      addressLookupOptions: ntpcLookupOptions,
+      landmarks: false,
+    })
+    : null;
+  const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
+
+  // 5. 生活機能評分（沿用臺北定稿公式與門檻；新北淹水原始檔未取得，淹水扣分不計、標示未計分）
+  const livabilitySummary = pricePointsSummary && poiResult && priceSummary
+    ? await generateLivabilityScores({
+      releaseDataDir,
+      pricePointsDir: ntpcPricePointsDir,
+      boundariesFilename: 'newtaipei-districts.geojson',
+      includeFlood: false,
+    })
+    : null;
+
+  const ogdlSource7441 = {
+    sourceName: '內政部國土測繪中心 鄉鎮市區界線（資料集 7441）',
+    sourceUrl: 'https://data.gov.tw/dataset/7441',
+    licenseId: 'OGDL-Taiwan-1.0',
+    licenseUrl: 'https://data.gov.tw/license',
+    sourceUpdatedAt: '2025-03-18',
+    sourceVersion: '1140318',
+  };
+  const moi18703Source = {
+    sourceName: '內政部不動產交易實價查詢服務網（歷史季別批次開放下載，資料集 18703）',
+    sourceUrl: 'https://data.gov.tw/dataset/18703',
+    licenseId: 'OGDL-Taiwan-1.0',
+    licenseUrl: 'https://data.gov.tw/license',
+    sourceUpdatedAt: '2026-12-07',
+    sourceVersion: `${DEFAULT_CURRENT_WINDOW.seasons.join(',')} / ${DEFAULT_PRIOR_WINDOW.seasons.join(',')}`,
+  };
+  const osmSource = {
+    sourceName: 'OpenStreetMap contributors / Protomaps',
+    sourceUrl: 'https://www.openstreetmap.org/copyright',
+    licenseId: 'ODbL-1.0',
+    licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+    sourceUpdatedAt: '2026-12-06',
+    sourceVersion: '20261206',
+  };
+  const ntpcAddressSource = {
+    sourceName: '新北市政府民政局 新北市門牌位置資料（data.ntpc.gov.tw）',
+    sourceUrl: 'https://data.ntpc.gov.tw/api/datasets/d7b568ab-3819-40c8-a6e7-a6b199443101/csv',
+    licenseId: 'OGDL-Taiwan-1.0',
+    licenseUrl: 'https://data.gov.tw/license',
+    sourceUpdatedAt: '2026-12-08',
+    sourceVersion: '20261208',
+  };
+
+  const layers = [
+    {
+      id: 'basemap',
+      title: '新北市向量底圖',
+      group: 'basemap',
+      dataUrl: `/data/${releaseId}/${logicalFilename}`,
+      status: 'available',
+      reason: null,
+      usageNotice: '僅供環境概覽與空間定位參考，實際資訊請以主管機關公開資料為準。',
+      coverage: {
+        area: '新北市（含外框鄰近圖磚，z0–z15）',
+        includedCategories: ['道路', '水體', '公園綠地', '建物輪廓', '地名標籤'],
+        excludedCategories: ['門牌', '私有權屬'],
+        notes: '裁切自 Protomaps 20261206.pmtiles（bbox 121.25,24.64,122.04,25.33）。',
+      },
+      importedAt: '2026-12-08T00:00:00+08:00',
+      serviceType: 'pmtiles',
+      sources: [
+        {
+          sourceName: 'OpenStreetMap / Protomaps Basemaps',
+          sourceUrl: 'https://www.openstreetmap.org/copyright',
+          licenseId: 'ODbL-1.0',
+          licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+          sourceUpdatedAt: '2026-12-06T04:00:00Z',
+          sourceVersion: '20261206',
+        },
+        {
+          sourceName: 'ESA WorldCover 2020 / Daylight Landcover',
+          sourceUrl: 'https://esa-worldcover.org/en/data-access',
+          licenseId: 'CC-BY-4.0',
+          licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+          sourceUpdatedAt: '2020-01-01',
+          sourceVersion: '2020',
+        },
+      ],
+    },
+    {
+      id: 'district-boundary',
+      title: '行政區界',
+      group: 'boundary',
+      dataUrl: priceSummary ? `/data/${releaseId}/newtaipei-districts.geojson` : null,
+      status: priceSummary ? 'available' : 'unavailable',
+      reason: priceSummary ? null : { code: 'missing-boundary-raw', message: '本機尚未取得新北市行政區界檔案。' },
+      usageNotice: '新北市 29 行政區界線僅供空間區分與概覽參考，實際行政轄區界線以主管機關公告為準。',
+      coverage: {
+        area: '新北市 29 行政區',
+        includedCategories: ['行政區界線', '區內部標籤點'],
+        excludedCategories: ['村里鄰界線'],
+        notes: '擷取自內政部國土測繪中心鄉鎮市區界線（1140318）。',
+      },
+      importedAt: priceSummary ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: priceSummary ? 'static' : 'none',
+      sources: [ogdlSource7441],
+    },
+    {
+      id: 'flood-potential',
+      title: '新北市淹水潛勢圖（預計加入）',
+      group: 'flood',
+      dataUrl: null,
+      status: 'unavailable',
+      reason: {
+        code: 'ntpc-flood-shp-not-downloaded',
+        message: '水利署淹水潛勢 SHP 原始檔因防災資訊網機器人防護尚未取得，待檔案到位後再接，暫不提供此圖層。',
+      },
+      usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
+      coverage: {
+        area: '新北市全區（水利署第三代淹水潛勢，待原始檔到位）',
+        includedCategories: ['定量降雨情境：6 小時 50–500 mm、12 小時 100–550 mm、24 小時 150–600 mm（常用發行情境 24 小時 350／450／600 mm）', '淹水深度級距：0.3 m 起'],
+        excludedCategories: ['0.3 m 以下淹水範圍'],
+        notes: '預計圖例：依深度級距分級著色（0.3–0.5／0.5–1.0／1.0–2.0／2.0–3.0／3.0 m 以上），情境切換方式比照臺北市版；實際級距以 SHP 屬性欄位確認後為準。來源：經濟部水利署淹水潛勢圖資（資料集 25766），縣市別 SHP 由水利署防災資訊網提供。',
+      },
+      importedAt: null,
+      serviceType: 'none',
+      sources: [
+        {
+          sourceName: '經濟部水利署 淹水潛勢圖資（資料集 25766）',
+          sourceUrl: 'https://data.gov.tw/dataset/25766',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: null,
+          sourceVersion: '第三代',
+        },
+      ],
+    },
+    {
+      id: 'active-fault',
+      title: '1/25,000 臺灣活動斷層分布圖',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/25K_Geomap_fault_2021',
+      status: 'available',
+      reason: null,
+      usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+      coverage: {
+        area: '全臺（新北市涵蓋山腳斷層等）',
+        includedCategories: ['活動斷層線與名稱'],
+        excludedCategories: ['精細地籍套繪與工程安全距離'],
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋新北市，已實測新北範圍有圖面。',
+      },
+      importedAt: '2026-12-08T00:00:00+08:00',
+      serviceType: 'wms',
+      sources: [
+        {
+          sourceName: '經濟部地質調查及礦業管理中心（資料集 5976 / WMS）',
+          sourceUrl: 'https://data.gov.tw/dataset/5976',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: '2021-01-01',
+          sourceVersion: '2021',
+        },
+      ],
+    },
+    {
+      id: 'fault-sensitive-zone',
+      title: '活動斷層地質敏感區',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/Sensitive_area_fault',
+      status: 'degraded',
+      reason: { code: 'ntpc-not-designated', message: '官方已公告活動斷層地質敏感區目前未含山腳斷層，新北市範圍圖面可能呈透明無圖斑（實測新北範圍覆蓋率 0%）。' },
+      usageNotice: '依法公告之活動斷層地質敏感區僅供參考，實際法定範圍與基地調查規定請以經濟部公告為準。',
+      coverage: {
+        area: '全臺已公告活動斷層地質敏感區（目前未含山腳斷層）',
+        includedCategories: ['已公告活動斷層地質敏感區'],
+        excludedCategories: ['尚未劃設公告之斷層敏感區'],
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault）。',
+      },
+      importedAt: '2026-12-08T00:00:00+08:00',
+      serviceType: 'wms',
+      sources: [
+        {
+          sourceName: '經濟部地質調查及礦業管理中心（WMS）',
+          sourceUrl: 'https://geomap.gsmma.gov.tw/mapguide/mapagent/mapagent.fcgi?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: null,
+          sourceVersion: 'WMS 1.3.0',
+        },
+      ],
+    },
+    {
+      id: 'soil-liquefaction',
+      title: '初級土壤液化潛勢',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/Geomap_Envi_Soil_liquefatcion_2021',
+      status: 'available',
+      reason: null,
+      usageNotice: '本資料為 1/25,000 初級土壤液化潛勢評估，僅供區域防救災與環境概覽參考，不可用於個案設計。',
+      coverage: {
+        area: '新北市（初級土壤液化潛勢涵蓋範圍，實測覆蓋率約 77.4%）',
+        includedCategories: ['高潛勢（紅）', '中潛勢（黃）', '低潛勢（綠）'],
+        excludedCategories: ['基地鑽探與中級精細評估', '未公告潛勢之山區與丘陵地'],
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+      importedAt: '2026-12-08T00:00:00+08:00',
+      serviceType: 'wms',
+      sources: [
+        {
+          sourceName: '經濟部地質調查及礦業管理中心（資料集 28708 / WMS）',
+          sourceUrl: 'https://data.gov.tw/dataset/28708',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: '2021-01-01',
+          sourceVersion: '2021',
+        },
+      ],
+    },
+    {
+      id: 'district-price',
+      title: '新北市各行政區住宅均價',
+      group: 'price',
+      dataUrl: priceSummary ? `/data/${releaseId}/district-price.geojson` : null,
+      status: priceSummary ? 'available' : 'unavailable',
+      reason: priceSummary ? null : { code: 'missing-price-raw', message: '本機尚未取得實價登錄原始 CSV 或行政區界檔案。' },
+      usageNotice: '資料來源為內政部實價登錄、彙總為區級、僅供參考；以近 4 個完整季合併計算，已排除非住宅、純車位、純土地、窗口外舊交易、缺值與異常單價，不代表個別物件行情。',
+      coverage: {
+        area: '新北市 29 行政區',
+        includedCategories: ['住宅用成屋買賣（近 4 季合併均價與去年同 4 季變動 %）'],
+        excludedCategories: ['純車位', '純土地', '商辦／商業／工業用途', '交易日落於窗口外之紀錄', '單價缺失或異常值（<15萬或>400萬／坪）', '門牌與列級交易資料'],
+        notes: priceSummary
+          ? `近 4 季（${priceSummary.currentStats.period}）有效住宅 ${priceSummary.currentStats.acceptedRows} 筆；去年同 4 季（${priceSummary.priorStats?.period ?? '無'}）有效住宅 ${priceSummary.priorStats?.acceptedRows ?? 0} 筆。`
+          : null,
+      },
+      importedAt: priceSummary ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: priceSummary ? 'static' : 'none',
+      sources: [moi18703Source, ogdlSource7441],
+    },
+    {
+      id: 'district-score',
+      title: '行政區環境參考分數',
+      dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
+      status: livabilitySummary ? 'available' : 'unavailable',
+      reason: livabilitySummary ? null : { code: 'missing-score-inputs', message: '本機尚未齊備逐棟成交與 POI 資料，無法計算行政區環境參考分數。' },
+      usageNotice: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。新北市淹水潛勢原始檔尚未取得，淹水扣分未計入。',
+      coverage: {
+        area: '新北市 29 行政區',
+        includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／嫌惡設施扣分）'],
+        excludedCategories: ['淹水扣分（原始檔未取得，未計分）', '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）'],
+        notes: livabilitySummary
+          ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與門檻沿用臺北市定稿版，見 docs/spectra/changes/livability-categories-score/design.md。`
+          : null,
+      },
+      importedAt: livabilitySummary ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: livabilitySummary ? 'static' : 'none',
+      sources: [moi18703Source, osmSource],
+    },
+    {
+      id: 'price-points',
+      title: '逐棟成交',
+      group: 'price',
+      dataUrl: pricePointsSummary ? `/data/${releaseId}/price-points/index.json` : null,
+      status: pricePointsSummary ? 'available' : 'unavailable',
+      reason: pricePointsSummary ? null : { code: 'missing-price-points-raw', message: '尚未具備近 4 季實價登錄或門牌座標資料。' },
+      usageNotice: '僅顯示近 4 季住宅成屋逐棟成交彙總與環境參考分數（已去除交易編號與備註原文），預售屋因門牌不精確未納入，僅供行情與環境參考。',
+      coverage: {
+        area: '新北市 29 行政區（zoom ≥ 13 顯示叢集、≥ 14.5 顯示圖示、≥ 16 顯示標籤）',
+        includedCategories: ['近 4 季住宅成屋逐棟成交紀錄（依門牌正規化到號合併）', '逐棟環境參考分數與各面向細項'],
+        excludedCategories: ['預售屋（區段門牌）', '非住宅／純車位／純土地', '異常單價（<15萬或>400萬／坪）', '交易編號／移轉編號／備註原文'],
+        notes: pricePointsSummary
+          ? `近 4 季（${pricePointsSummary.stats.period}）命中 ${pricePointsSummary.stats.matchedRows} 筆（命中率 ${pricePointsSummary.stats.overallHitRateOverParseablePct}%），共 ${pricePointsSummary.stats.totalBuildings} 棟、單棟最多 ${pricePointsSummary.stats.maxTransactionsPerBuilding} 筆。`
+          : null,
+      },
+      importedAt: pricePointsSummary ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: pricePointsSummary ? 'static' : 'none',
+      sources: [moi18703Source, ntpcAddressSource],
+    },
+    {
+      id: 'poi-mrt-exits',
+      title: '捷運車站出入口',
+      group: 'transit',
+      dataUrl: poiSummaryById.has('poi-mrt-exits') ? `/data/${releaseId}/poi/mrt-exits.geojson` : null,
+      status: poiSummaryById.has('poi-mrt-exits') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-mrt-exits') ? null : { code: 'missing-poi-raw', message: '本機尚未取得捷運出入口資料。' },
+      usageNotice: '捷運出入口位置與無障礙標示僅供參考，實際動線以捷運現場公告為準。淡海／安坑輕軌出入口尚無官方開放資料集，未納入。',
+      coverage: {
+        area: '新北市範圍內之捷運出入口（含環狀線）',
+        includedCategories: ['捷運無障礙出口', '捷運出口'],
+        excludedCategories: ['臺北市端出入口', '淡海／安坑輕軌出入口（無官方開放資料）', '即時列車時刻'],
+        notes: poiSummaryById.has('poi-mrt-exits') ? `收錄新北市內 ${poiSummaryById.get('poi-mrt-exits')!.taipeiCount} 處出入口。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-mrt-exits') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-mrt-exits') ? 'static' : 'none',
+      sources: [{
+        sourceName: '臺北大眾捷運股份有限公司（資料集 128428）',
+        sourceUrl: 'https://data.gov.tw/dataset/128428',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: '2026-12-07',
+        sourceVersion: '2026-12-07',
+      }],
+    },
+    {
+      id: 'poi-youbike',
+      title: 'YouBike 2.0 站點',
+      group: 'transit',
+      dataUrl: poiSummaryById.has('poi-youbike') ? `/data/${releaseId}/poi/youbike.geojson` : null,
+      status: poiSummaryById.has('poi-youbike') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-youbike') ? null : { code: 'missing-poi-raw', message: '本機尚未取得 YouBike 2.0 站點資料。' },
+      usageNotice: '僅顯示靜態站點位置（不含即時可借還車輛數），設站異動以新北市交通局公告為準。',
+      coverage: {
+        area: '新北市全區 YouBike 2.0 站點',
+        includedCategories: ['YouBike 2.0 靜態站點位置'],
+        excludedCategories: ['即時可借車輛數', '空位數'],
+        notes: poiSummaryById.has('poi-youbike') ? `收錄新北市內 ${poiSummaryById.get('poi-youbike')!.taipeiCount} 站。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-youbike') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-youbike') ? 'static' : 'none',
+      sources: [{
+        sourceName: '新北市政府交通局（YouBike 2.0 官方站點資料，data.ntpc.gov.tw）',
+        sourceUrl: 'https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: '2026-12-08',
+        sourceVersion: '2026-12-08',
+      }],
+    },
+    {
+      id: 'poi-bus-stops',
+      title: '新北市公車站牌',
+      group: 'transit',
+      dataUrl: poiSummaryById.has('poi-bus-stops') ? `/data/${releaseId}/poi/bus-stops.geojson` : null,
+      status: poiSummaryById.has('poi-bus-stops') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-bus-stops') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取公車站牌資料。' },
+      usageNotice: '站牌位置僅供參考，實際站位與路線以大臺北公車系統為準。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: '新北市範圍內之 OSM 公車站牌',
+        includedCategories: ['公車站牌位置'],
+        excludedCategories: ['即時公車動態', '停靠路線明細'],
+        notes: poiSummaryById.has('poi-bus-stops') ? `收錄新北市內去重後 ${poiSummaryById.get('poi-bus-stops')!.taipeiCount} 處站牌。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-bus-stops') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-bus-stops') ? 'static' : 'none',
+      sources: [osmSource],
+    },
+    {
+      id: 'poi-medical',
+      title: '醫院與診所',
+      group: 'living',
+      dataUrl: poiSummaryById.has('poi-medical') ? `/data/${releaseId}/poi/medical.geojson` : null,
+      status: poiSummaryById.has('poi-medical') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-medical') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取醫療院所點位。' },
+      usageNotice: '營業狀態與科別以主管機關公告為準。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: '新北市範圍內之醫院與診所',
+        includedCategories: ['醫院', '診所'],
+        excludedCategories: ['診療科別', '即時門診與急診狀態', '電話與住址'],
+        notes: poiSummaryById.has('poi-medical') ? `收錄新北市內 ${poiSummaryById.get('poi-medical')!.taipeiCount} 處醫療院所。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-medical') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-medical') ? 'static' : 'none',
+      sources: [osmSource],
+    },
+    {
+      id: 'poi-stores',
+      title: '超商、超市與市場',
+      group: 'living',
+      dataUrl: poiSummaryById.has('poi-stores') ? `/data/${releaseId}/poi/stores.geojson` : null,
+      status: poiSummaryById.has('poi-stores') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-stores') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取超商超市點位。' },
+      usageNotice: '店家位置僅供日常生活採買參考。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: '新北市範圍內之便利商店、超市與傳統市場',
+        includedCategories: ['便利商店', '超市', '傳統市場'],
+        excludedCategories: ['營業時間', '電話與住址'],
+        notes: poiSummaryById.has('poi-stores') ? `收錄新北市內 ${poiSummaryById.get('poi-stores')!.taipeiCount} 處採買據點。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-stores') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-stores') ? 'static' : 'none',
+      sources: [osmSource],
+    },
+    {
+      id: 'poi-parks',
+      title: '新北市公園',
+      group: 'living',
+      dataUrl: poiSummaryById.has('poi-parks') ? `/data/${releaseId}/poi/parks.geojson` : null,
+      status: poiSummaryById.has('poi-parks') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-parks') ? null : { code: 'missing-poi-raw', message: '本機尚未取得新北市公園資料。' },
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以新北市政府公告為準。新北公園原始資料僅有地址，點位以門牌資料地理編碼取得，路口型地址無法定位者未收錄。',
+      coverage: {
+        area: '新北市全區公園、綠地與廣場',
+        includedCategories: ['公園'],
+        excludedCategories: ['公園多邊形邊界', '管理聯絡電話', '無法以門牌定位之路口型地址'],
+        notes: poiSummaryById.has('poi-parks') ? `原始 ${poiSummaryById.get('poi-parks')!.rawCount} 筆，地理編碼成功收錄 ${poiSummaryById.get('poi-parks')!.taipeiCount} 處。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-parks') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-parks') ? 'static' : 'none',
+      sources: [{
+        sourceName: '新北市政府（新北市公園基本資料，data.ntpc.gov.tw）',
+        sourceUrl: 'https://data.ntpc.gov.tw/api/datasets/5fe3a136-29cc-4695-a17e-6636a32c3342/json',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: '2026-12-08',
+        sourceVersion: '2026-12-08',
+      }],
+    },
+    {
+      id: 'poi-fuel',
+      title: '加油站與加氣站',
+      group: 'nimby',
+      dataUrl: poiSummaryById.has('poi-fuel') ? `/data/${releaseId}/poi/fuel.geojson` : null,
+      status: poiSummaryById.has('poi-fuel') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-fuel') ? null : { code: 'missing-poi-raw', message: '本機尚未取得加油站與加氣站資料。' },
+      usageNotice: '設施位置僅供參考，是否構成困擾因人而異。營業狀態以各業者與主管機關公告為準。部分點位來自 © OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: '新北市範圍內之加油站與液化石油氣加氣站',
+        includedCategories: ['加油站（中油與他牌）', '中油液化石油氣加氣站'],
+        excludedCategories: ['聯絡電話', '站址詳細門牌'],
+        notes: poiSummaryById.has('poi-fuel') ? `收錄新北市內 ${poiSummaryById.get('poi-fuel')!.taipeiCount} 站。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-fuel') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-fuel') ? 'static' : 'none',
+      sources: [
+        {
+          sourceName: '台灣中油股份有限公司（資料集 6065、16834）',
+          sourceUrl: 'https://data.gov.tw/dataset/6065',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: '2026-12-07',
+          sourceVersion: '2026-12-07',
+        },
+        osmSource,
+      ],
+    },
+    {
+      id: 'poi-nimby-facilities',
+      title: '變電所、殯葬與廢棄物設施',
+      group: 'nimby',
+      dataUrl: poiSummaryById.has('poi-nimby-facilities') ? `/data/${releaseId}/poi/nimby-facilities.geojson` : null,
+      status: poiSummaryById.has('poi-nimby-facilities') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-nimby-facilities') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取鄰避設施點位。' },
+      usageNotice: '設施位置僅供參考，是否構成困擾因人而異。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: '新北市範圍內之變電所、殯葬設施與焚化／廢棄物場',
+        includedCategories: ['變電所', '殯葬設施（殯儀館／公墓等）', '焚化／廢棄物場'],
+        excludedCategories: ['土壤及地下水污染場址（8817 需金鑰未納入）', '私人聯絡資訊'],
+        notes: poiSummaryById.has('poi-nimby-facilities') ? `收錄新北市內 ${poiSummaryById.get('poi-nimby-facilities')!.taipeiCount} 處設施。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-nimby-facilities') ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: poiSummaryById.has('poi-nimby-facilities') ? 'static' : 'none',
+      sources: [osmSource],
+    },
+    {
+      id: 'address-search',
+      title: '新北市門牌離線搜尋',
+      group: 'search',
+      dataUrl: addressStats ? `/data/${releaseId}/search/roads.json` : null,
+      status: addressStats ? 'available' : 'unavailable',
+      reason: addressStats ? null : { code: 'missing-address-raw', message: '本機尚未取得新北市門牌位置資料。' },
+      usageNotice: '門牌位置僅供定位參考，實際以主管機關資料為準。',
+      coverage: {
+        area: '新北市全區門牌',
+        includedCategories: ['行政區', '路街段', '巷弄號與定位座標（WGS84）'],
+        excludedCategories: ['樓層與戶別', '交易價格與交易編號'],
+        notes: addressStats
+          ? `收錄 ${addressStats.totalRoads} 條路街段、${addressStats.uniqueAddresses.toLocaleString('zh-TW')} 筆不重複門牌（TWD97 TM2 轉 WGS84，切分為 ${addressStats.shardCount} 個分檔）。`
+          : null,
+      },
+      importedAt: addressStats ? '2026-12-08T00:00:00+08:00' : null,
+      serviceType: addressStats ? 'static' : 'none',
+      sources: [ntpcAddressSource],
+    },
+  ];
+
+  const manifest = {
+    schemaVersion: 1,
+    releaseId,
+    layers,
+  };
+  if (!validateManifest(manifest, releaseId)) {
+    throw new Error('組裝產出的新北 manifest.json 未通過 validateManifest 驗證。');
+  }
+  const manifestPath = path.join(releaseDataDir, 'manifest.json');
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  const verification = await verifyShardedAsset(split.manifestPath);
+  console.log(JSON.stringify({
+    ok: verification.ok,
+    releaseId,
+    manifestPath,
+    shardManifestPath: split.manifestPath,
+    totalLength: split.manifest.totalLength,
+    shards: split.manifest.shards.map((s) => ({ order: s.order, filename: s.filename, offset: s.offset, length: s.length })),
+    reassembledSha256: verification.reassembledSha256,
+    priceCurrentStats: priceSummary?.currentStats ?? null,
+    pricePriorStats: priceSummary?.priorStats ?? null,
+    pricePointsStats: pricePointsSummary?.stats ?? null,
+    poiSummaries: poiResult?.summaries ?? null,
+    livability: livabilitySummary
+      ? { buildingCount: livabilitySummary.buildingCount, districtScores: livabilitySummary.districtScores }
+      : null,
+    addressIndex: addressStats,
+  }, null, 2));
+  if (!verification.ok) process.exitCode = 1;
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === 'local-newtaipei') {
+    const outputRootDir = args[0] ?? path.resolve('dist');
+    await assembleNewTaipeiLocal(outputRootDir);
+    return;
+  }
   if (command === 'local' || command === 'public') {
     const isPublicMode = command === 'public';
     const releaseRaw = JSON.parse(await readFile(path.resolve('release.json'), 'utf8')) as { releaseId?: string | null };

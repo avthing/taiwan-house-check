@@ -4,5 +4,9 @@
     "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz",
     "sha256": "129e2fa0d02bf35cad8ab6a5383c45780bd545924bd28b1b1253c47591aa6494",
     "bytes": 31633962
-  }
+  },
+  "cities": [
+    { "id": "taipei", "releaseId": "taipei-20261206" },
+    { "id": "newtaipei", "releaseId": "newtaipei-20261206" }
+  ]
 }

@@ -35,20 +35,39 @@ export function createWorker(reference: unknown) {
     typeof reference === 'object' && reference !== null && 'releaseId' in reference ? reference.releaseId : null,
   );
   const releaseId = parsed.success ? parsed.data : null;
+
+  // 多城市設定（release.json 的 cities）：城市 id 或 releaseId 皆可指定；未設定時只有預設城市。
+  const cityReleaseIds = new Map<string, string>();
+  if (releaseId) cityReleaseIds.set(releaseId, releaseId);
+  if (typeof reference === 'object' && reference !== null && 'cities' in reference && Array.isArray(reference.cities)) {
+    for (const city of reference.cities as Array<{ id?: unknown; releaseId?: unknown }>) {
+      const cityRelease = releaseIdSchema.safeParse(city?.releaseId);
+      if (cityRelease.success) {
+        cityReleaseIds.set(cityRelease.data, cityRelease.data);
+        if (typeof city?.id === 'string' && city.id.length > 0) {
+          cityReleaseIds.set(city.id, cityRelease.data);
+        }
+      }
+    }
+  }
+  const knownReleaseIds = new Set(cityReleaseIds.values());
+
   const app = new Hono<{ Bindings: Bindings }>();
 
   app.get('/api/health', (c) => c.json({ status: 'ok' }));
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');
-    const assets = releaseId && resolveAssets(c.env);
-    if (assets && releaseId) {
+    const requestedCity = c.req.query('city');
+    const targetReleaseId = requestedCity ? (cityReleaseIds.get(requestedCity) ?? null) : releaseId;
+    const assets = targetReleaseId && resolveAssets(c.env);
+    if (assets && targetReleaseId) {
       try {
-        const response = await assets.fetch(new Request(`https://assets.local/data/${releaseId}/manifest.json`));
+        const response = await assets.fetch(new Request(`https://assets.local/data/${targetReleaseId}/manifest.json`));
         if (response.ok) {
-          const manifest = validateManifest(await response.json(), releaseId);
+          const manifest = validateManifest(await response.json(), targetReleaseId);
           if (manifest) {
-            c.header('Content-Location', `/data/${releaseId}/manifest.json`);
+            c.header('Content-Location', `/data/${targetReleaseId}/manifest.json`);
             return c.json(manifest);
           }
         }
@@ -66,7 +85,7 @@ export function createWorker(reference: unknown) {
   app.options('/data/:releaseId/:filename', (c) => {
     const { releaseId: requestedReleaseId, filename } = c.req.param();
     if (!isLogicalPmtilesFilename(filename)) return c.notFound();
-    if (!releaseId || requestedReleaseId !== releaseId) return pmtilesErrorResponse(404);
+    if (!knownReleaseIds.has(requestedReleaseId)) return pmtilesErrorResponse(404);
     const headers = applyPmtilesCorsHeaders(new Headers({ 'Cache-Control': 'no-store' }));
     return new Response(null, { status: 204, headers });
   });
@@ -74,7 +93,7 @@ export function createWorker(reference: unknown) {
   app.on(['GET', 'HEAD'], '/data/:releaseId/:filename', async (c) => {
     const { releaseId: requestedReleaseId, filename } = c.req.param();
     if (!isLogicalPmtilesFilename(filename)) return pmtilesErrorResponse(404);
-    if (!releaseId || requestedReleaseId !== releaseId) return pmtilesErrorResponse(404);
+    if (!knownReleaseIds.has(requestedReleaseId)) return pmtilesErrorResponse(404);
     const assets = resolveAssets(c.env);
     if (!assets) {
       const headers = applyPmtilesCorsHeaders(new Headers({
@@ -86,7 +105,7 @@ export function createWorker(reference: unknown) {
         { status: 503, headers },
       );
     }
-    return serveLogicalPmtiles(assets, releaseId, filename, c.req.header('Range'), c.req.method);
+    return serveLogicalPmtiles(assets, requestedReleaseId, filename, c.req.header('Range'), c.req.method);
   });
 
   return app;

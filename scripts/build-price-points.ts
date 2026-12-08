@@ -68,6 +68,39 @@ export const DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
   '萬華區': 'wanhua',
 };
 
+/** 新北市 29 區英文檔名對照。 */
+export const NEWTAIPEI_DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
+  '板橋區': 'banqiao',
+  '三重區': 'sanchong',
+  '中和區': 'zhonghe',
+  '永和區': 'yonghe',
+  '新莊區': 'xinzhuang',
+  '新店區': 'xindian',
+  '樹林區': 'shulin',
+  '鶯歌區': 'yingge',
+  '三峽區': 'sanxia',
+  '淡水區': 'tamsui',
+  '汐止區': 'xizhi',
+  '瑞芳區': 'ruifang',
+  '土城區': 'tucheng',
+  '蘆洲區': 'luzhou',
+  '五股區': 'wugu',
+  '泰山區': 'taishan',
+  '林口區': 'linkou',
+  '深坑區': 'shenkeng',
+  '石碇區': 'shiding',
+  '坪林區': 'pinglin',
+  '三芝區': 'sanzhi',
+  '石門區': 'shimen',
+  '八里區': 'bali',
+  '平溪區': 'pingxi',
+  '雙溪區': 'shuangxi',
+  '貢寮區': 'gongliao',
+  '金山區': 'jinshan',
+  '萬里區': 'wanli',
+  '烏來區': 'wulai',
+};
+
 export type BuildingCategory = 'highrise' | 'midrise' | 'apartment' | 'townhouse' | 'other';
 export type AgeTier = 'under10' | '10to20' | '20to30' | 'over30' | 'unknown';
 
@@ -339,6 +372,7 @@ function normalizeLaneName(rawLane: string): string {
 export function parseTransactionAddressToHouseNumber(
   district: string,
   rawAddress: string,
+  cityName = '臺北市',
 ): { ok: true; parsed: ParsedAddressKey } | { ok: false; reason: string; cleanedSample: string } {
   if (!rawAddress || !district) {
     return { ok: false, reason: 'empty-address', cleanedSample: '' };
@@ -352,8 +386,9 @@ export function parseTransactionAddressToHouseNumber(
     // 去掉尾端多餘標點
     .replace(/[、,，。.;；]+$/g, '');
 
-  // 移除開頭郵遞區號、臺北市與行政區名
-  s = s.replace(/^\d{3,6}/, '').replace(/^臺北市/, '');
+  // 移除開頭郵遞區號、縣市名與行政區名
+  s = s.replace(/^\d{3,6}/, '');
+  if (s.startsWith(cityName)) s = s.slice(cityName.length);
   if (s.startsWith(district)) {
     s = s.slice(district.length);
   }
@@ -396,7 +431,7 @@ export function parseTransactionAddressToHouseNumber(
   const roadNorm = normalizeSectionDigits(roadRaw);
   const roadDisplay = formatDisplayRoad(roadNorm);
   const matchKey = buildAddressMatchKey(district, roadNorm, lane, alley, houseNumber);
-  const canonicalAddress = `臺北市${district}${roadDisplay}${lane}${alley}${houseNumber}`;
+  const canonicalAddress = `${cityName}${district}${roadDisplay}${lane}${alley}${houseNumber}`;
 
   return {
     ok: true,
@@ -413,12 +448,41 @@ export function parseTransactionAddressToHouseNumber(
   };
 }
 
-/** 讀取 155472 門牌位置 CSV 建立 `matchKey -> { lng, lat, canonicalAddress }` 查詢表（純離線）。 */
-export async function loadTaipeiAddressLookup(csvPath: string): Promise<{
+export type AddressLookupOptions = {
+  districtCodeMap?: Readonly<Record<string, string>>;
+  bbox?: { minLat: number; maxLat: number; minLng: number; maxLng: number };
+  cityName?: string;
+  headerNames?: {
+    district: readonly string[];
+    road: readonly string[];
+    area: readonly string[];
+    lane: readonly string[];
+    alley: readonly string[];
+    number: readonly string[];
+    x: readonly string[];
+    y: readonly string[];
+  };
+};
+
+/** 讀取門牌位置 CSV 建立 `matchKey -> { lng, lat, canonicalAddress }` 查詢表（純離線；預設臺北市 155472）。 */
+export async function loadTaipeiAddressLookup(csvPath: string, options: AddressLookupOptions = {}): Promise<{
   exactMap: Map<string, AddressCoordEntry>;
   roadNamesByDistrict: Map<string, Set<string>>;
   totalUniqueKeys: number;
 }> {
+  const districtCodeMap = options.districtCodeMap ?? TAIPEI_DISTRICT_CODE_MAP;
+  const bbox = options.bbox ?? TAIPEI_BBOX;
+  const cityName = options.cityName ?? '臺北市';
+  const headerNames = options.headerNames;
+  const findColumn = (cols: string[], zhName: string, aliases?: readonly string[]): number => {
+    const byZh = cols.indexOf(zhName);
+    if (byZh !== -1) return byZh;
+    for (const alias of aliases ?? []) {
+      const idx = cols.indexOf(alias);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
   const rl = readline.createInterface({
     input: createReadStream(csvPath, { encoding: 'utf8' }),
     crlfDelay: Infinity,
@@ -443,18 +507,18 @@ export async function loadTaipeiAddressLookup(csvPath: string): Promise<{
     const cols = line.includes('"') ? (parseCsvRecords(line)[0] ?? []) : line.split(',');
     if (isHeader) {
       isHeader = false;
-      idxDist = cols.indexOf('鄉鎮市區代碼');
-      idxRoad = cols.indexOf('街路段');
-      idxArea = cols.indexOf('地區');
-      idxLane = cols.indexOf('巷');
-      idxAlley = cols.indexOf('弄');
-      idxNum = cols.indexOf('號');
-      idxX = cols.indexOf('橫座標');
-      idxY = cols.indexOf('縱座標');
+      idxDist = findColumn(cols, '鄉鎮市區代碼', headerNames?.district);
+      idxRoad = findColumn(cols, '街路段', headerNames?.road);
+      idxArea = findColumn(cols, '地區', headerNames?.area);
+      idxLane = findColumn(cols, '巷', headerNames?.lane);
+      idxAlley = findColumn(cols, '弄', headerNames?.alley);
+      idxNum = findColumn(cols, '號', headerNames?.number);
+      idxX = findColumn(cols, '橫座標', headerNames?.x);
+      idxY = findColumn(cols, '縱座標', headerNames?.y);
       continue;
     }
 
-    const district = TAIPEI_DISTRICT_CODE_MAP[cols[idxDist] ?? ''];
+    const district = districtCodeMap[cols[idxDist] ?? ''];
     const rawRoad = (cols[idxRoad] ?? '').trim();
     const rawArea = (cols[idxArea] ?? '').trim();
     const houseNumber = normalizeHouseNumber(cols[idxNum] ?? '');
@@ -465,7 +529,7 @@ export async function loadTaipeiAddressLookup(csvPath: string): Promise<{
     if (!Number.isFinite(x) || !Number.isFinite(y) || x <= 0 || y <= 0) continue;
 
     const { lng, lat } = twd97Tm2ToWgs84(x, y);
-    if (lat < TAIPEI_BBOX.minLat || lat > TAIPEI_BBOX.maxLat || lng < TAIPEI_BBOX.minLng || lng > TAIPEI_BBOX.maxLng) {
+    if (lat < bbox.minLat || lat > bbox.maxLat || lng < bbox.minLng || lng > bbox.maxLng) {
       continue;
     }
 
@@ -485,7 +549,7 @@ export async function loadTaipeiAddressLookup(csvPath: string): Promise<{
         exactMap.set(key, {
           lng,
           lat,
-          canonicalAddress: `臺北市${district}${displayRoad}${lane}${alley}${houseNumber}`,
+          canonicalAddress: `${cityName}${district}${displayRoad}${lane}${alley}${houseNumber}`,
         });
       }
       let set = roadNamesByDistrict.get(district);
@@ -571,7 +635,7 @@ export type BuildPricePointsStats = {
   topUnmatchedPatterns: Array<{ pattern: string; reason: string; count: number }>;
 };
 
-/** 核心純函式：將多個季別成屋 CSV 與門牌座標表做精準 Join 並分組為 12 行政區逐棟 GeoJSON。 */
+/** 核心純函式：將多個季別成屋 CSV 與門牌座標表做精準 Join 並分組為各行政區逐棟 GeoJSON（預設臺北市）。 */
 export function buildDistrictBuildingPoints(options: {
   csvList: readonly string[];
   exactMap: ReadonlyMap<string, AddressCoordEntry>;
@@ -580,13 +644,19 @@ export function buildDistrictBuildingPoints(options: {
   periodLabel: string;
   releaseId: string;
   urlSubdir?: string;
+  districts?: readonly string[];
+  slugMap?: Readonly<Record<string, string>>;
+  cityName?: string;
 }): {
   districtFiles: Map<string, BuildingPointsDistrictGeoJson>;
   indexFile: BuildingPointsIndexFile;
   stats: BuildPricePointsStats;
 } {
   const { csvList, exactMap, startDate, endDate, periodLabel, releaseId, urlSubdir = 'local-only/price-points' } = options;
-  const validDistricts = new Set<string>(TAIPEI_DISTRICTS);
+  const districtList = options.districts ?? TAIPEI_DISTRICTS;
+  const slugMap = options.slugMap ?? DISTRICT_SLUG_MAP;
+  const cityName = options.cityName ?? '臺北市';
+  const validDistricts = new Set<string>(districtList);
   const seenSerials = new Set<string>();
 
   const buildingsByKey = new Map<string, {
@@ -599,7 +669,7 @@ export function buildDistrictBuildingPoints(options: {
   }>();
 
   const byDistrict: BuildPricePointsStats['byDistrict'] = {};
-  for (const d of TAIPEI_DISTRICTS) {
+  for (const d of districtList) {
     byDistrict[d] = { residential: 0, parseable: 0, matched: 0, hitRatePct: 0, buildings: 0 };
   }
 
@@ -675,7 +745,7 @@ export function buildDistrictBuildingPoints(options: {
       byDistrict[district].residential += 1;
 
       const rawAddr = row[idxAddr] ?? '';
-      const parsedAddr = parseTransactionAddressToHouseNumber(district, rawAddr);
+      const parsedAddr = parseTransactionAddressToHouseNumber(district, rawAddr, cityName);
       if (!parsedAddr.ok) {
         unparseableRows += 1;
         const pKey = `${district}:${parsedAddr.reason}:${parsedAddr.cleanedSample.replace(/\d+/g, 'N')}`;
@@ -747,9 +817,9 @@ export function buildDistrictBuildingPoints(options: {
     }
   }
 
-  // 分組輸出至 12 行政區 GeoJSON
+  // 分組輸出至各行政區 GeoJSON
   const featuresByDistrict = new Map<string, BuildingPointFeature[]>();
-  for (const d of TAIPEI_DISTRICTS) featuresByDistrict.set(d, []);
+  for (const d of districtList) featuresByDistrict.set(d, []);
 
   let maxTransactionsPerBuilding = 0;
   for (const group of buildingsByKey.values()) {
@@ -823,8 +893,8 @@ export function buildDistrictBuildingPoints(options: {
   const districtFiles = new Map<string, BuildingPointsDistrictGeoJson>();
   const indexDistricts: BuildingPointsIndexFile['districts'] = [];
 
-  for (const district of TAIPEI_DISTRICTS) {
-    const slug = DISTRICT_SLUG_MAP[district];
+  for (const district of districtList) {
+    const slug = slugMap[district];
     const features = featuresByDistrict.get(district)!;
     features.sort((a, b) => b.properties.count - a.properties.count || a.properties.address.localeCompare(b.properties.address, 'zh-Hant'));
 
@@ -892,17 +962,26 @@ export function buildDistrictBuildingPoints(options: {
   return { districtFiles, indexFile, stats };
 }
 
-/** 讀取本機近 4 季實價與 155472 門牌檔，輸出 12 區分檔與 index.json 至 local-only/price-points/。 */
+/** 讀取本機近 4 季實價與門牌檔，輸出各區分檔與 index.json 至 local-only/price-points/（預設臺北市）。 */
 export async function generateLocalPricePoints(options: {
   moiBaseDir: string;
   addressCsvPath: string;
   outputDir: string;
   releaseId: string;
   urlSubdir?: string;
+  csvFilename?: string;
+  lookupOptions?: AddressLookupOptions;
+  districts?: readonly string[];
+  slugMap?: Readonly<Record<string, string>>;
+  cityName?: string;
+  /** 18703 資料集目錄結構為 <season>/extracted/<file>，與臺北 raw 的 <season>/<file> 不同。 */
+  seasonSubdir?: string;
 }) {
-  const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath);
+  const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath, options.lookupOptions);
+  const csvFilename = options.csvFilename ?? 'a_lvr_land_a.csv';
+  const seasonSubdir = options.seasonSubdir ?? '';
   const csvList = await Promise.all(
-    DEFAULT_CURRENT_WINDOW.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, 'a_lvr_land_a.csv'), 'utf8')),
+    DEFAULT_CURRENT_WINDOW.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, seasonSubdir, csvFilename), 'utf8')),
   );
   const built = buildDistrictBuildingPoints({
     csvList,
@@ -912,6 +991,9 @@ export async function generateLocalPricePoints(options: {
     periodLabel: DEFAULT_CURRENT_WINDOW.label,
     releaseId: options.releaseId,
     urlSubdir: options.urlSubdir,
+    districts: options.districts,
+    slugMap: options.slugMap,
+    cityName: options.cityName,
   });
 
   await mkdir(options.outputDir, { recursive: true });

@@ -638,6 +638,34 @@ button:disabled {
   white-space: nowrap;
 }
 
+.city-switcher {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
+}
+
+.city-switcher-btn {
+  border: 0;
+  border-radius: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.city-switcher-btn.is-active {
+  background: var(--accent, #1f6f78);
+  color: #fff;
+}
+
 /* 離線地址搜尋框 */
 .address-search {
   position: relative;

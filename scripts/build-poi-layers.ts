@@ -5,9 +5,14 @@ import { pathToFileURL } from 'node:url';
 import { TextDecoder } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { PMTiles } from 'pmtiles';
-import { parseCsvRecords } from './aggregate-district-prices.ts';
+import { TAIPEI_DISTRICTS, parseCsvRecords } from './aggregate-district-prices.ts';
 import { loadTaipeiAddressLookup, lookupExactAddressCoord, parseTransactionAddressToHouseNumber } from './build-price-points.ts';
-import { pointInRing as ringContainsPoint, readTaipeiDistrictBoundaries } from './read-taipei-districts.ts';
+import type { AddressLookupOptions } from './build-price-points.ts';
+import {
+  TAIPEI_COUNTY_NAMES,
+  pointInRing as ringContainsPoint,
+  readTaipeiDistrictBoundaries,
+} from './read-taipei-districts.ts';
 import type { DistrictBoundary } from './read-taipei-districts.ts';
 
 export type PoiFeature = {
@@ -47,9 +52,17 @@ export type PoiLayerBuildSummary = {
 };
 
 const TAIPEI_BBOX = { minLng: 121.45, maxLng: 121.67, minLat: 24.95, maxLat: 25.22 };
+export const NEWTAIPEI_BBOX = { minLng: 121.25, maxLng: 122.04, minLat: 24.64, maxLat: 25.33 };
 
-function pointInTaipei(lng: number, lat: number, districtPolygons: readonly DistrictBoundary[]): boolean {
-  if (lng < TAIPEI_BBOX.minLng || lng > TAIPEI_BBOX.maxLng || lat < TAIPEI_BBOX.minLat || lat > TAIPEI_BBOX.maxLat) {
+export type PoiCityBbox = { minLng: number; maxLng: number; minLat: number; maxLat: number };
+
+function pointInTaipei(
+  lng: number,
+  lat: number,
+  districtPolygons: readonly DistrictBoundary[],
+  bbox: PoiCityBbox = TAIPEI_BBOX,
+): boolean {
+  if (lng < bbox.minLng || lng > bbox.maxLng || lat < bbox.minLat || lat > bbox.maxLat) {
     return false;
   }
   for (const d of districtPolygons) {
@@ -262,7 +275,7 @@ function decodeMvtPoisFromTile(rawBuf: Buffer, z: number, tx: number, ty: number
   return out;
 }
 
-async function extractAllOsmPoisFromPmtiles(pmtilesPath: string): Promise<RawMvtPoi[]> {
+async function extractAllOsmPoisFromPmtiles(pmtilesPath: string, bbox: PoiCityBbox = TAIPEI_BBOX): Promise<RawMvtPoi[]> {
   const fh = await open(pmtilesPath, 'r');
   try {
     const pm = new PMTiles({
@@ -277,8 +290,8 @@ async function extractAllOsmPoisFromPmtiles(pmtilesPath: string): Promise<RawMvt
     const lon2x = (lon: number) => Math.floor(((lon + 180) / 360) * (2 ** z));
     const lat2y = (lat: number) => Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * (2 ** z));
     const all: RawMvtPoi[] = [];
-    for (let x = lon2x(TAIPEI_BBOX.minLng); x <= lon2x(TAIPEI_BBOX.maxLng); x += 1) {
-      for (let y = lat2y(TAIPEI_BBOX.maxLat); y <= lat2y(TAIPEI_BBOX.minLat); y += 1) {
+    for (let x = lon2x(bbox.minLng); x <= lon2x(bbox.maxLng); x += 1) {
+      for (let y = lat2y(bbox.maxLat); y <= lat2y(bbox.minLat); y += 1) {
         const tile = await pm.getZxy(z, x, y);
         if (!tile?.data) continue;
         const pts = decodeMvtPoisFromTile(Buffer.from(tile.data), z, x, y);
@@ -299,6 +312,32 @@ function summarizeSubcategories(features: readonly PoiFeature[]): Record<string,
   return counts;
 }
 
+export type PoiLayerCityOptions = {
+  /** 區界 COUNTYNAME 篩選（預設臺北市）。 */
+  countyNames?: readonly string[];
+  /** 城市範圍框（預設臺北市底圖框）。 */
+  bbox?: PoiCityBbox;
+  /** 縣市名（地址解析與正規化用，預設臺北市）。 */
+  cityName?: string;
+  /** 行政區清單（加氣站地址區名比對用，預設臺北市 12 區）。 */
+  districts?: readonly string[];
+  /** YouBike 原始檔格式：taipei（137993）或 ntpc（新北官方站點 JSON）。 */
+  youbikeFormat?: 'taipei' | 'ntpc';
+  youbikeFile?: string;
+  youbikeSource?: string;
+  /** 公園原始檔格式：taipei（128366 含座標）或 ntpc-geocode（僅地址，以門牌表地理編碼）。 */
+  parksFormat?: 'taipei' | 'ntpc-geocode';
+  parksFile?: string;
+  parksSource?: string;
+  mrtFile?: string;
+  gasXmlFile?: string;
+  lpgFile?: string;
+  /** 門牌查詢表參數（加氣站與新北公園地理編碼共用）。 */
+  addressLookupOptions?: AddressLookupOptions;
+  /** 是否執行臺北地標抽查（新北傳 false）。 */
+  landmarks?: boolean;
+};
+
 export async function generateTaipeiPoiLayers(options: {
   poiRawDir: string;
   pmtilesPath: string;
@@ -306,14 +345,28 @@ export async function generateTaipeiPoiLayers(options: {
   townDbfPath: string;
   addressCsvPath: string;
   outputDir: string;
-}): Promise<{
+} & PoiLayerCityOptions): Promise<{
   summaries: PoiLayerBuildSummary[];
   landmarks: Array<{ label: string; layerId: string; name: string; lng: number; lat: number }>;
 }> {
-  const districts = await readTaipeiDistrictBoundaries(options.townShpPath, options.townDbfPath);
-  const inTaipei = (lng: number, lat: number) => pointInTaipei(lng, lat, districts);
+  const cityName = options.cityName ?? '臺北市';
+  const cityDistricts = options.districts ?? TAIPEI_DISTRICTS;
+  const districts = await readTaipeiDistrictBoundaries(
+    options.townShpPath,
+    options.townDbfPath,
+    options.countyNames ?? TAIPEI_COUNTY_NAMES,
+  );
+  const inTaipei = (lng: number, lat: number) => pointInTaipei(lng, lat, districts, options.bbox ?? TAIPEI_BBOX);
 
-  const osmPois = await extractAllOsmPoisFromPmtiles(options.pmtilesPath);
+  let exactMapPromise: ReturnType<typeof loadTaipeiAddressLookup> | null = null;
+  const getExactMap = () => {
+    if (!exactMapPromise) {
+      exactMapPromise = loadTaipeiAddressLookup(options.addressCsvPath, options.addressLookupOptions);
+    }
+    return exactMapPromise;
+  };
+
+  const osmPois = await extractAllOsmPoisFromPmtiles(options.pmtilesPath, options.bbox ?? TAIPEI_BBOX);
   const osmSource = 'OpenStreetMap / Protomaps（ODbL-1.0）';
   const osmDate = '2026-12-06';
 
@@ -348,9 +401,9 @@ export async function generateTaipeiPoiLayers(options: {
     });
   }
 
-  // 1. 臺北捷運車站出入口（data.gov.tw 128428，Big5 CSV，WGS84）
+  // 1. 捷運車站出入口（data.gov.tw 128428，Big5 CSV，WGS84；全路網檔案，依城市多邊形裁切）
   {
-    const rawBuf = await readFile(path.join(options.poiRawDir, 'mrt-exits-128428.csv'));
+    const rawBuf = await readFile(path.join(options.poiRawDir, options.mrtFile ?? 'mrt-exits-128428.csv'));
     const text = new TextDecoder('big5').decode(rawBuf);
     const rows = parseCsvRecords(text);
     const h = rows[0] ?? [];
@@ -382,20 +435,27 @@ export async function generateTaipeiPoiLayers(options: {
     await writeLayer('poi-mrt-exits', 'mrt-exits.geojson', '臺北大眾捷運股份有限公司（資料集 128428）', '2026-12-07', Math.max(0, rows.length - 1), feats);
   }
 
-  // 2. YouBike 2.0 站點（data.gov.tw 137993，JSON，僅取靜態站點位置）
+  // 2. YouBike 2.0 站點（JSON，僅取靜態站點位置；臺北 137993／新北官方站點檔兩種格式）
   {
-    const list = JSON.parse(await readFile(path.join(options.poiRawDir, 'youbike-137993.json'), 'utf8')) as Array<{
-      sna?: string;
-      longitude?: number;
-      latitude?: number;
-      infoDate?: string;
-    }>;
+    const youbikeFormat = options.youbikeFormat ?? 'taipei';
+    const youbikeSource = options.youbikeSource ?? '臺北市政府交通局（資料集 137993）';
+    const rawList = JSON.parse(await readFile(
+      path.join(options.poiRawDir, options.youbikeFile ?? (youbikeFormat === 'ntpc' ? 'youbike-ntpc.json' : 'youbike-137993.json')),
+      'utf8',
+    )) as Array<Record<string, unknown>>;
     const feats: PoiFeature[] = [];
-    for (const item of list) {
-      const lng = Number(item.longitude);
-      const lat = Number(item.latitude);
+    for (const item of rawList) {
+      const lng = Number(youbikeFormat === 'ntpc' ? item.lng : item.longitude);
+      const lat = Number(youbikeFormat === 'ntpc' ? item.lat : item.latitude);
       if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
-      const name = sanitizeFacilityName((item.sna ?? '').replace(/^YouBike2\.0_/, ''), 'YouBike 站點');
+      const name = sanitizeFacilityName(String(item.sna ?? '').replace(/^YouBike2\.0_/, ''), 'YouBike 站點');
+      let updatedAt = '2026-12-07';
+      if (youbikeFormat === 'ntpc') {
+        const mday = String(item.mday ?? '');
+        updatedAt = /^\d{8}T/.test(mday) ? `${mday.slice(0, 4)}-${mday.slice(4, 6)}-${mday.slice(6, 8)}` : '2026-12-08';
+      } else if (typeof item.infoDate === 'string' && item.infoDate) {
+        updatedAt = item.infoDate;
+      }
       feats.push({
         type: 'Feature',
         properties: {
@@ -403,13 +463,13 @@ export async function generateTaipeiPoiLayers(options: {
           name,
           subcategory: 'YouBike 2.0',
           iconKey: 'youbike',
-          source: '臺北市政府交通局（資料集 137993）',
-          updatedAt: item.infoDate ?? '2026-12-07',
+          source: youbikeSource,
+          updatedAt,
         },
         geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
       });
     }
-    await writeLayer('poi-youbike', 'youbike.geojson', '臺北市政府交通局（資料集 137993）', '2026-12-07', list.length, dedupeBySpatialGrid(feats, 0.00015));
+    await writeLayer('poi-youbike', 'youbike.geojson', youbikeSource, '2026-12-07', rawList.length, dedupeBySpatialGrid(feats, 0.00015));
   }
 
   // 3. 臺北市公車站牌（OSM bus_stop，ODbL-1.0，35m 格網去重）
@@ -484,35 +544,73 @@ export async function generateTaipeiPoiLayers(options: {
     await writeLayer('poi-stores', 'stores.geojson', osmSource, osmDate, storeRaw.length, dedupeBySpatialGrid(feats, 0.00018));
   }
 
-  // 6. 臺北市公園（data.gov.tw 128366，JSON，WGS84）
+  // 6. 公園（臺北 128366 含座標；新北僅有地址，改以門牌查詢表地理編碼補位）
   {
-    const parks = JSON.parse(await readFile(path.join(options.poiRawDir, 'taipei-parks-128366.json'), 'utf8')) as Array<{
-      pm_name?: string;
-      pm_type?: string;
-      pm_Longitude?: string | number;
-      pm_Latitude?: string | number;
-    }>;
+    const parksFormat = options.parksFormat ?? 'taipei';
+    const parksSource = options.parksSource ?? '臺北市政府工務局公園路燈工程管理處（資料集 128366）';
     const feats: PoiFeature[] = [];
-    for (const item of parks) {
-      const lng = Number(item.pm_Longitude);
-      const lat = Number(item.pm_Latitude);
-      if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
-      const name = sanitizeFacilityName(item.pm_name ?? '', '公園');
-      const sub = (item.pm_type ?? '').trim() || '公園';
-      feats.push({
-        type: 'Feature',
-        properties: {
-          id: makePoiId('poi-parks', name, lng, lat),
-          name,
-          subcategory: sub,
-          iconKey: sub === '綠地' ? 'green-space' : sub === '廣場' ? 'plaza' : 'park',
-          source: '臺北市政府工務局公園路燈工程管理處（資料集 128366）',
-          updatedAt: '2026-12-07',
-        },
-        geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
-      });
+    let rawCount = 0;
+    if (parksFormat === 'ntpc-geocode') {
+      const parks = JSON.parse(await readFile(
+        path.join(options.poiRawDir, options.parksFile ?? 'ntpc-parks.json'),
+        'utf8',
+      )) as Array<{ name?: string; area?: string; address?: string }>;
+      rawCount = parks.length;
+      const { exactMap } = await getExactMap();
+      for (const item of parks) {
+        const district = (item.area ?? '').trim();
+        const address = (item.address ?? '').trim();
+        if (!district || !address) continue;
+        const parsed = parseTransactionAddressToHouseNumber(district, address, cityName);
+        if (!parsed.ok) continue;
+        const hit = lookupExactAddressCoord(parsed.parsed, exactMap);
+        if (!hit || !inTaipei(hit.coord.lng, hit.coord.lat)) continue;
+        const name = sanitizeFacilityName(item.name ?? '', '公園');
+        feats.push({
+          type: 'Feature',
+          properties: {
+            id: makePoiId('poi-parks', name, hit.coord.lng, hit.coord.lat),
+            name,
+            subcategory: '公園',
+            iconKey: 'park',
+            source: parksSource,
+            updatedAt: '2026-12-08',
+          },
+          geometry: { type: 'Point', coordinates: [hit.coord.lng, hit.coord.lat] },
+        });
+      }
+    } else {
+      const parks = JSON.parse(await readFile(
+        path.join(options.poiRawDir, options.parksFile ?? 'taipei-parks-128366.json'),
+        'utf8',
+      )) as Array<{
+        pm_name?: string;
+        pm_type?: string;
+        pm_Longitude?: string | number;
+        pm_Latitude?: string | number;
+      }>;
+      rawCount = parks.length;
+      for (const item of parks) {
+        const lng = Number(item.pm_Longitude);
+        const lat = Number(item.pm_Latitude);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
+        const name = sanitizeFacilityName(item.pm_name ?? '', '公園');
+        const sub = (item.pm_type ?? '').trim() || '公園';
+        feats.push({
+          type: 'Feature',
+          properties: {
+            id: makePoiId('poi-parks', name, lng, lat),
+            name,
+            subcategory: sub,
+            iconKey: sub === '綠地' ? 'green-space' : sub === '廣場' ? 'plaza' : 'park',
+            source: parksSource,
+            updatedAt: '2026-12-07',
+          },
+          geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+        });
+      }
     }
-    await writeLayer('poi-parks', 'parks.geojson', '臺北市政府工務局公園路燈工程管理處（資料集 128366）', '2026-12-07', parks.length, dedupeBySpatialGrid(feats, 0.00015));
+    await writeLayer('poi-parks', 'parks.geojson', parksSource, '2026-12-07', rawCount, dedupeBySpatialGrid(feats, 0.00015));
   }
 
   // 7. 加油站與加氣站（中油 6065 加油站 + 中油 16834 加氣站門牌定位 + OSM fuel 補全他牌）
@@ -521,7 +619,7 @@ export async function generateTaipeiPoiLayers(options: {
     let rawTotal = 0;
 
     // 7a. 中油加油站 6065 XML
-    const gasXml = await readFile(path.join(options.poiRawDir, 'cpc-gas-6065.xml'), 'utf8');
+    const gasXml = await readFile(path.join(options.poiRawDir, options.gasXmlFile ?? 'cpc-gas-6065.xml'), 'utf8');
     const tables = [...gasXml.matchAll(/<Table>([\s\S]*?)<\/Table>/g)];
     rawTotal += tables.length;
     const tagVal = (block: string, tag: string) => block.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1]?.trim() ?? '';
@@ -545,18 +643,18 @@ export async function generateTaipeiPoiLayers(options: {
       });
     }
 
-    // 7b. 中油加氣站 16834 JSON（以 155472 門牌表精準轉換座標）
-    const lpgList = JSON.parse(await readFile(path.join(options.poiRawDir, 'cpc-lpg-16834.json'), 'utf8')) as Array<{
+    // 7b. 中油加氣站 16834 JSON（以門牌表精準轉換座標）
+    const lpgList = JSON.parse(await readFile(path.join(options.poiRawDir, options.lpgFile ?? 'cpc-lpg-16834.json'), 'utf8')) as Array<{
       站名?: string;
       地址?: string;
     }>;
     rawTotal += lpgList.length;
-    const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath);
+    const { exactMap } = await getExactMap();
     for (const item of lpgList) {
       const addr = item.地址 ?? '';
-      const distMatch = /([中大信內北南士文松萬][\p{Script=Han}]區)/u.exec(addr);
-      if (!distMatch) continue;
-      const parsed = parseTransactionAddressToHouseNumber(distMatch[1], addr);
+      const district = cityDistricts.find((d) => addr.includes(d));
+      if (!district) continue;
+      const parsed = parseTransactionAddressToHouseNumber(district, addr, cityName);
       if (!parsed.ok) continue;
       const hit = lookupExactAddressCoord(parsed.parsed, exactMap);
       if (!hit || !inTaipei(hit.coord.lng, hit.coord.lat)) continue;
@@ -652,8 +750,11 @@ export async function generateTaipeiPoiLayers(options: {
     await writeLayer('poi-nimby-facilities', 'nimby-facilities.geojson', osmSource, osmDate, rawCount, dedupeBySpatialGrid(feats, 0.0003));
   }
 
-  // 抽查 4 個已知臺北市地標座標吻合度
+  // 抽查 4 個已知臺北市地標座標吻合度（新北不執行）
   const landmarks: Array<{ label: string; layerId: string; name: string; lng: number; lat: number }> = [];
+  if (options.landmarks === false) {
+    return { summaries, landmarks };
+  }
   const pickLandmark = (label: string, layerId: string, matchFn: (f: PoiFeature) => boolean) => {
     const found = (generatedMap.get(layerId) ?? []).find(matchFn);
     if (found) {
