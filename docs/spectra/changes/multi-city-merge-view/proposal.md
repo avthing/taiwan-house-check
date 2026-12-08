@@ -25,8 +25,6 @@
 
 ### Modified Capabilities
 
-- `city-configuration`: 擴充城市設定支援「組合視圖（preset）」或「複選清單」與共用底圖指向。
-
 ## Impact
 
 - 前端：`src/cityConfig.ts`、`src/TaipeiMap.tsx`、`src/AddressSearch.tsx`、`src/LayerPanel.tsx`、`src/DistrictPriceCard.tsx`（區卡片 `aria-label` 與標題改用該特徵所屬縣市而非固定單城）。

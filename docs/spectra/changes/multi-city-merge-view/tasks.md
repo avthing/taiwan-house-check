@@ -1,25 +1,14 @@
-# Tasks（待 Barry 討論拍板後才可開始實作）
+## 1. 規格確認與決策拍板
 
-## 0. 規格確認（進入實作前必完成）
+- [ ] 1.1 拍板互動模式（決策 1：互動模式（Preset 組合 vs 任意複選））、底圖策略（決策 2：底圖策略）與跨界評分／淹水口徑規則（決策 3：跨縣市資料落差與誠實標示、決策 4：效能與記憶體守門）；驗證：四項決策紀錄定稿寫入 `design.md` 並經 Barry 確認。
 
-- [ ] 0.1 拍板互動模式：下拉選單生活圈組合（先做「雙北」）vs 任意多城複選
-- [ ] 0.2 拍板底圖演進時程：雙北先共用 `newtaipei.pmtiles`，六都階段何時切換為全臺單一 `taiwan.pmtiles`
-- [ ] 0.3 拍板跨界 POI 評分策略：先文案揭露「僅計本市境內設施」，或改由建置期生活圈聯集 POI 重算
-- [ ] 0.4 拍板跨市淹水圖層在合併模式的顯示規則（僅顯示可用城並加口徑差異警示 vs 分城獨立開關）
+## 2. 城市設定與多城資料載入層
 
-## 1. 城市設定與多城資料載入層
+- [ ] 2.1 擴充 `src/cityConfig.ts` 與 `src/TaipeiMap.tsx` 支援組合視圖並行載入多城 manifest、區界、均價與 POI，並以 `cityId` 命名空間區隔與單城失敗降級提示；驗證：單元測試覆蓋雙北同顯與單城 503 降級（Requirement: Composite city view loads multiple manifests and overlays）。 [after: 1.1]
+- [ ] 2.2 調整逐棟成交懶載入快取鍵為 `cityId:district`，維持 zoom ≥ 13 依視窗 bbox 按區懶載入並修正 `src/DistrictPriceCard.tsx` 所屬縣市前綴；驗證：單元測試確認跨界視窗僅抓取相交區分檔且無撞名（Requirement: Composite building price points remain viewport-lazy）。 [after: 2.1]
 
-- [ ] 1.1 擴充 `src/cityConfig.ts` 支援視圖設定（單城／組合視圖、底圖來源、預設中心與縮放）
-- [ ] 1.2 重構 `src/TaipeiMap.tsx` 的 manifest、區界、均價與 POI 載入流程，支援並行讀取多城並以 `cityId` 命名空間合併
-- [ ] 1.3 調整逐棟成交懶載入快取鍵改為 `cityId:district`，避免跨縣市同名區衝突並維持 viewport 懶載入
-- [ ] 1.4 修正 `src/DistrictPriceCard.tsx` 的 `aria-label` 前綴，依特徵所屬縣市顯示而非固定「臺北市」
+## 3. 跨城搜尋、口徑提示與驗收
 
-## 2. 跨城門牌搜尋與圖層口徑提示
-
-- [ ] 2.1 擴充 `src/AddressSearch.tsx` 支援多份 `roads.json` 合併檢索，重名路段標示「縣市＋行政區」
-- [ ] 2.2 合併模式下於 `src/LayerPanel.tsx` 補齊跨城淹水口徑與資料缺口差異提示
-
-## 3. 測試與驗收
-
-- [ ] 3.1 補齊多城合併載入、跨城門牌消歧與單城失敗降級的單元測試
-- [ ] 3.2 真實瀏覽器驗證雙北交界（古亭／永和、南港／汐止）跨城比價、逐棟明細、搜尋與手機端捲動流暢度
+- [ ] 3.1 擴充 `src/AddressSearch.tsx` 合併載入所選城市 `roads.json` 並以「縣市＋行政區」標示重名路段；驗證：單元測試搜尋「中山路」同時列出臺北市與新北市候選並飛往正確座標（Requirement: Multi-city search labels include city and district）。 [after: 2.1]
+- [ ] 3.2 於 `src/LayerPanel.tsx` 與評分說明補齊跨城淹水口徑與交界 POI 覆蓋差異提示；驗證：UI 測試確認雙北模式下顯示臺北／新北淹水口徑差異說明（Requirement: Cross-city data parity differences are disclosed）。 [after: 2.1]
+- [ ] 3.3 執行 `npm run typecheck`、`npm test`、`npm run build`、`npm run check:public-output`、`npm run check:assets` 與雙北交界（古亭／永和、南港／汐止）瀏覽器實測；驗證：全套檢查零違規且跨城比價、明細與手機端捲動正常。 [after: 2.2, 3.1, 3.2]

@@ -26,8 +26,6 @@
 
 ### Modified Capabilities
 
-- `livability-categories-score`: 檢討新增嫌惡類別是否納入 500m 扣分集合，或拆分為「高共識扣分項」與「個人偏好僅顯示項（如宮廟）」。
-
 ## Impact
 
 - 管線：`scripts/build-poi-layers.ts`、`scripts/assemble-release-assets.ts`、`scripts/build-livability-scores.ts`、`scripts/public-output-gate.ts`（確認新檔案白名單與城市額度）。

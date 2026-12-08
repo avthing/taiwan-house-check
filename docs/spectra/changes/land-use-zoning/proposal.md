@@ -24,8 +24,6 @@
 
 ### Modified Capabilities
 
-- `city-configuration`: 每城市設定支援選配之 `zoning` 圖層來源、原始 SHP 欄位對應與更新日期。
-
 ## Impact
 
 - 建置管線：新增 `scripts/build-zoning-layer.ts`（或整合 tippecanoe／PMTiles 產出流程），接入 `scripts/assemble-release-assets.ts` 與 `scripts/public-output-gate.ts`。
