@@ -1,3 +1,8 @@
 {
-  "releaseId": "taipei-20261206"
+  "releaseId": "taipei-20261206",
+  "publicBundle": {
+    "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz",
+    "sha256": "03def287f5f69a8ab25fe62cb63fca45920c573740d4766c980a73b727a73a4e",
+    "bytes": 30163363
+  }
 }

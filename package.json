@@ -7,10 +7,13 @@
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev --local",
-    "build": "vite build",
+    "build": "vite build && node scripts/sync-release-assets.ts",
+    "build:frontend": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prepare:local-release": "node scripts/assemble-release-assets.ts local",
+    "prepare:public-release": "node scripts/assemble-release-assets.ts public",
+    "sync:public-release": "node scripts/sync-release-assets.ts",
     "check:public-output": "node scripts/public-output-gate.ts",
     "check:local-output": "node scripts/public-output-gate.ts --allow-local-only",
     "check:assets": "node scripts/check-assets.ts"

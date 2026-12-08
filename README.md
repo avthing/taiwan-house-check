@@ -81,10 +81,10 @@
 
 使用 Node.js 22.12 以上。先在專案目錄執行 `npm install --no-package-lock`，再分別於兩個終端機執行 `npm run dev` 和 `npm run dev:worker`。開啟 `http://127.0.0.1:5173/` 即可操作地圖。Vite 會把 `/api` 轉送到 `127.0.0.1:8787` 的本機 Worker。`npm run build`、`npm run typecheck` 和 `npm test` 分別驗證建置、型別和測試，現有 Worker 路由測試使用 Miniflare 的合成資料。
 
-目前 `release.json` 指向本機測試版本 `taipei-20261206`。本機首次啟動或重新建置前端後，請依序執行：
+目前 `release.json` 指向版本 `taipei-20261206` 並設定公開圖資包（`publicBundle`，含 GitHub Release URL 與 SHA-256）。雲端（Cloudflare Workers Builds／GitHub Actions）與本機皆可透過以下方式啟動：
 
-1. `npm run build`（建置前端靜態資產至 `dist/`）
-2. `npm run prepare:local-release`（產生 `dist/data/taipei-20261206/`：兩片 z15 底圖分片、12 行政區界、近 4 季與去年同 4 季實價區級均價 GeoJSON、本機專用 `local-only/price-points/` 逐棟成交 12 區分檔、淹水三情境 GeoJSON、64 分檔臺北市門牌離線搜尋索引與 `manifest.json`）
+1. `npm run build`（建置前端靜態資產至 `dist/`，並自動依 `release.json` 下載或從快取解壓公開版圖資至 `dist/data/taipei-20261206/`，不含 `local-only/`；離線純前端建置可用 `npm run build:frontend`）
+2. **選用（完整本機開發版）**：若本機備有 `data/raw/` 原始檔，執行 `npm run prepare:local-release` 會將 `dist/data/taipei-20261206/` 升級為完整本機版（新增 `local-only/price-points/` 逐棟成交與逐棟評分）；若要重新打包公開版圖資包供發布至 GitHub Release，執行 `npm run prepare:public-release`。
 3. 分別在兩個終端機執行 `npm run dev:worker`（`127.0.0.1:8787`）與 `npm run dev`（`127.0.0.1:5173`）
 4. 開啟 `http://127.0.0.1:5173/` 即可瀏覽滿版臺北市地圖：預設顯示 12 行政區界線與區均價互動卡片，縮放 13～14.5 顯示逐棟成交叢集、≥ 14.5 顯示依建物型態與屋齡區分的圖示、≥ 16 加上避讓後的價格標籤（可切換單價／總價、點擊檢視成交明細，並可依金額與房屋類型篩選）；上方可離線搜尋臺北市門牌並自動連動該棟成交明細；左側為五分類功能列（行政區、自然現象、交通、醫療與生活、嫌惡設施），點開後才列出該類可勾選圖層。
 

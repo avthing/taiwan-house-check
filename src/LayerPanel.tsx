@@ -223,7 +223,7 @@ export function LayerPanel({
         <div className="layer-panel-body">
           {loading && <p className="panel-state">正在載入圖層清單…</p>}
           {!loading && manifestError && (
-            <p className="panel-state is-error" role="alert">目前無法讀取圖層清單，請確認本機 Worker 服務已啟動。</p>
+            <p className="panel-state is-error" role="alert">目前無法讀取圖層清單，請稍後再試（本機開發請確認 Worker 服務已啟動並已建置圖資）。</p>
           )}
 
           {!loading && !manifestError && activeItems.length === 0 && (

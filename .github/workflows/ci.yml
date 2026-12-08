@@ -32,11 +32,11 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Build application and sync public release assets
+        run: npm run build
+
       - name: Check public output gate
         run: npm run check:public-output
-
-      - name: Build application
-        run: npm run build
 
       - name: Check static assets limits
         run: npm run check:assets

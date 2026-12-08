@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateManifest } from '../worker/manifest.ts';
@@ -295,13 +296,20 @@ async function pathExists(p: string): Promise<boolean> {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'local') {
+  if (command === 'local' || command === 'public') {
+    const isPublicMode = command === 'public';
     const releaseRaw = JSON.parse(await readFile(path.resolve('release.json'), 'utf8')) as { releaseId?: string | null };
     const releaseId = releaseRaw.releaseId ?? 'taipei-20261206';
     const sourcePath = args[0] ?? path.resolve('data/cache/scaffold-and-cicd-1.2/taipei-20261206-z15.pmtiles');
-    const outputRootDir = args[1] ?? path.resolve('dist');
+    const outputRootDir = args[1]
+      ? path.resolve(args[1])
+      : path.resolve(isPublicMode ? 'data/cache/public-release/staging' : 'dist');
     const releaseDataDir = path.join(outputRootDir, 'data', releaseId);
     const logicalFilename = 'taipei.pmtiles';
+
+    if (isPublicMode) {
+      await rm(releaseDataDir, { recursive: true, force: true });
+    }
 
     const split = await splitFileIntoShards({ sourcePath, outputRootDir, releaseId, logicalFilename, shardCount: 2 });
 
@@ -335,38 +343,55 @@ async function main() {
       ? await buildTaipeiAddressIndex(addressCsvPath, path.join(releaseDataDir, 'search'), '20261202')
       : null;
 
-    // 4. 本機專用逐棟成交點位（local-only/price-points/index.json + 12 區 GeoJSON）
-    const pricePointsSummary = hasCurrentSeasons && hasAddressRaw
-      ? await generateLocalPricePoints({
-        moiBaseDir,
-        addressCsvPath,
-        outputDir: path.join(releaseDataDir, 'local-only', 'price-points'),
-        releaseId,
-      })
-      : null;
+    // 4. 逐棟成交點位：本機寫入 local-only/price-points；公開模式僅寫入外部暫存目錄供計算 12 區平均分後即刪除
+    const tempPricePointsDir = path.join(path.dirname(outputRootDir), `_tmp-price-points-${releaseId}`);
+    const pricePointsDir = isPublicMode
+      ? tempPricePointsDir
+      : path.join(releaseDataDir, 'local-only', 'price-points');
+    if (isPublicMode) {
+      await rm(tempPricePointsDir, { recursive: true, force: true });
+    }
 
-    // 5. 公開交通、醫療與生活、嫌惡設施點位圖層（poi/*.geojson）
-    const poiRawDir = path.resolve('data/raw/poi/2026-12-07');
-    const hasPoiRaw = (await pathExists(path.join(poiRawDir, 'mrt-exits-128428.csv'))) && hasBoundaries && hasAddressRaw;
-    const poiResult = hasPoiRaw
-      ? await generateTaipeiPoiLayers({
-        poiRawDir,
-        pmtilesPath: sourcePath,
-        townShpPath: townShpPath,
-        townDbfPath: townDbfPath,
-        addressCsvPath,
-        outputDir: path.join(releaseDataDir, 'poi'),
-      })
-      : null;
+    let pricePointsSummary: Awaited<ReturnType<typeof generateLocalPricePoints>> | null = null;
+    let poiResult: Awaited<ReturnType<typeof generateTaipeiPoiLayers>> | null = null;
+    let livabilitySummary: Awaited<ReturnType<typeof generateLivabilityScores>> | null = null;
+    try {
+      pricePointsSummary = hasCurrentSeasons && hasAddressRaw
+        ? await generateLocalPricePoints({
+          moiBaseDir,
+          addressCsvPath,
+          outputDir: pricePointsDir,
+          releaseId,
+        })
+        : null;
+
+      // 5. 公開交通、醫療與生活、嫌惡設施點位圖層（poi/*.geojson）
+      const poiRawDir = path.resolve('data/raw/poi/2026-12-07');
+      const hasPoiRaw = (await pathExists(path.join(poiRawDir, 'mrt-exits-128428.csv'))) && hasBoundaries && hasAddressRaw;
+      poiResult = hasPoiRaw
+        ? await generateTaipeiPoiLayers({
+          poiRawDir,
+          pmtilesPath: sourcePath,
+          townShpPath: townShpPath,
+          townDbfPath: townDbfPath,
+          addressCsvPath,
+          outputDir: path.join(releaseDataDir, 'poi'),
+        })
+        : null;
+
+      // 6. 建物生活機能評分（逐棟分數僅留於本機 local-only；行政區平均分輸出公開 district-score.geojson）
+      livabilitySummary = pricePointsSummary && poiResult && priceSummary && hasFloodRaw
+        ? await generateLivabilityScores({
+          releaseDataDir,
+          pricePointsDir,
+        })
+        : null;
+    } finally {
+      if (isPublicMode) {
+        await rm(tempPricePointsDir, { recursive: true, force: true });
+      }
+    }
     const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
-
-    // 6. 建物生活機能評分（逐棟分數嵌入 local-only；行政區平均分輸出公開 district-score.geojson）
-    const livabilitySummary = pricePointsSummary && poiResult && priceSummary && hasFloodRaw
-      ? await generateLivabilityScores({
-        releaseDataDir,
-        pricePointsDir: path.join(releaseDataDir, 'local-only', 'price-points'),
-      })
-      : null;
 
     const layers = [
       {
@@ -632,20 +657,22 @@ async function main() {
         id: 'price-points',
         title: '逐棟成交',
         group: 'price',
-        dataUrl: pricePointsSummary ? `/data/${releaseId}/local-only/price-points/index.json` : null,
-        status: pricePointsSummary ? 'available' : 'unavailable',
-        reason: pricePointsSummary ? null : { code: 'missing-price-points-raw', message: '本機尚未具備近 4 季實價登錄或門牌座標資料。' },
+        dataUrl: !isPublicMode && pricePointsSummary ? `/data/${releaseId}/local-only/price-points/index.json` : null,
+        status: !isPublicMode && pricePointsSummary ? 'available' : 'unavailable',
+        reason: isPublicMode
+          ? { code: 'local-only-not-published', message: '逐棟成交與逐棟評分僅供本機驗證版，公開版僅提供行政區彙總。' }
+          : (pricePointsSummary ? null : { code: 'missing-price-points-raw', message: '本機尚未具備近 4 季實價登錄或門牌座標資料。' }),
         usageNotice: '本機驗證版：含逐筆成交與門牌，僅供本機開發；公開前須確認內政部實價登錄再散布條款。僅顯示近 4 季住宅成屋交易，預售屋因門牌不精確未納入。',
         coverage: {
-          area: '臺北市 12 行政區（本機專用，zoom ≥ 14 顯示）',
+          area: '臺北市 12 行政區（本機專用，zoom ≥ 13 顯示）',
           includedCategories: ['近 4 季住宅成屋逐棟成交紀錄（依門牌正規化到號合併）'],
           excludedCategories: ['預售屋（區段門牌）', '非住宅／純車位／純土地', '異常單價（<15萬或>400萬／坪）', '交易編號／移轉編號／備註原文'],
-          notes: pricePointsSummary
+          notes: !isPublicMode && pricePointsSummary
             ? `近 4 季（${pricePointsSummary.stats.period}）命中 ${pricePointsSummary.stats.matchedRows} 筆（命中率 ${pricePointsSummary.stats.overallHitRateOverParseablePct}%），共 ${pricePointsSummary.stats.totalBuildings} 棟、單棟最多 ${pricePointsSummary.stats.maxTransactionsPerBuilding} 筆。`
-            : null,
+            : '公開版不收錄逐棟成交，請參考「臺北市各行政區住宅均價」與「行政區環境參考分數」。',
         },
-        importedAt: pricePointsSummary ? '2026-12-07T00:00:00+08:00' : null,
-        serviceType: pricePointsSummary ? 'static' : 'none',
+        importedAt: !isPublicMode && pricePointsSummary ? '2026-12-07T00:00:00+08:00' : null,
+        serviceType: !isPublicMode && pricePointsSummary ? 'static' : 'none',
         sources: [
           {
             sourceName: '內政部不動產交易實價查詢服務網（歷史季別批次開放下載）',
@@ -917,18 +944,58 @@ async function main() {
     const manifestPath = path.join(releaseDataDir, 'manifest.json');
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     const verification = await verifyShardedAsset(split.manifestPath);
+
+    let publicBundle: {
+      archivePath: string;
+      sha256: string;
+      bytes: number;
+      gateCheckedFiles: number;
+      assetFileCount: number;
+    } | null = null;
+
+    if (isPublicMode) {
+      const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false });
+      if (!gate.ok) {
+        console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
+        process.exitCode = 1;
+        return;
+      }
+      const limits = await checkStaticAssetsDirectory(outputRootDir);
+      if (!limits.ok) {
+        console.error(JSON.stringify({ ok: false, stage: 'asset-limits', violations: limits.violations }, null, 2));
+        process.exitCode = 1;
+        return;
+      }
+      const bundleDir = path.resolve('data/cache/public-release');
+      await mkdir(bundleDir, { recursive: true });
+      const archivePath = path.join(bundleDir, `${releaseId}-public.tar.gz`);
+      await rm(archivePath, { force: true });
+      execFileSync('tar', ['-czf', archivePath, '-C', releaseDataDir, '.'], { stdio: 'inherit' });
+      const archiveStat = await stat(archivePath);
+      const archiveSha256 = await computeFileSha256(archivePath);
+      publicBundle = {
+        archivePath,
+        sha256: archiveSha256,
+        bytes: archiveStat.size,
+        gateCheckedFiles: gate.checkedFiles,
+        assetFileCount: limits.fileCount,
+      };
+    }
+
     console.log(JSON.stringify({
       ok: verification.ok,
+      mode: command,
       releaseId,
       manifestPath,
       shardManifestPath: split.manifestPath,
       totalLength: split.manifest.totalLength,
       shards: split.manifest.shards.map((s) => ({ order: s.order, filename: s.filename, offset: s.offset, length: s.length })),
       reassembledSha256: verification.reassembledSha256,
+      publicBundle,
       floodScenarios: floodSummaries,
       priceCurrentStats: priceSummary?.currentStats ?? null,
       pricePriorStats: priceSummary?.priorStats ?? null,
-      pricePointsStats: pricePointsSummary?.stats ?? null,
+      pricePointsStats: isPublicMode ? null : (pricePointsSummary?.stats ?? null),
       poiSummaries: poiResult?.summaries ?? null,
       poiLandmarks: poiResult?.landmarks ?? null,
       livability: livabilitySummary
@@ -977,7 +1044,7 @@ async function main() {
     return;
   }
 
-  console.error('不支援的指令，請使用 split。');
+  console.error('不支援的指令，請使用 local、public 或 split。');
   process.exitCode = 1;
 }
 
