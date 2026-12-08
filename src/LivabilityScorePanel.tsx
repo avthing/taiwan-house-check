@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
-  computeLivabilityTotal,
+  computeLivabilityBreakdown,
 } from './livabilityScore';
 import type {
   BuildingLivabilityScore,
   LivabilityFactorKey,
+  LivabilityItem,
   LivabilityWeights,
 } from './livabilityScore';
 
@@ -21,23 +22,33 @@ function formatDistance(distanceM: number | null): string {
   return `${(distanceM / 1000).toFixed(2)} 公里`;
 }
 
-function formatPoints(points: number | null, scored: boolean): string {
+function formatScoreNum(value: number): string {
+  return String(Math.round(value * 10) / 10);
+}
+
+function formatPositivePoints(points: number | null, scored: boolean): string {
   if (!scored || points === null) return '未計分';
-  if (points < 0) return `扣 ${Math.abs(points)} 分`;
-  return `${Math.round(points * 10) / 10} 分`;
+  return `${formatScoreNum(points)} 分`;
+}
+
+function formatDeductionPoints(deduction: number | null, scored: boolean): string {
+  if (!scored || deduction === null) return '未計分';
+  if (deduction > 0) return `扣 ${formatScoreNum(deduction)} 分`;
+  return '扣 0 分（無扣分）';
 }
 
 /**
  * 建物環境參考分數面板（livability-categories-score 任務 3.3）。
- * 顯示總分與各面向分數，可展開看最近設施、距離與計分說明；
- * 權重可由使用者調整（僅加分四面向），調整後以共用公式即時重算總分。
+ * 顯示總分、得分細項與扣分細項，可展開看最近設施、距離與計分說明；
+ * 權重可由使用者調整（僅加分四面向），調整後以共用公式即時重算總分與各面向加權貢獻。
  * 分數一律標示「參考分數」，文案不涉及房價預測或適居結論。
  */
 export function LivabilityScorePanel({ score }: { score: BuildingLivabilityScore }) {
   const [weights, setWeights] = useState<LivabilityWeights>({ ...score.weights });
   const [expandedKey, setExpandedKey] = useState<LivabilityFactorKey | null>(null);
 
-  const total = useMemo(() => computeLivabilityTotal(score.items, weights), [score.items, weights]);
+  const breakdown = useMemo(() => computeLivabilityBreakdown(score.items, weights), [score.items, weights]);
+  const total = breakdown.total;
   const weightsChanged = WEIGHT_FIELDS.some((f) => weights[f.key] !== score.weights[f.key]);
 
   const updatedDates = useMemo(() => {
@@ -52,6 +63,28 @@ export function LivabilityScorePanel({ score }: { score: BuildingLivabilityScore
     setWeights((prev) => ({ ...prev, [key]: value }));
   }
 
+  function renderItemDetail(item: LivabilityItem) {
+    return (
+      <div className="livability-item-detail">
+        {item.scored ? (
+          <>
+            <p>
+              最近設施：{item.nearest ?? '—'}
+              {item.distanceM !== null ? `（距離 ${formatDistance(item.distanceM)}）` : ''}
+            </p>
+            {item.detail && <p>{item.detail}</p>}
+            {item.key === 'hazard' && (
+              <p>土壤液化為圖磚資料，無法逐棟計算，未納入計分。</p>
+            )}
+          </>
+        ) : (
+          <p>此面向缺少可用資料，未計分，也不列入總分計算。</p>
+        )}
+        {item.updatedAt && <p className="livability-item-date">資料更新日期：{item.updatedAt}</p>}
+      </div>
+    );
+  }
+
   return (
     <section className="livability-panel" aria-label="環境參考分數">
       <header className="livability-header">
@@ -61,6 +94,13 @@ export function LivabilityScorePanel({ score }: { score: BuildingLivabilityScore
         </div>
         <strong className="livability-total" data-testid="livability-total">{total}</strong>
       </header>
+      <p className="livability-summary" data-testid="livability-summary">
+        加權得分 <strong>{formatScoreNum(breakdown.baseScore)}</strong>
+        {' − '}
+        總扣分 <strong className={breakdown.totalDeduction > 0 ? 'is-deduction' : ''}>{formatScoreNum(breakdown.totalDeduction)}</strong>
+        {' ＝ '}
+        總分 <strong>{total}</strong>
+      </p>
       <p className="livability-note">
         依建物周邊設施距離與淹水模擬範圍計算，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
         公式：交通、生活機能、醫療、公園四面向加權平均（未計分面向不列入），再扣自然災害與嫌惡設施扣分，總分介於 0–100。
@@ -92,46 +132,69 @@ export function LivabilityScorePanel({ score }: { score: BuildingLivabilityScore
         )}
       </div>
 
-      <ul className="livability-items">
-        {score.items.map((item) => {
-          const expanded = expandedKey === item.key;
-          return (
-            <li key={item.key} className="livability-item">
-              <button
-                type="button"
-                className="livability-item-head"
-                aria-expanded={expanded}
-                onClick={() => setExpandedKey(expanded ? null : item.key)}
-              >
-                <span className="livability-item-label">{item.label}</span>
-                <span className={`livability-item-points${item.scored ? '' : ' is-unscored'}`}>
-                  {formatPoints(item.points, item.scored)}
-                </span>
-                <span className="livability-item-toggle" aria-hidden="true">{expanded ? '收合' : '展開'}</span>
-              </button>
-              {expanded && (
-                <div className="livability-item-detail">
-                  {item.scored ? (
-                    <>
-                      <p>
-                        最近設施：{item.nearest ?? '—'}
-                        {item.distanceM !== null ? `（距離 ${formatDistance(item.distanceM)}）` : ''}
-                      </p>
-                      {item.detail && <p>{item.detail}</p>}
-                      {item.key === 'hazard' && (
-                        <p>土壤液化為圖磚資料，無法逐棟計算，未納入計分。</p>
-                      )}
-                    </>
-                  ) : (
-                    <p>此面向缺少可用資料，未計分，也不列入總分計算。</p>
+      <div className="livability-group" aria-label="得分項目">
+        <p className="livability-group-title">
+          得分細項（加權小計 {formatScoreNum(breakdown.baseScore)} 分）
+        </p>
+        <ul className="livability-items">
+          {breakdown.positive.map(({ item, normalizedWeightPct, weightedContribution }) => {
+            const expanded = expandedKey === item.key;
+            return (
+              <li key={item.key} className="livability-item">
+                <button
+                  type="button"
+                  className="livability-item-head"
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedKey(expanded ? null : item.key)}
+                >
+                  <span className="livability-item-label">{item.label}</span>
+                  {item.scored && weightedContribution !== null && (
+                    <span className="livability-item-contrib">
+                      權重 {formatScoreNum(normalizedWeightPct)}% → +{formatScoreNum(weightedContribution)}
+                    </span>
                   )}
-                  {item.updatedAt && <p className="livability-item-date">資料更新日期：{item.updatedAt}</p>}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                  <span className={`livability-item-points${item.scored ? ' is-positive' : ' is-unscored'}`}>
+                    {formatPositivePoints(item.points, item.scored)}
+                  </span>
+                  <span className="livability-item-toggle" aria-hidden="true">{expanded ? '收合' : '展開'}</span>
+                </button>
+                {expanded && renderItemDetail(item)}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="livability-group" aria-label="扣分項目">
+        <p className="livability-group-title is-deduction">
+          扣分細項（合計扣 {formatScoreNum(breakdown.totalDeduction)} 分）
+        </p>
+        <ul className="livability-items">
+          {breakdown.deductions.map(({ item, deduction }) => {
+            const expanded = expandedKey === item.key;
+            const hasDed = item.scored && deduction !== null && deduction > 0;
+            return (
+              <li key={item.key} className="livability-item">
+                <button
+                  type="button"
+                  className="livability-item-head"
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedKey(expanded ? null : item.key)}
+                >
+                  <span className="livability-item-label">{item.label}</span>
+                  <span
+                    className={`livability-item-points${!item.scored ? ' is-unscored' : hasDed ? ' is-deduction' : ' is-zero-deduction'}`}
+                  >
+                    {formatDeductionPoints(deduction, item.scored)}
+                  </span>
+                  <span className="livability-item-toggle" aria-hidden="true">{expanded ? '收合' : '展開'}</span>
+                </button>
+                {expanded && renderItemDetail(item)}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
       {updatedDates.length > 0 && (
         <p className="livability-footer">

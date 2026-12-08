@@ -214,11 +214,33 @@ export function nimbyDeduction(distanceM: number | null): number {
 
 const POSITIVE_KEYS: readonly (keyof LivabilityWeights)[] = ['transit', 'living', 'medical', 'park'];
 
+export type LivabilityPositiveBreakdown = {
+  item: LivabilityItem;
+  weightPct: number;
+  normalizedWeightPct: number;
+  weightedContribution: number | null;
+};
+
+export type LivabilityDeductionBreakdown = {
+  item: LivabilityItem;
+  deduction: number | null;
+};
+
+export type LivabilityBreakdown = {
+  positive: LivabilityPositiveBreakdown[];
+  deductions: LivabilityDeductionBreakdown[];
+  baseScore: number;
+  totalDeduction: number;
+  total: number;
+};
+
 /**
- * 依面向分數與權重計算總分：加分面向做加權平均（未計分面向排除、權重重新正規化），
- * 再扣扣分面向（points 為負值），結果夾在 0–100 並四捨五入為整數。
+ * 依面向分數與權重計算總分與完整細項（加分項目權重與加權貢獻、扣分項目、加權小計與總扣分）。
  */
-export function computeLivabilityTotal(items: readonly LivabilityItem[], weights: LivabilityWeights): number {
+export function computeLivabilityBreakdown(
+  items: readonly LivabilityItem[],
+  weights: LivabilityWeights,
+): LivabilityBreakdown {
   let weightedSum = 0;
   let weightTotal = 0;
   for (const key of POSITIVE_KEYS) {
@@ -228,14 +250,54 @@ export function computeLivabilityTotal(items: readonly LivabilityItem[], weights
     weightedSum += item.points * w;
     weightTotal += w;
   }
-  let deductions = 0;
-  for (const item of items) {
-    if ((item.key === 'hazard' || item.key === 'nimby') && item.scored && item.points !== null) {
-      deductions += -item.points;
-    }
+
+  const positive: LivabilityPositiveBreakdown[] = [];
+  for (const key of POSITIVE_KEYS) {
+    const item = items.find((i) => i.key === key);
+    if (!item) continue;
+    const rawWeight = Math.max(0, weights[key] ?? 0);
+    const active = item.scored && item.points !== null && weightTotal > 0;
+    const normalizedRatio = active ? rawWeight / weightTotal : 0;
+    const normalizedWeightPct = Math.round(normalizedRatio * 1000) / 10;
+    const weightedContribution = active && item.points !== null
+      ? Math.round(item.points * normalizedRatio * 10) / 10
+      : null;
+    positive.push({
+      item,
+      weightPct: rawWeight,
+      normalizedWeightPct,
+      weightedContribution,
+    });
   }
-  const base = weightTotal > 0 ? weightedSum / weightTotal : 0;
-  return Math.max(0, Math.min(100, Math.round(base - deductions)));
+
+  const deductions: LivabilityDeductionBreakdown[] = [];
+  let totalDeduction = 0;
+  for (const key of ['hazard', 'nimby'] as const) {
+    const item = items.find((i) => i.key === key);
+    if (!item) continue;
+    const deduction = item.scored && item.points !== null ? Math.max(0, -item.points) : null;
+    if (deduction !== null) totalDeduction += deduction;
+    deductions.push({ item, deduction });
+  }
+
+  const rawBase = weightTotal > 0 ? weightedSum / weightTotal : 0;
+  const baseScore = Math.round(rawBase * 10) / 10;
+  const total = Math.max(0, Math.min(100, Math.round(rawBase - totalDeduction)));
+  return {
+    positive,
+    deductions,
+    baseScore,
+    totalDeduction: Math.round(totalDeduction * 10) / 10,
+    total,
+  };
+}
+
+/**
+ * 依面向分數與權重計算總分：加分面向做加權平均（未計分面向排除、權重重新正規化），
+ * 再扣扣分面向（points 為負值），結果夾在 0–100 並四捨五入為整數。
+ */
+export function computeLivabilityTotal(items: readonly LivabilityItem[], weights: LivabilityWeights): number {
+  return computeLivabilityBreakdown(items, weights).total;
 }
 
 /** 由原始量測組出完整評分物件（建置腳本與前端重算共用同一條公式路徑）。 */

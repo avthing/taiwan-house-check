@@ -36,6 +36,13 @@ export type DistrictCardData = {
   isFiltered?: boolean;
   /** 行政區環境參考分數平均（逐棟評分彙總；無評分資料時為 null）。 */
   scoreTotal?: number | null;
+  /** 行政區各面向平均得分與扣分。 */
+  scoreTransit?: number | null;
+  scoreLiving?: number | null;
+  scoreMedical?: number | null;
+  scorePark?: number | null;
+  hazardDeduction?: number | null;
+  nimbyDeduction?: number | null;
   /** 參與評分平均的建物棟數。 */
   scoredBuildingCount?: number;
 };

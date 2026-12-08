@@ -579,12 +579,13 @@ export function buildDistrictBuildingPoints(options: {
   endDate: string;
   periodLabel: string;
   releaseId: string;
+  urlSubdir?: string;
 }): {
   districtFiles: Map<string, BuildingPointsDistrictGeoJson>;
   indexFile: BuildingPointsIndexFile;
   stats: BuildPricePointsStats;
 } {
-  const { csvList, exactMap, startDate, endDate, periodLabel, releaseId } = options;
+  const { csvList, exactMap, startDate, endDate, periodLabel, releaseId, urlSubdir = 'local-only/price-points' } = options;
   const validDistricts = new Set<string>(TAIPEI_DISTRICTS);
   const seenSerials = new Set<string>();
 
@@ -850,7 +851,7 @@ export function buildDistrictBuildingPoints(options: {
     indexDistricts.push({
       district,
       slug,
-      dataUrl: `/data/${releaseId}/local-only/price-points/${slug}.geojson`,
+      dataUrl: `/data/${releaseId}/${urlSubdir}/${slug}.geojson`,
       buildingCount: features.length,
       transactionCount: txCount,
       bbox,
@@ -897,6 +898,7 @@ export async function generateLocalPricePoints(options: {
   addressCsvPath: string;
   outputDir: string;
   releaseId: string;
+  urlSubdir?: string;
 }) {
   const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath);
   const csvList = await Promise.all(
@@ -909,6 +911,7 @@ export async function generateLocalPricePoints(options: {
     endDate: DEFAULT_CURRENT_WINDOW.endDate,
     periodLabel: DEFAULT_CURRENT_WINDOW.label,
     releaseId: options.releaseId,
+    urlSubdir: options.urlSubdir,
   });
 
   await mkdir(options.outputDir, { recursive: true });

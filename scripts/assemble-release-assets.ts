@@ -343,54 +343,41 @@ async function main() {
       ? await buildTaipeiAddressIndex(addressCsvPath, path.join(releaseDataDir, 'search'), '20261202')
       : null;
 
-    // 4. 逐棟成交點位：本機寫入 local-only/price-points；公開模式僅寫入外部暫存目錄供計算 12 區平均分後即刪除
-    const tempPricePointsDir = path.join(path.dirname(outputRootDir), `_tmp-price-points-${releaseId}`);
-    const pricePointsDir = isPublicMode
-      ? tempPricePointsDir
-      : path.join(releaseDataDir, 'local-only', 'price-points');
-    if (isPublicMode) {
-      await rm(tempPricePointsDir, { recursive: true, force: true });
-    }
+    // 4. 逐棟成交點位與逐棟評分（公開與本機共用 price-points/，嚴格排除交易編號與備註原文）
+    const pricePointsDir = path.join(releaseDataDir, 'price-points');
+    await rm(path.join(releaseDataDir, 'local-only'), { recursive: true, force: true });
 
-    let pricePointsSummary: Awaited<ReturnType<typeof generateLocalPricePoints>> | null = null;
-    let poiResult: Awaited<ReturnType<typeof generateTaipeiPoiLayers>> | null = null;
-    let livabilitySummary: Awaited<ReturnType<typeof generateLivabilityScores>> | null = null;
-    try {
-      pricePointsSummary = hasCurrentSeasons && hasAddressRaw
-        ? await generateLocalPricePoints({
-          moiBaseDir,
-          addressCsvPath,
-          outputDir: pricePointsDir,
-          releaseId,
-        })
-        : null;
+    const pricePointsSummary = hasCurrentSeasons && hasAddressRaw
+      ? await generateLocalPricePoints({
+        moiBaseDir,
+        addressCsvPath,
+        outputDir: pricePointsDir,
+        releaseId,
+        urlSubdir: 'price-points',
+      })
+      : null;
 
-      // 5. 公開交通、醫療與生活、嫌惡設施點位圖層（poi/*.geojson）
-      const poiRawDir = path.resolve('data/raw/poi/2026-12-07');
-      const hasPoiRaw = (await pathExists(path.join(poiRawDir, 'mrt-exits-128428.csv'))) && hasBoundaries && hasAddressRaw;
-      poiResult = hasPoiRaw
-        ? await generateTaipeiPoiLayers({
-          poiRawDir,
-          pmtilesPath: sourcePath,
-          townShpPath: townShpPath,
-          townDbfPath: townDbfPath,
-          addressCsvPath,
-          outputDir: path.join(releaseDataDir, 'poi'),
-        })
-        : null;
+    // 5. 公開交通、醫療與生活、嫌惡設施點位圖層（poi/*.geojson）
+    const poiRawDir = path.resolve('data/raw/poi/2026-12-07');
+    const hasPoiRaw = (await pathExists(path.join(poiRawDir, 'mrt-exits-128428.csv'))) && hasBoundaries && hasAddressRaw;
+    const poiResult = hasPoiRaw
+      ? await generateTaipeiPoiLayers({
+        poiRawDir,
+        pmtilesPath: sourcePath,
+        townShpPath: townShpPath,
+        townDbfPath: townDbfPath,
+        addressCsvPath,
+        outputDir: path.join(releaseDataDir, 'poi'),
+      })
+      : null;
 
-      // 6. 建物生活機能評分（逐棟分數僅留於本機 local-only；行政區平均分輸出公開 district-score.geojson）
-      livabilitySummary = pricePointsSummary && poiResult && priceSummary && hasFloodRaw
-        ? await generateLivabilityScores({
-          releaseDataDir,
-          pricePointsDir,
-        })
-        : null;
-    } finally {
-      if (isPublicMode) {
-        await rm(tempPricePointsDir, { recursive: true, force: true });
-      }
-    }
+    // 6. 建物生活機能評分（逐棟分數嵌入 price-points；行政區平均分輸出 district-score.geojson）
+    const livabilitySummary = pricePointsSummary && poiResult && priceSummary && hasFloodRaw
+      ? await generateLivabilityScores({
+        releaseDataDir,
+        pricePointsDir,
+      })
+      : null;
     const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
 
     const layers = [
@@ -615,11 +602,11 @@ async function main() {
         dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
         status: livabilitySummary ? 'available' : 'unavailable',
         reason: livabilitySummary ? null : { code: 'missing-score-inputs', message: '本機尚未齊備逐棟成交、POI 與淹水資料，無法計算行政區環境參考分數。' },
-        usageNotice: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，淹水與嫌惡設施扣分），不是房價預測，也不是適居與否的結論。逐棟分數僅供本機驗證版，不公開。',
+        usageNotice: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，淹水與嫌惡設施扣分），不是房價預測，也不是適居與否的結論。',
         coverage: {
           area: '臺北市 12 行政區',
           includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／自然災害扣分／嫌惡設施扣分）'],
-          excludedCategories: ['逐棟分數與門牌（僅本機版）', '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）'],
+          excludedCategories: ['土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）'],
           notes: livabilitySummary
             ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與校正紀錄見 docs/spectra/changes/livability-categories-score/design.md。`
             : null,
@@ -657,22 +644,20 @@ async function main() {
         id: 'price-points',
         title: '逐棟成交',
         group: 'price',
-        dataUrl: !isPublicMode && pricePointsSummary ? `/data/${releaseId}/local-only/price-points/index.json` : null,
-        status: !isPublicMode && pricePointsSummary ? 'available' : 'unavailable',
-        reason: isPublicMode
-          ? { code: 'local-only-not-published', message: '逐棟成交與逐棟評分僅供本機驗證版，公開版僅提供行政區彙總。' }
-          : (pricePointsSummary ? null : { code: 'missing-price-points-raw', message: '本機尚未具備近 4 季實價登錄或門牌座標資料。' }),
-        usageNotice: '本機驗證版：含逐筆成交與門牌，僅供本機開發；公開前須確認內政部實價登錄再散布條款。僅顯示近 4 季住宅成屋交易，預售屋因門牌不精確未納入。',
+        dataUrl: pricePointsSummary ? `/data/${releaseId}/price-points/index.json` : null,
+        status: pricePointsSummary ? 'available' : 'unavailable',
+        reason: pricePointsSummary ? null : { code: 'missing-price-points-raw', message: '尚未具備近 4 季實價登錄或門牌座標資料。' },
+        usageNotice: '僅顯示近 4 季住宅成屋逐棟成交彙總與環境參考分數（已去除交易編號與備註原文），預售屋因門牌不精確未納入，僅供行情與環境參考。',
         coverage: {
-          area: '臺北市 12 行政區（本機專用，zoom ≥ 13 顯示）',
-          includedCategories: ['近 4 季住宅成屋逐棟成交紀錄（依門牌正規化到號合併）'],
+          area: '臺北市 12 行政區（zoom ≥ 13 顯示叢集、≥ 14.5 顯示圖示、≥ 16 顯示標籤）',
+          includedCategories: ['近 4 季住宅成屋逐棟成交紀錄（依門牌正規化到號合併）', '逐棟環境參考分數與各面向細項'],
           excludedCategories: ['預售屋（區段門牌）', '非住宅／純車位／純土地', '異常單價（<15萬或>400萬／坪）', '交易編號／移轉編號／備註原文'],
-          notes: !isPublicMode && pricePointsSummary
+          notes: pricePointsSummary
             ? `近 4 季（${pricePointsSummary.stats.period}）命中 ${pricePointsSummary.stats.matchedRows} 筆（命中率 ${pricePointsSummary.stats.overallHitRateOverParseablePct}%），共 ${pricePointsSummary.stats.totalBuildings} 棟、單棟最多 ${pricePointsSummary.stats.maxTransactionsPerBuilding} 筆。`
-            : '公開版不收錄逐棟成交，請參考「臺北市各行政區住宅均價」與「行政區環境參考分數」。',
+            : null,
         },
-        importedAt: !isPublicMode && pricePointsSummary ? '2026-12-07T00:00:00+08:00' : null,
-        serviceType: !isPublicMode && pricePointsSummary ? 'static' : 'none',
+        importedAt: pricePointsSummary ? '2026-12-08T00:00:00+08:00' : null,
+        serviceType: pricePointsSummary ? 'static' : 'none',
         sources: [
           {
             sourceName: '內政部不動產交易實價查詢服務網（歷史季別批次開放下載）',
@@ -995,7 +980,7 @@ async function main() {
       floodScenarios: floodSummaries,
       priceCurrentStats: priceSummary?.currentStats ?? null,
       pricePriorStats: priceSummary?.priorStats ?? null,
-      pricePointsStats: isPublicMode ? null : (pricePointsSummary?.stats ?? null),
+      pricePointsStats: pricePointsSummary?.stats ?? null,
       poiSummaries: poiResult?.summaries ?? null,
       poiLandmarks: poiResult?.landmarks ?? null,
       livability: livabilitySummary

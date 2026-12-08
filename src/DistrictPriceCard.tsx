@@ -10,6 +10,30 @@ export type DistrictPriceCardProps = {
   onSelectDistrict?: (data: DistrictCardData) => void;
 };
 
+function formatDistrictScoreBreakdown(data: DistrictCardData): {
+  positiveText: string | null;
+  deductionText: string | null;
+} {
+  const posParts: string[] = [];
+  if (typeof data.scoreTransit === 'number') posParts.push(`交通 ${data.scoreTransit.toFixed(1)}`);
+  if (typeof data.scoreLiving === 'number') posParts.push(`生活 ${data.scoreLiving.toFixed(1)}`);
+  if (typeof data.scoreMedical === 'number') posParts.push(`醫療 ${data.scoreMedical.toFixed(1)}`);
+  if (typeof data.scorePark === 'number') posParts.push(`公園 ${data.scorePark.toFixed(1)}`);
+
+  const dedParts: string[] = [];
+  if (typeof data.hazardDeduction === 'number') {
+    dedParts.push(`災害 ${data.hazardDeduction > 0 ? `-${data.hazardDeduction.toFixed(1)}` : '0'}`);
+  }
+  if (typeof data.nimbyDeduction === 'number') {
+    dedParts.push(`嫌惡 ${data.nimbyDeduction > 0 ? `-${data.nimbyDeduction.toFixed(1)}` : '0'}`);
+  }
+
+  return {
+    positiveText: posParts.length > 0 ? `得分：${posParts.join(' · ')}` : null,
+    deductionText: dedParts.length > 0 ? `扣分：${dedParts.join(' · ')}` : null,
+  };
+}
+
 export function buildDistrictAriaLabel(data: DistrictCardData): string {
   const priceText = data.avgPriceWanPerPing !== null
     ? `均價 ${data.avgPriceWanPerPing.toFixed(2)} 萬每坪`
@@ -27,6 +51,9 @@ export function buildDistrictAriaLabel(data: DistrictCardData): string {
   if (yoy) parts.push(yoy.text);
   if (typeof data.scoreTotal === 'number') {
     parts.push(`環境參考分數平均 ${data.scoreTotal.toFixed(1)} 分（參考分數）`);
+    const breakdown = formatDistrictScoreBreakdown(data);
+    if (breakdown.positiveText) parts.push(breakdown.positiveText);
+    if (breakdown.deductionText) parts.push(breakdown.deductionText);
   }
   parts.push('點擊縮放至該行政區');
   return parts.join('，');
@@ -43,6 +70,7 @@ export function DistrictPriceCard({
   const [internalActive, setInternalActive] = useState(false);
   const isActive = controlledActive ?? internalActive;
   const yoy = data.isFiltered ? null : formatYoyDisplay(data.yoyChangePct);
+  const scoreBreakdown = formatDistrictScoreBreakdown(data);
 
   function setActive(next: boolean) {
     setInternalActive(next);
@@ -86,9 +114,17 @@ export function DistrictPriceCard({
           </span>
         )}
         {typeof data.scoreTotal === 'number' && (
-          <span className="district-card-score">
-            環境參考分數 {data.scoreTotal.toFixed(1)}（{data.scoredBuildingCount ?? 0} 棟平均）
-          </span>
+          <>
+            <span className="district-card-score">
+              環境參考分數 {data.scoreTotal.toFixed(1)}（{data.scoredBuildingCount ?? 0} 棟平均）
+            </span>
+            {scoreBreakdown.positiveText && (
+              <span className="district-card-score-pos">{scoreBreakdown.positiveText}</span>
+            )}
+            {scoreBreakdown.deductionText && (
+              <span className="district-card-score-ded">{scoreBreakdown.deductionText}</span>
+            )}
+          </>
         )}
       </span>
     </button>
@@ -161,6 +197,20 @@ export function createDistrictMarkerElement(
     scoreSpan.className = 'district-card-score';
     scoreSpan.textContent = `環境參考分數 ${data.scoreTotal.toFixed(1)}（${data.scoredBuildingCount ?? 0} 棟平均）`;
     detailsSpan.append(scoreSpan);
+
+    const scoreBreakdown = formatDistrictScoreBreakdown(data);
+    if (scoreBreakdown.positiveText) {
+      const posSpan = document.createElement('span');
+      posSpan.className = 'district-card-score-pos';
+      posSpan.textContent = scoreBreakdown.positiveText;
+      detailsSpan.append(posSpan);
+    }
+    if (scoreBreakdown.deductionText) {
+      const dedSpan = document.createElement('span');
+      dedSpan.className = 'district-card-score-ded';
+      dedSpan.textContent = scoreBreakdown.deductionText;
+      detailsSpan.append(dedSpan);
+    }
   }
 
   button.append(nameSpan, priceSpan, detailsSpan);

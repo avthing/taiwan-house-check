@@ -924,6 +924,23 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.district-card-score-pos,
+.district-card-score-ded {
+  font-size: 0.62rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.district-card-score-pos {
+  color: #0f766e;
+}
+
+.district-card-score-ded {
+  color: #b45309;
+  font-weight: 600;
+}
+
 .district-card-yoy {
   font-size: 0.7rem;
   font-weight: 700;
@@ -1815,6 +1832,55 @@ button:disabled {
   font-weight: 800;
   color: #0369a1;
   font-variant-numeric: tabular-nums;
+}
+
+.livability-summary {
+  margin: 0.25rem 0 0.35rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.4rem;
+  background: #e0f2fe;
+  font-size: 0.76rem;
+  color: #0c4a6e;
+  font-variant-numeric: tabular-nums;
+}
+
+.livability-summary .is-deduction {
+  color: #b91c1c;
+}
+
+.livability-group {
+  margin-top: 0.5rem;
+}
+
+.livability-group-title {
+  margin: 0 0 0.28rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0f766e;
+  font-variant-numeric: tabular-nums;
+}
+
+.livability-group-title.is-deduction {
+  color: #b91c1c;
+}
+
+.livability-item-contrib {
+  font-size: 0.7rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.livability-item-points.is-positive {
+  color: #0f766e;
+}
+
+.livability-item-points.is-deduction {
+  color: #b91c1c;
+}
+
+.livability-item-points.is-zero-deduction {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .livability-note {

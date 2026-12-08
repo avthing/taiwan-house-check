@@ -358,6 +358,12 @@ export function TaipeiMap() {
             labelLat: p.labelLat,
             bbox: Array.isArray(p.bbox) && p.bbox.length === 4 ? (p.bbox as [number, number, number, number]) : [p.labelLng - 0.02, p.labelLat - 0.02, p.labelLng + 0.02, p.labelLat + 0.02],
             scoreTotal: typeof p.scoreTotal === 'number' ? p.scoreTotal : null,
+            scoreTransit: typeof p.scoreTransit === 'number' ? p.scoreTransit : null,
+            scoreLiving: typeof p.scoreLiving === 'number' ? p.scoreLiving : null,
+            scoreMedical: typeof p.scoreMedical === 'number' ? p.scoreMedical : null,
+            scorePark: typeof p.scorePark === 'number' ? p.scorePark : null,
+            hazardDeduction: typeof p.hazardDeduction === 'number' ? p.hazardDeduction : null,
+            nimbyDeduction: typeof p.nimbyDeduction === 'number' ? p.nimbyDeduction : null,
             scoredBuildingCount: typeof p.scoredBuildingCount === 'number' ? p.scoredBuildingCount : 0,
           });
         }

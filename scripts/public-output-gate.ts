@@ -575,7 +575,9 @@ export async function validatePublicOutputDirectory(
 
   let manifestParsed: z.infer<typeof manifestForGateSchema> | null = null;
   let hasAuthorizedAddressSearch = false;
+  let hasAuthorizedPricePoints = false;
   const searchIndexFiles: string[] = [];
+  const pricePointsFiles: string[] = [];
 
   // 先把 manifest.json 排到最前面解析，以確認是否具備 address-search 的授權證據
   discoveredFiles.sort((a, b) => (a.relativePath === 'manifest.json' ? -1 : b.relativePath === 'manifest.json' ? 1 : a.relativePath.localeCompare(b.relativePath)));
@@ -585,6 +587,7 @@ export async function validatePublicOutputDirectory(
     totalBytes += file.size;
     const baseName = path.posix.basename(file.relativePath);
     const isUnderSearchDir = file.relativePath.startsWith('search/');
+    const isUnderPricePointsDir = file.relativePath.startsWith('price-points/');
     const isUnderLocalOnlyDir = file.relativePath === 'local-only' || file.relativePath.startsWith('local-only/') || file.relativePath.includes('/local-only/');
     const fileViolationsBefore = violations.length;
 
@@ -638,6 +641,9 @@ export async function validatePublicOutputDirectory(
       }
 
       if (isUnderLocalOnlyDir) {
+        inspectLocalOnlyValue(parsed, file.relativePath, violations);
+      } else if (isUnderPricePointsDir) {
+        pricePointsFiles.push(file.relativePath);
         inspectLocalOnlyValue(parsed, file.relativePath, violations);
       } else if (isUnderSearchDir) {
         searchIndexFiles.push(file.relativePath);
@@ -701,6 +707,9 @@ export async function validatePublicOutputDirectory(
             if (layer.id === 'address-search' && allSourcesLicensed) {
               hasAuthorizedAddressSearch = true;
             }
+            if (layer.id === 'price-points' && allSourcesLicensed) {
+              hasAuthorizedPricePoints = true;
+            }
           }
         }
       }
@@ -730,6 +739,14 @@ export async function validatePublicOutputDirectory(
       code: 'missing-license-rejected',
       file: searchIndexFiles[0],
       detail: 'search/ 門牌索引缺少 manifest.json 中具備 licenseId、licenseUrl 與 sourceVersion 的 address-search 授權證據。',
+    });
+  }
+
+  if (pricePointsFiles.length > 0 && !hasAuthorizedPricePoints) {
+    violations.push({
+      code: 'missing-license-rejected',
+      file: pricePointsFiles[0],
+      detail: 'price-points/ 逐棟成交檔案缺少 manifest.json 中具備授權資訊的 price-points 圖層證據。',
     });
   }
 

@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
-import { DistrictPriceCard, buildDistrictAriaLabel } from '../src/DistrictPriceCard';
+import { DistrictPriceCard, buildDistrictAriaLabel, createDistrictMarkerElement } from '../src/DistrictPriceCard';
 import { buildLivabilityScore } from '../src/livabilityScore';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
 import type { BuildingPointProperties } from '../src/buildingPointsTypes';
@@ -100,7 +100,13 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     expect(panel.textContent).toContain('不是房價預測');
     expect(panel.querySelector('[data-testid="livability-total"]')?.textContent).toBe(String(building.livability!.score));
 
-    // 六面向列齊全；淹水扣分以「扣 N 分」呈現
+    // 六面向列齊全；得分細項與扣分細項分組，淹水與嫌惡扣分以「扣 N 分」呈現
+    const summary = host.querySelector('[data-testid="livability-summary"]')!;
+    expect(summary.textContent).toContain('加權得分');
+    expect(summary.textContent).toContain('總扣分');
+    expect(panel.textContent).toContain('得分細項');
+    expect(panel.textContent).toContain('扣分細項');
+    expect(panel.textContent).toContain('權重');
     const heads = [...host.querySelectorAll('.livability-item-head')];
     expect(heads).toHaveLength(6);
     expect(panel.textContent).toContain('扣 13 分');
@@ -200,11 +206,17 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
       labelLat: 25.03,
       bbox: [121.5, 25.0, 121.58, 25.06],
       scoreTotal: 83.4,
+      scoreTransit: 98.6,
+      scoreLiving: 88.9,
+      scoreMedical: 91.4,
+      scorePark: 88.0,
+      hazardDeduction: 0.1,
+      nimbyDeduction: 3.5,
       scoredBuildingCount: 950,
     };
   }
 
-  it('卡片展開區顯示區平均參考分數與棟數，aria-label 含參考分數', async () => {
+  it('卡片展開區顯示區平均參考分數、細項得分與扣分，aria-label 與 DOM 標記同步', async () => {
     const data = sampleCardData();
     await act(async () => {
       root.render(<DistrictPriceCard data={data} active />);
@@ -213,7 +225,21 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     expect(scoreEl).toBeTruthy();
     expect(scoreEl.textContent).toContain('83.4');
     expect(scoreEl.textContent).toContain('950 棟平均');
-    expect(buildDistrictAriaLabel(data)).toContain('環境參考分數平均 83.4 分');
+    expect(host.querySelector('.district-card-score-pos')?.textContent).toBe('得分：交通 98.6 · 生活 88.9 · 醫療 91.4 · 公園 88.0');
+    expect(host.querySelector('.district-card-score-ded')?.textContent).toBe('扣分：災害 -0.1 · 嫌惡 -3.5');
+
+    const aria = buildDistrictAriaLabel(data);
+    expect(aria).toContain('環境參考分數平均 83.4 分');
+    expect(aria).toContain('得分：交通 98.6');
+    expect(aria).toContain('扣分：災害 -0.1 · 嫌惡 -3.5');
+
+    const { button } = createDistrictMarkerElement(data, {
+      onHoverStart: () => {},
+      onHoverEnd: () => {},
+      onClick: () => {},
+    });
+    expect(button.querySelector('.district-card-score-pos')?.textContent).toBe('得分：交通 98.6 · 生活 88.9 · 醫療 91.4 · 公園 88.0');
+    expect(button.querySelector('.district-card-score-ded')?.textContent).toBe('扣分：災害 -0.1 · 嫌惡 -3.5');
   });
 
   it('無評分資料時不顯示分數列', async () => {
