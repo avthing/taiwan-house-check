@@ -292,6 +292,40 @@ export function computeLivabilityBreakdown(
   };
 }
 
+export type LivabilityTooltipSummary = {
+  headline: string;
+  positiveLine: string;
+  deductionLine: string;
+  hasDeduction: boolean;
+};
+
+/** 產生滑鼠移過建物時顯示的精簡環境參考分數摘要（含總分、得分細項與扣分細項）。 */
+export function formatLivabilityTooltipSummary(score: BuildingLivabilityScore): LivabilityTooltipSummary {
+  const b = computeLivabilityBreakdown(score.items, score.weights);
+  const fmt = (v: number): string => String(Math.round(v * 10) / 10);
+
+  const posParts = b.positive.map(({ item }) => {
+    const shortLabel = item.key === 'living' ? '生活' : item.label;
+    return `${shortLabel} ${item.scored && item.points !== null ? fmt(item.points) : '—'}`;
+  });
+  const dedParts = b.deductions.map(({ item, deduction }) => {
+    const shortLabel = item.key === 'hazard' ? '災害' : '嫌惡';
+    if (!item.scored || deduction === null) return `${shortLabel} —`;
+    return `${shortLabel} ${deduction > 0 ? `-${fmt(deduction)}` : '0'}`;
+  });
+
+  const headline = b.totalDeduction > 0
+    ? `環境參考分數 ${b.total}（加權 ${fmt(b.baseScore)} − 扣 ${fmt(b.totalDeduction)}）`
+    : `環境參考分數 ${b.total}（加權 ${fmt(b.baseScore)} · 無扣分）`;
+
+  return {
+    headline,
+    positiveLine: `得分：${posParts.join(' · ')}`,
+    deductionLine: `扣分：${dedParts.join(' · ')}`,
+    hasDeduction: b.totalDeduction > 0,
+  };
+}
+
 /**
  * 依面向分數與權重計算總分：加分面向做加權平均（未計分面向排除、權重重新正規化），
  * 再扣扣分面向（points 為負值），結果夾在 0–100 並四捨五入為整數。

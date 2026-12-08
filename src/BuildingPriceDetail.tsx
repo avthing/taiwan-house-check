@@ -16,11 +16,12 @@ export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
   period?: string | null;
   priceFilter?: PriceFilterState | null;
+  showScore?: boolean;
   onClose: () => void;
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -82,7 +83,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, onClose }: 
                 ? `符合 ${matchingTransactions.length}／共 ${sortedTransactions.length} 筆`
                 : `共 ${sortedTransactions.length} 筆`}
             </span>
-            <span className="building-detail-pill is-local">本機驗證資料</span>
+            <span className="building-detail-pill is-local">實價登錄彙總</span>
           </p>
         </div>
         <button
@@ -96,7 +97,8 @@ export function BuildingPriceDetail({ building, period, priceFilter, onClose }: 
         </button>
       </header>
 
-      <div className="building-detail-summary-grid" aria-label="建物基本與價格摘要">
+      <div className="building-detail-body">
+        <div className="building-detail-summary-grid" aria-label="建物基本與價格摘要">
         <div className="bldg-stat-card">
           <span className="bldg-stat-label">
             {rangeFilterActive ? '符合條件均價（非特殊）' : '近 4 季均價（非特殊）'}
@@ -148,7 +150,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, onClose }: 
         </div>
       </div>
 
-      {building.livability && <LivabilityScorePanel score={building.livability} />}
+      {showScore && building.livability && <LivabilityScorePanel score={building.livability} />}
 
       <div className="building-detail-table-wrap" tabIndex={0} aria-label="成交明細表格捲動區">
         <table className="building-detail-table">
@@ -207,6 +209,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, onClose }: 
             })}
           </tbody>
         </table>
+      </div>
       </div>
 
       <footer className="building-detail-footer">

@@ -365,7 +365,7 @@ export function LayerPanel({
                         </div>
                       )}
 
-                      {checked && interactive && layer.id !== 'district-boundary' && layer.id !== 'price-points' && (layer.id !== 'district-price' || showPriceFill) && (
+                      {checked && interactive && layer.id !== 'district-boundary' && layer.id !== 'price-points' && layer.id !== 'district-score' && (layer.id !== 'district-price' || showPriceFill) && (
                         <div className="layer-opacity-control">
                           <label htmlFor={`opacity-${layer.id}`}>
                             透明度 {Math.round(opacity * 100)}%

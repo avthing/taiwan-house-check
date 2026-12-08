@@ -5,8 +5,10 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
+import { createBuildingPricePillElement, updateBuildingMarkerTooltipScore } from '../src/BuildingMarker';
 import { DistrictPriceCard, buildDistrictAriaLabel, createDistrictMarkerElement } from '../src/DistrictPriceCard';
-import { buildLivabilityScore } from '../src/livabilityScore';
+import { getLayerDisplayName, resolvePanelGroup } from '../src/layerTypes';
+import { buildLivabilityScore, formatLivabilityTooltipSummary } from '../src/livabilityScore';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
 import type { BuildingPointProperties } from '../src/buildingPointsTypes';
 import type { DistrictCardData } from '../src/districtCardConfig';
@@ -242,11 +244,63 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     expect(button.querySelector('.district-card-score-ded')?.textContent).toBe('扣分：災害 -0.1 · 嫌惡 -3.5');
   });
 
-  it('無評分資料時不顯示分數列', async () => {
+  it('無評分資料時不顯示分數列，且 showScore=false（評分模式關閉）時隱藏卡片與建物分數', async () => {
     const data = { ...sampleCardData(), scoreTotal: null };
     await act(async () => {
       root.render(<DistrictPriceCard data={data} active />);
     });
     expect(host.querySelector('.district-card-score')).toBeNull();
+
+    // 評分模式關閉：即使有資料也不顯示行政區分數與細項
+    const withData = sampleCardData();
+    await act(async () => {
+      root.render(<DistrictPriceCard data={withData} active showScore={false} />);
+    });
+    expect(host.querySelector('.district-card-score')).toBeNull();
+    expect(host.querySelector('.district-card-score-pos')).toBeNull();
+    expect(host.querySelector('.district-card-score-ded')).toBeNull();
+    expect(buildDistrictAriaLabel(withData, false)).not.toContain('環境參考分數');
+
+    // 建物明細在 showScore=false 時不顯示環境參考分數面板
+    const building = sampleBuilding(true);
+    await act(async () => {
+      root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" showScore={false} onClose={() => {}} />);
+    });
+    expect(host.querySelector('.livability-panel')).toBeNull();
+
+    // 建物滑過 Tooltip：評分模式關閉時不顯示，開啟時顯示總分與得分／扣分細項
+    const feature = {
+      type: 'Feature' as const,
+      geometry: { type: 'Point' as const, coordinates: [121.54, 25.03] as [number, number] },
+      properties: building,
+    };
+    const { button } = createBuildingPricePillElement(feature, 'unit', {
+      showScore: false,
+      onClick: () => {},
+    });
+    expect(button.querySelector('.building-tooltip-score-block')).toBeNull();
+
+    updateBuildingMarkerTooltipScore(button, building, true);
+    const summary = formatLivabilityTooltipSummary(building.livability!);
+    expect(button.querySelector('.building-tooltip-score-head')?.textContent).toBe(summary.headline);
+    expect(button.querySelector('.building-tooltip-score-pos')?.textContent).toBe(summary.positiveLine);
+    expect(button.querySelector('.building-tooltip-score-ded')?.textContent).toContain('災害 -13');
+    expect(button.querySelector('.building-tooltip-score-ded')?.textContent).toContain('嫌惡 -3');
+
+    // 評分模式圖層歸屬「行政區」分類並顯示正確名稱
+    const scoreLayer = {
+      id: 'district-score',
+      title: '行政區環境參考分數',
+      dataUrl: '/data/taipei-20261206/district-score.geojson',
+      status: 'available' as const,
+      reason: null,
+      usageNotice: '僅供參考',
+      coverage: { area: '臺北市', includedCategories: [], excludedCategories: [], notes: null },
+      importedAt: '2026-12-08T00:00:00+08:00',
+      serviceType: 'static' as const,
+      sources: [],
+    };
+    expect(resolvePanelGroup(scoreLayer)).toBe('district');
+    expect(getLayerDisplayName(scoreLayer)).toBe('評分模式（環境參考分數）');
   });
 });

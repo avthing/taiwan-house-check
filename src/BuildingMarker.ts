@@ -11,6 +11,7 @@ import type {
   BuildingPointProperties,
   PriceDisplayMode,
 } from './buildingPointsTypes';
+import { formatLivabilityTooltipSummary } from './livabilityScore';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -71,6 +72,7 @@ export function createBuildingMarkerElement(
   feature: BuildingPointFeature,
   mode: PriceDisplayMode,
   callbacks: {
+    showScore?: boolean;
     onClick: (props: BuildingPointProperties) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
@@ -146,6 +148,7 @@ export function createBuildingMarkerElement(
     tooltip.append(tipSpecial);
   }
   button.append(tooltip);
+  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false);
 
   wrapper.append(button);
 
@@ -173,6 +176,38 @@ export function createBuildingMarkerElement(
   return { wrapper, button };
 }
 
+/** 更新價格標籤 Tooltip 內的環境參考分數區塊（依評分模式顯示或隱藏）。 */
+export function updateBuildingMarkerTooltipScore(
+  button: HTMLButtonElement,
+  props: BuildingPointProperties,
+  showScore: boolean,
+): void {
+  const tooltip = button.querySelector<HTMLElement>('.building-marker-tooltip');
+  if (!tooltip) return;
+  const existing = tooltip.querySelector<HTMLElement>('.building-tooltip-score-block');
+  if (existing) existing.remove();
+  if (!showScore || !props.livability) return;
+
+  const summary = formatLivabilityTooltipSummary(props.livability);
+  const block = document.createElement('span');
+  block.className = 'building-tooltip-score-block';
+
+  const head = document.createElement('span');
+  head.className = 'building-tooltip-score-head';
+  head.textContent = summary.headline;
+
+  const pos = document.createElement('span');
+  pos.className = 'building-tooltip-score-pos';
+  pos.textContent = summary.positiveLine;
+
+  const ded = document.createElement('span');
+  ded.className = `building-tooltip-score-ded${summary.hasDeduction ? ' is-deduction' : ''}`;
+  ded.textContent = summary.deductionLine;
+
+  block.append(head, pos, ded);
+  tooltip.append(block);
+}
+
 /**
  * 建立 zoom ≥ 16 掛在 WebGL 建物圖示旁的精簡價格標籤（經貪婪避讓，不重複畫圖示、不互相堆疊）。
  */
@@ -180,6 +215,7 @@ export function createBuildingPricePillElement(
   feature: BuildingPointFeature,
   mode: PriceDisplayMode,
   callbacks: {
+    showScore?: boolean;
     onClick: (props: BuildingPointProperties) => void;
     onHover?: (props: BuildingPointProperties | null) => void;
   },
@@ -246,6 +282,7 @@ export function createBuildingPricePillElement(
     tooltip.append(tipSpecial);
   }
   button.append(tooltip);
+  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false);
 
   wrapper.append(button);
 

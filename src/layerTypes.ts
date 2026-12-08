@@ -121,7 +121,7 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
     case 'price-points':
       return {
         unit: '萬元／坪（6 級分位切點；zoom 13–14.5 叢集，zoom ≥ 14.5 建物圖示，zoom ≥ 16 價格標籤）',
-        note: '本機驗證版：僅顯示近 4 季住宅成屋，預售屋未納入；標記前綴「※」代表僅有特殊交易，可能偏離市價',
+        note: '僅顯示近 4 季住宅成屋，預售屋未納入；標記前綴「※」代表僅有特殊交易，可能偏離市價',
         items: [
           { label: '55 萬以下', color: '#66bb6a', border: '#2e7d32' },
           { label: '55–65 萬', color: '#9ccc65', border: '#558b2f' },
@@ -130,6 +130,14 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
           { label: '90–105 萬', color: '#ff8a65', border: '#ea580c' },
           { label: '105 萬以上', color: '#e53935', border: '#c62828' },
           { label: '※ 僅特殊交易', color: '#b0bec5', border: '#546e7a' },
+        ],
+      };
+    case 'district-score':
+      return {
+        note: '勾選後啟用評分模式：行政區卡片顯示區平均分數、滑鼠移過建築物即時顯示參考分數與得分／扣分細項、點開明細顯示完整權重與扣分原因（取消勾選即隱藏）',
+        items: [
+          { label: '得分細項（交通／生活／醫療／公園加權）', color: '#0f766e' },
+          { label: '扣分細項（淹水災害／鄰避嫌惡設施）', color: '#b91c1c' },
         ],
       };
     case 'poi-mrt-exits':
@@ -207,6 +215,7 @@ export function resolvePanelGroup(layer: LayerEntry): PanelCategoryId | null {
   if (layer.group === 'basemap' || layer.id === 'basemap') return null;
   if (layer.group === 'search' || layer.id === 'address-search') return null;
   if (layer.group === 'boundary' || layer.group === 'price') return 'district';
+  if (layer.id === 'district-score') return 'district';
   if (layer.group === 'flood' || layer.group === 'geology') return 'hazard';
   if (layer.group === 'transit') return 'transit';
   if (layer.group === 'living') return 'living';
@@ -220,6 +229,7 @@ export function resolvePanelGroup(layer: LayerEntry): PanelCategoryId | null {
 }
 
 export function getLayerDisplayName(layer: LayerEntry): string {
+  if (layer.id === 'district-score') return '評分模式（環境參考分數）';
   if (layer.title) return layer.title;
   const fallback: Record<string, string> = {
     'district-boundary': '行政區界',

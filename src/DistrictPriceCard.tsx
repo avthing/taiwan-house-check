@@ -6,6 +6,7 @@ export type DistrictPriceCardProps = {
   data: DistrictCardData;
   active?: boolean;
   faded?: boolean;
+  showScore?: boolean;
   onActiveChange?: (district: string | null) => void;
   onSelectDistrict?: (data: DistrictCardData) => void;
 };
@@ -34,7 +35,7 @@ function formatDistrictScoreBreakdown(data: DistrictCardData): {
   };
 }
 
-export function buildDistrictAriaLabel(data: DistrictCardData): string {
+export function buildDistrictAriaLabel(data: DistrictCardData, showScore = true): string {
   const priceText = data.avgPriceWanPerPing !== null
     ? `均價 ${data.avgPriceWanPerPing.toFixed(2)} 萬每坪`
     : data.isFiltered
@@ -49,7 +50,7 @@ export function buildDistrictAriaLabel(data: DistrictCardData): string {
   ];
   if (data.lowSample) parts.push('樣本少，僅供參考');
   if (yoy) parts.push(yoy.text);
-  if (typeof data.scoreTotal === 'number') {
+  if (showScore && typeof data.scoreTotal === 'number') {
     parts.push(`環境參考分數平均 ${data.scoreTotal.toFixed(1)} 分（參考分數）`);
     const breakdown = formatDistrictScoreBreakdown(data);
     if (breakdown.positiveText) parts.push(breakdown.positiveText);
@@ -64,6 +65,7 @@ export function DistrictPriceCard({
   data,
   active: controlledActive,
   faded = false,
+  showScore = true,
   onActiveChange,
   onSelectDistrict,
 }: DistrictPriceCardProps) {
@@ -82,7 +84,7 @@ export function DistrictPriceCard({
       type="button"
       className={`district-price-card${isActive ? ' is-active' : ''}${faded ? ' is-faded' : ''}`}
       data-district={data.district}
-      aria-label={buildDistrictAriaLabel(data)}
+      aria-label={buildDistrictAriaLabel(data, showScore)}
       onMouseEnter={() => setActive(true)}
       onMouseLeave={() => setActive(false)}
       onFocus={() => setActive(true)}
@@ -113,7 +115,7 @@ export function DistrictPriceCard({
             {yoy.text}
           </span>
         )}
-        {typeof data.scoreTotal === 'number' && (
+        {showScore && typeof data.scoreTotal === 'number' && (
           <>
             <span className="district-card-score">
               環境參考分數 {data.scoreTotal.toFixed(1)}（{data.scoredBuildingCount ?? 0} 棟平均）
@@ -135,11 +137,13 @@ export function DistrictPriceCard({
 export function createDistrictMarkerElement(
   data: DistrictCardData,
   callbacks: {
+    showScore?: boolean;
     onHoverStart: (district: string) => void;
     onHoverEnd: (district: string) => void;
     onClick: (data: DistrictCardData) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
+  const showScore = callbacks.showScore ?? true;
   const wrapper = document.createElement('div');
   wrapper.className = 'district-marker-wrapper';
 
@@ -147,7 +151,7 @@ export function createDistrictMarkerElement(
   button.type = 'button';
   button.className = 'district-price-card';
   button.dataset.district = data.district;
-  button.setAttribute('aria-label', buildDistrictAriaLabel(data));
+  button.setAttribute('aria-label', buildDistrictAriaLabel(data, showScore));
 
   const nameSpan = document.createElement('span');
   nameSpan.className = 'district-card-name';
@@ -192,7 +196,7 @@ export function createDistrictMarkerElement(
     detailsSpan.append(yoySpan);
   }
 
-  if (typeof data.scoreTotal === 'number') {
+  if (showScore && typeof data.scoreTotal === 'number') {
     const scoreSpan = document.createElement('span');
     scoreSpan.className = 'district-card-score';
     scoreSpan.textContent = `環境參考分數 ${data.scoreTotal.toFixed(1)}（${data.scoredBuildingCount ?? 0} 棟平均）`;

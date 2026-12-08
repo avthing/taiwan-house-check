@@ -9,8 +9,9 @@ import { ActiveFilterBar } from './ActiveFilterBar';
 import { AddressSearch } from './AddressSearch';
 import type { SearchCandidate } from './addressNormalize';
 import { getBuildingSpriteId, registerBuildingIconsOnMap } from './buildingIconSprites';
-import { createBuildingPricePillElement, updateBuildingMarkerLabel } from './BuildingMarker';
+import { createBuildingPricePillElement, updateBuildingMarkerLabel, updateBuildingMarkerTooltipScore } from './BuildingMarker';
 import { BuildingPriceDetail } from './BuildingPriceDetail';
+import { formatLivabilityTooltipSummary } from './livabilityScore';
 import {
   AGE_TIER_MAP,
   BUILDING_CATEGORY_MAP,
@@ -235,6 +236,9 @@ export function TaipeiMap() {
   const pricePointsEnabled = enabledLayerIds.has('price-points');
   const pricePointsEnabledRef = useRef(pricePointsEnabled);
   pricePointsEnabledRef.current = pricePointsEnabled;
+  const scoreModeEnabled = enabledLayerIds.has('district-score');
+  const scoreModeEnabledRef = useRef(scoreModeEnabled);
+  scoreModeEnabledRef.current = scoreModeEnabled;
 
   const addressSearchLayer = manifestLayers.find(
     (layer) => layer.id === 'address-search' && layer.status === 'available' && typeof layer.dataUrl === 'string',
@@ -923,6 +927,7 @@ export function TaipeiMap() {
         if (existing) {
           existing.props = feature.properties;
           updateBuildingMarkerLabel(existing.button, feature.properties, priceDisplayModeRef.current);
+          updateBuildingMarkerTooltipScore(existing.button, feature.properties, scoreModeEnabledRef.current);
           const badgeEl = existing.button.querySelector<HTMLElement>('.building-marker-badge');
           if (feature.properties.count > 1) {
             if (badgeEl) badgeEl.textContent = `×${feature.properties.count}`;
@@ -935,6 +940,7 @@ export function TaipeiMap() {
           feature,
           priceDisplayModeRef.current,
           {
+            showScore: scoreModeEnabledRef.current,
             onClick: (props) => {
               const raw = rawBuildingByIdRef.current.get(props.id) ?? props;
               setSelectedBuilding(raw);
@@ -1111,7 +1117,7 @@ export function TaipeiMap() {
     }
 
     for (const layer of manifestLayers) {
-      if (layer.id === 'basemap' || layer.id === 'district-boundary' || layer.id === 'address-search' || layer.id === 'price-points') continue;
+      if (layer.id === 'basemap' || layer.id === 'district-boundary' || layer.id === 'address-search' || layer.id === 'price-points' || layer.id === 'district-score') continue;
       const enabled = enabledLayerIds.has(layer.id);
       const opacity = opacities[layer.id] ?? defaultOpacityFor(layer.id);
 
@@ -1416,6 +1422,7 @@ export function TaipeiMap() {
     const created: { marker: Marker; button: HTMLButtonElement; district: string }[] = [];
     for (const cardData of displayedDistrictCards) {
       const { wrapper, button } = createDistrictMarkerElement(cardData, {
+        showScore: scoreModeEnabled,
         onHoverStart: (district) => setHoveredDistrict(district),
         onHoverEnd: (district) => setHoveredDistrict((prev) => (prev === district ? null : prev)),
         onClick: (data) => {
@@ -1443,7 +1450,14 @@ export function TaipeiMap() {
       for (const item of districtMarkersRef.current) item.marker.remove();
       districtMarkersRef.current = [];
     };
-  }, [displayedDistrictCards, enabledLayerIds, mapReadyTick]);
+  }, [displayedDistrictCards, enabledLayerIds, mapReadyTick, scoreModeEnabled]);
+
+  // 評分模式切換時同步既有價格標籤的滑過評分提示
+  useEffect(() => {
+    for (const item of buildingMarkersRef.current.values()) {
+      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled);
+    }
+  }, [scoreModeEnabled]);
 
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
@@ -1671,6 +1685,18 @@ export function TaipeiMap() {
             {!hoveredWebglTooltip.props.latest && (
               <span className="building-tooltip-special">※ 特殊交易，可能偏離市價</span>
             )}
+            {scoreModeEnabled && hoveredWebglTooltip.props.livability && (() => {
+              const summary = formatLivabilityTooltipSummary(hoveredWebglTooltip.props.livability);
+              return (
+                <span className="building-tooltip-score-block">
+                  <span className="building-tooltip-score-head">{summary.headline}</span>
+                  <span className="building-tooltip-score-pos">{summary.positiveLine}</span>
+                  <span className={`building-tooltip-score-ded${summary.hasDeduction ? ' is-deduction' : ''}`}>
+                    {summary.deductionLine}
+                  </span>
+                </span>
+              );
+            })()}
           </div>
         )}
 
@@ -1687,6 +1713,7 @@ export function TaipeiMap() {
           building={selectedBuilding}
           period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
           priceFilter={priceFilter}
+          showScore={scoreModeEnabled}
           onClose={() => setSelectedBuilding(null)}
         />
 
