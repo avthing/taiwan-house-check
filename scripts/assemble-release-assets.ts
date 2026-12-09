@@ -22,9 +22,19 @@ import {
   generateSeasonalDistrictPriceFiles,
 } from './aggregate-district-prices.ts';
 import {
+  HSINCHU_CITY_BBOX as HSINCHU_CITY_ADDRESS_BBOX,
+  HSINCHU_CITY_DISTRICT_CODE_MAP,
+  HSINCHU_COUNTY_ADDRESS_HEADER_NAMES,
+  HSINCHU_COUNTY_BBOX as HSINCHU_COUNTY_ADDRESS_BBOX,
+  HSINCHU_COUNTY_DISTRICT_CODE_MAP,
+  KAOHSIUNG_BBOX as KAOHSIUNG_ADDRESS_BBOX,
+  KAOHSIUNG_DISTRICT_CODE_MAP,
   NEWTAIPEI_ADDRESS_HEADER_NAMES,
   NEWTAIPEI_BBOX as NEWTAIPEI_ADDRESS_BBOX,
   NEWTAIPEI_DISTRICT_CODE_MAP,
+  TAICHUNG_ADDRESS_HEADER_NAMES,
+  TAICHUNG_BBOX as TAICHUNG_ADDRESS_BBOX,
+  TAICHUNG_DISTRICT_CODE_MAP,
   TAINAN_ADDRESS_HEADER_NAMES,
   TAINAN_BBOX as TAINAN_ADDRESS_BBOX,
   TAINAN_DISTRICT_CODE_MAP,
@@ -47,7 +57,11 @@ import {
 } from './build-poi-layers.ts';
 import type { PoiCityBbox } from './build-poi-layers.ts';
 import {
+  HSINCHU_CITY_DISTRICT_SLUG_MAP,
+  HSINCHU_COUNTY_DISTRICT_SLUG_MAP,
+  KAOHSIUNG_DISTRICT_SLUG_MAP,
   NEWTAIPEI_DISTRICT_SLUG_MAP,
+  TAICHUNG_DISTRICT_SLUG_MAP,
   TAINAN_DISTRICT_SLUG_MAP,
   TAOYUAN_DISTRICT_SLUG_MAP,
   generateLocalPricePoints,
@@ -1151,6 +1165,8 @@ type GenericCityDescriptor = {
   poiBbox: PoiCityBbox;
   /** 新竹市專用：實價不分區，區界合併為單一 feature 的名稱。 */
   mergedBoundaryName?: string;
+  /** 門牌資料年代／覆蓋限制說明（臺中 110 年版命中率降級標示），附加於逐棟／評分／搜尋圖層說明。 */
+  hitRateNote?: string;
   boundaryAreaLabel: string;
   address?: {
     csvPath: string;
@@ -1162,6 +1178,14 @@ type GenericCityDescriptor = {
     indexVersion: string;
     spotCheck: { district: string; normRoad: string; suffix: string; cityName: string } | null;
     slugMap: Readonly<Record<string, string>>;
+    /** CSV 檔案編碼（新竹縣為 Big5）。 */
+    encoding?: string;
+    /** 額外合併的同格式 CSV（新竹市三檔）。 */
+    extraCsvPaths?: readonly string[];
+    /** 單一「地址」欄格式（新竹市）。 */
+    fullAddressColumn?: boolean;
+    /** 欄位標記編碼（新竹縣 I／G／H 代號）。 */
+    markerEncoding?: 'hsinchu-county';
   };
   /** 無門牌檔城市在 address-search 圖層標示的預定來源名稱（僅描述，不宣稱已取得）。 */
   addressUnavailableSourceName: string;
@@ -1414,6 +1438,25 @@ const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
     csvFilename: 'b_lvr_land_a.csv',
     poiBbox: TAICHUNG_BBOX,
     boundaryAreaLabel: '臺中市 29 行政區',
+    hitRateNote: '臺中市門牌原始檔為 110 年版（資料集 137998），近年新建物、新闢道路與門牌整編尚未收錄，逐棟命中率（72.71%）低於其他城市；未命中交易不以鄰近門牌猜測定位，一律不呈現，待取得新版門牌資料後更新。',
+    address: {
+      csvPath: 'data-incoming/taichung/address/taichung-address-110-02.csv',
+      districtCodeMap: TAICHUNG_DISTRICT_CODE_MAP,
+      bbox: TAICHUNG_ADDRESS_BBOX,
+      headerNames: TAICHUNG_ADDRESS_HEADER_NAMES,
+      sourceLabel: '臺中市政府民政局 臺中市門牌位置資料（110 年 2 月版，資料集 137998）',
+      source: {
+        sourceName: '臺中市政府民政局 臺中市門牌位置資料',
+        sourceUrl: 'https://data.gov.tw/dataset/137998',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: null,
+        sourceVersion: '110-02',
+      },
+      indexVersion: '20261209',
+      spotCheck: { district: '西屯區', normRoad: '臺灣大道3段', suffix: '99號', cityName: '臺中市' },
+      slugMap: TAICHUNG_DISTRICT_SLUG_MAP,
+    },
     addressUnavailableSourceName: '臺中市政府民政局 門牌位置資料（臺中市政府開放資料平臺）',
     youbikeSource: genericSourceYoubikeFeed,
     mrt: {
@@ -1542,6 +1585,23 @@ const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
     csvFilename: 'e_lvr_land_a.csv',
     poiBbox: KAOHSIUNG_BBOX,
     boundaryAreaLabel: '高雄市 38 行政區',
+    address: {
+      csvPath: 'data-incoming/kaohsiung/address/kaohsiung-address-115-06.csv',
+      districtCodeMap: KAOHSIUNG_DISTRICT_CODE_MAP,
+      bbox: KAOHSIUNG_ADDRESS_BBOX,
+      sourceLabel: '高雄市政府 高雄市門牌坐標資料（115 年 6 月版，資料集 177859）',
+      source: {
+        sourceName: '高雄市政府 高雄市門牌坐標資料-TWD97',
+        sourceUrl: 'https://data.gov.tw/dataset/177859',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: null,
+        sourceVersion: '115-06',
+      },
+      indexVersion: '20261209',
+      spotCheck: { district: '苓雅區', normRoad: '四維三路', suffix: '2號', cityName: '高雄市' },
+      slugMap: KAOHSIUNG_DISTRICT_SLUG_MAP,
+    },
     addressUnavailableSourceName: '高雄市政府 高雄市門牌位置資料（data.kcg.gov.tw，資料集 177859）',
     youbikeSource: genericSourceYoubikeFeed,
     mrt: {
@@ -1593,6 +1653,28 @@ const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
     poiBbox: HSINCHU_CITY_BBOX,
     mergedBoundaryName: '新竹市',
     boundaryAreaLabel: '新竹市全市（實價不分區，合併為單一範圍）',
+    address: {
+      csvPath: 'data-incoming/hsinchu-city/address/hsinchu-city-east.csv',
+      extraCsvPaths: [
+        'data-incoming/hsinchu-city/address/hsinchu-city-north.csv',
+        'data-incoming/hsinchu-city/address/hsinchu-city-xiangshan.csv',
+      ],
+      fullAddressColumn: true,
+      districtCodeMap: HSINCHU_CITY_DISTRICT_CODE_MAP,
+      bbox: HSINCHU_CITY_ADDRESS_BBOX,
+      sourceLabel: '新竹市政府 新竹市門牌位置資料（資料集 157547，東區／北區／香山區三檔合併；座標為人工參考點）',
+      source: {
+        sourceName: '新竹市政府 新竹市門牌位置資料',
+        sourceUrl: 'https://data.gov.tw/dataset/157547',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: null,
+        sourceVersion: '157547',
+      },
+      indexVersion: '20261209',
+      spotCheck: { district: '東區', normRoad: '中央路', suffix: '241號', cityName: '新竹市' },
+      slugMap: HSINCHU_CITY_DISTRICT_SLUG_MAP,
+    },
     addressUnavailableSourceName: '新竹市政府 新竹市門牌位置資料（新竹市政府開放資料平臺）',
     youbikeSource: genericSourceYoubikeFeed,
     mrt: {
@@ -1643,6 +1725,26 @@ const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
     csvFilename: 'j_lvr_land_a.csv',
     poiBbox: HSINCHU_COUNTY_BBOX,
     boundaryAreaLabel: '新竹縣 13 鄉鎮市',
+    address: {
+      csvPath: 'data-incoming/hsinchu-county/address/hsinchu-county-doorplate.csv',
+      districtCodeMap: HSINCHU_COUNTY_DISTRICT_CODE_MAP,
+      bbox: HSINCHU_COUNTY_ADDRESS_BBOX,
+      headerNames: HSINCHU_COUNTY_ADDRESS_HEADER_NAMES,
+      encoding: 'big5',
+      markerEncoding: 'hsinchu-county',
+      sourceLabel: '新竹縣政府民政處 新竹縣門牌位置資料（資料集 172380）',
+      source: {
+        sourceName: '新竹縣政府民政處 新竹縣門牌位置資料',
+        sourceUrl: 'https://data.gov.tw/dataset/172380',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: null,
+        sourceVersion: '172380',
+      },
+      indexVersion: '20261209',
+      spotCheck: { district: '竹北市', normRoad: '光明六路', suffix: '10號', cityName: '新竹縣' },
+      slugMap: HSINCHU_COUNTY_DISTRICT_SLUG_MAP,
+    },
     addressUnavailableSourceName: '新竹縣政府民政處 新竹縣門牌位置資料（新竹縣政府開放資料）',
     youbikeSource: genericSourceYoubikeFeed,
     mrt: {
@@ -1769,6 +1871,10 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       bbox: addressCfg.bbox,
       cityName,
       headerNames: addressCfg.headerNames,
+      encoding: addressCfg.encoding,
+      extraCsvPaths: addressCfg.extraCsvPaths,
+      fullAddressColumn: addressCfg.fullAddressColumn,
+      markerEncoding: addressCfg.markerEncoding,
     }
     : undefined;
 
@@ -1812,6 +1918,10 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       sourceLabel: addressCfg.sourceLabel,
       headerNames: addressCfg.headerNames,
       spotCheck: addressCfg.spotCheck,
+      encoding: addressCfg.encoding,
+      extraCsvPaths: addressCfg.extraCsvPaths?.map((p) => path.resolve(p)),
+      fullAddressColumn: addressCfg.fullAddressColumn,
+      markerEncoding: addressCfg.markerEncoding,
     })
     : null;
 
@@ -1831,6 +1941,9 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       districts: descriptor.districts,
       slugMap: addressCfg.slugMap,
       cityName,
+      mergedDistrict: descriptor.mergedBoundaryName
+        ? { label: descriptor.mergedBoundaryName, candidates: descriptor.districts }
+        : undefined,
     })
     : null;
 
@@ -1896,6 +2009,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       floodScenarios: WRA_GEN3_FLOOD_SCENARIOS,
       hazardUpdatedAt: null,
       tolerateMissingPoiLayers: descriptor.mrt.mode === 'skip',
+      mergedDistrictLabel: descriptor.mergedBoundaryName,
     })
     : null;
 
@@ -2217,7 +2331,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       status: priceSummary ? 'available' : 'unavailable',
       reason: priceSummary ? null : { code: 'missing-price-raw', message: '本機尚未取得實價登錄原始 CSV 或行政區界檔案。' },
       usageNotice: descriptor.mergedBoundaryName
-        ? '資料來源為內政部實價登錄、彙總為全市、僅供參考；以近 4 個完整季合併計算，已排除非住宅、純車位、純土地、窗口外舊交易、缺值與異常單價，不代表個別物件行情。新竹市實價登錄原始資料不含行政區欄位（全檔僅標示新竹市），且門牌資料尚未取得可供地理編碼分區，現階段僅提供全市一筆均價，不分東區、北區、香山區。'
+        ? '資料來源為內政部實價登錄、彙總為全市、僅供參考；以近 4 個完整季合併計算，已排除非住宅、純車位、純土地、窗口外舊交易、缺值與異常單價，不代表個別物件行情。新竹市實價登錄原始資料不含行政區欄位（全檔僅標示新竹市），區級均價無法分區計算，僅提供全市一筆均價；逐棟成交與逐棟評分已依門牌所屬行政區（東區、北區、香山區）歸類，行政區平均分以全市彙總呈現於行政區界圖層。'
         : '資料來源為內政部實價登錄、彙總為區級、僅供參考；以近 4 個完整季合併計算，已排除非住宅、純車位、純土地、窗口外舊交易、缺值與異常單價，不代表個別物件行情。',
       coverage: {
         area: descriptor.mergedBoundaryName ? '新竹市全市（單一彙總）' : descriptor.boundaryAreaLabel,
@@ -2237,12 +2351,12 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
       status: livabilitySummary ? 'available' : 'unavailable',
       reason: livabilitySummary ? null : noPricePointsReason,
-      usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${cityName}淹水潛勢原始檔尚未取得，淹水扣分未計入。`,
+      usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${ctx.floodSummaries ? `${cityName}淹水扣分已計入（水利署第三代淹水潛勢 24 小時 200／350／500／650mm 情境、深度 0.3m 以上）。` : `${cityName}淹水潛勢原始檔尚未取得，淹水扣分未計入。`}${descriptor.hitRateNote ? ` ${descriptor.hitRateNote}` : ''}`,
       coverage: {
         area: descriptor.boundaryAreaLabel,
         includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／嫌惡設施扣分）'],
         excludedCategories: [
-          '淹水扣分（原始檔未取得，未計分）',
+          ...(ctx.floodSummaries ? [] : ['淹水扣分（原始檔未取得，未計分）']),
           '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）',
           ...(descriptor.mrt.mode === 'skip' && descriptor.mrt.reasonCode === 'no-metro-system'
             ? ['捷運距離（無捷運系統，交通面向以公車與 YouBike 計分）']
@@ -2269,7 +2383,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
         includedCategories: ['近 4 季住宅成屋逐棟成交紀錄（依門牌正規化到號合併）', '逐棟環境參考分數與各面向細項'],
         excludedCategories: ['預售屋（區段門牌）', '非住宅／純車位／純土地', '異常單價（<15萬或>400萬／坪）', '交易編號／移轉編號／備註原文'],
         notes: pricePointsSummary
-          ? `近 4 季（${pricePointsSummary.stats.period}）命中 ${pricePointsSummary.stats.matchedRows} 筆（命中率 ${pricePointsSummary.stats.overallHitRateOverParseablePct}%），共 ${pricePointsSummary.stats.totalBuildings} 棟、單棟最多 ${pricePointsSummary.stats.maxTransactionsPerBuilding} 筆。`
+          ? `近 4 季（${pricePointsSummary.stats.period}）命中 ${pricePointsSummary.stats.matchedRows} 筆（命中率 ${pricePointsSummary.stats.overallHitRateOverParseablePct}%），共 ${pricePointsSummary.stats.totalBuildings} 棟、單棟最多 ${pricePointsSummary.stats.maxTransactionsPerBuilding} 筆。${descriptor.hitRateNote ? ` ${descriptor.hitRateNote}` : ''}`
           : null,
       },
       importedAt: pricePointsSummary ? importedAt : null,
@@ -2422,7 +2536,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
         includedCategories: ['行政區', '路街段', '巷弄號與定位座標（WGS84）'],
         excludedCategories: ['樓層與戶別', '交易價格與交易編號'],
         notes: addressStats
-          ? `收錄 ${addressStats.totalRoads} 條路街段、${addressStats.uniqueAddresses.toLocaleString('zh-TW')} 筆不重複門牌（TWD97 TM2 轉 WGS84，切分為 ${addressStats.shardCount} 個分檔）。`
+          ? `收錄 ${addressStats.totalRoads} 條路街段、${addressStats.uniqueAddresses.toLocaleString('zh-TW')} 筆不重複門牌（TWD97 TM2 轉 WGS84，切分為 ${addressStats.shardCount} 個分檔）。${descriptor.hitRateNote ? ` ${descriptor.hitRateNote}` : ''}`
           : null,
       },
       importedAt: addressStats ? importedAt : null,

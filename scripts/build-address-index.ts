@@ -1,7 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import {
   formatDisplayRoad,
@@ -95,7 +94,51 @@ export type AddressIndexOptions = {
     x: readonly string[];
     y: readonly string[];
   };
+  /** CSV 檔案編碼（新竹縣門牌 CSV 為 Big5，其餘預設 utf-8）。 */
+  encoding?: string;
+  /** 額外合併讀取的同格式 CSV（新竹市門牌分東區／北區／香山區三檔）。 */
+  extraCsvPaths?: readonly string[];
+  /** 門牌為單一「地址」欄（新竹市格式）：由完整地址拆解路名、巷、弄、號。 */
+  fullAddressColumn?: boolean;
+  /** 欄位標記編碼（新竹縣以 I／G／H 代號取代號／巷／弄單位）。 */
+  markerEncoding?: 'hsinchu-county';
 };
+
+/**
+ * 新竹縣門牌欄位標記編碼正規化：該系統（資料集 172380）以英文字母代號取代漢字單位——
+ * 「號」欄形如「139I-二樓」「147之1I-」（I 為號標記、橫線後為樓層）、「巷」欄形如「150G-」（G 為巷標記）、
+ * 「弄」欄形如「15H-」（H 為弄標記）。轉為標準寫法後再交既有正規化；不符格式者仍走標準解析（多為地段式門牌，將被排除）。
+ */
+export function normalizeHouseNumberForFormat(rawNumber: string, encoding?: 'hsinchu-county'): string | null {
+  if (encoding === 'hsinchu-county') {
+    const half = toHalfWidth(rawNumber ?? '').replace(/\s+/g, '');
+    const m = /^(\d+(?:之\d+)?)I(?:-.*)?$/.exec(half);
+    if (m) return normalizeHouseNumber(`${m[1]}號`);
+  }
+  return normalizeHouseNumber(rawNumber);
+}
+
+/** 巷欄標記編碼正規化（新竹縣「150G-」→「150巷」、「忠信五G-」→「忠信5巷」）。 */
+export function normalizeLaneForMarkerEncoding(rawLane: string, encoding?: 'hsinchu-county'): string {
+  const half = toHalfWidth(rawLane ?? '').replace(/\s+/g, '');
+  if (encoding === 'hsinchu-county') {
+    const m = /^(.+)G-$/.exec(half);
+    if (m) {
+      return `${m[1]}巷`.replace(/([一二三四五六七八九])巷$/, (_, d: string) => `${DOORPLATE_ZH_DIGITS[d] ?? d}巷`);
+    }
+  }
+  return half;
+}
+
+/** 弄欄標記編碼正規化（新竹縣「15H-」→「15弄」）。 */
+export function normalizeAlleyForMarkerEncoding(rawAlley: string, encoding?: 'hsinchu-county'): string {
+  const half = toHalfWidth(rawAlley ?? '').replace(/\s+/g, '');
+  if (encoding === 'hsinchu-county') {
+    const m = /^(.+)H-$/.exec(half);
+    if (m) return `${m[1]}弄`;
+  }
+  return half;
+}
 
 /** 新北門牌 CSV（data.ntpc.gov.tw）英文標頭別名。 */
 export const NEWTAIPEI_ADDRESS_HEADER_NAMES: NonNullable<AddressIndexOptions['headerNames']> = {
@@ -200,6 +243,236 @@ export const TAOYUAN_BBOX = {
   minLng: 120.95,
   maxLng: 121.51,
 } as const;
+
+/**
+ * 臺中市門牌代碼（鄉鎮市區代碼，7 碼）→ 行政區對照。
+ * 臺中門牌 CSV（資料集 137998，110 年版）不含區名欄位，本表以抽樣座標落點 7441 區界多邊形實測推導（2026-12-09，每代碼抽樣至多 40 點、多數決，邊界溢出至多 1 點）。
+ */
+export const TAICHUNG_DISTRICT_CODE_MAP: Readonly<Record<string, string>> = {
+  '6600100': '中區',
+  '6600200': '東區',
+  '6600300': '南區',
+  '6600400': '西區',
+  '6600500': '北區',
+  '6600600': '西屯區',
+  '6600700': '南屯區',
+  '6600800': '北屯區',
+  '6600900': '豐原區',
+  '6601000': '東勢區',
+  '6601100': '大甲區',
+  '6601200': '清水區',
+  '6601300': '沙鹿區',
+  '6601400': '梧棲區',
+  '6601500': '后里區',
+  '6601600': '神岡區',
+  '6601700': '潭子區',
+  '6601800': '大雅區',
+  '6601900': '新社區',
+  '6602000': '石岡區',
+  '6602100': '外埔區',
+  '6602200': '大安區',
+  '6602300': '烏日區',
+  '6602400': '大肚區',
+  '6602500': '龍井區',
+  '6602600': '霧峰區',
+  '6602700': '太平區',
+  '6602800': '大里區',
+  '6602900': '和平區',
+};
+
+/** 臺中市合理經緯度外框（與底圖裁切框一致）。 */
+export const TAICHUNG_BBOX = {
+  minLat: 23.98,
+  maxLat: 24.46,
+  minLng: 120.44,
+  maxLng: 121.47,
+} as const;
+
+/** 臺中門牌 CSV（資料集 137998）欄位標頭別名：路名欄為「街_路段」、座標欄帶 TWD97 前綴。 */
+export const TAICHUNG_ADDRESS_HEADER_NAMES: NonNullable<AddressIndexOptions['headerNames']> = {
+  district: ['鄉鎮市區代碼'],
+  road: ['街_路段'],
+  area: ['地區'],
+  lane: ['巷'],
+  alley: ['弄'],
+  number: ['號'],
+  x: ['TWD97橫坐標'],
+  y: ['TWD97縱坐標'],
+};
+
+/**
+ * 高雄市門牌代碼（鄉鎮市區代碼，7 碼）→ 行政區對照。
+ * 高雄門牌 CSV（資料集 177859）不含區名欄位，本表以抽樣座標落點 7441 區界多邊形實測推導（2026-12-09，每代碼抽樣至多 40 點、多數決，無衝突）。
+ */
+export const KAOHSIUNG_DISTRICT_CODE_MAP: Readonly<Record<string, string>> = {
+  '6400100': '鹽埕區',
+  '6400200': '鼓山區',
+  '6400300': '左營區',
+  '6400400': '楠梓區',
+  '6400500': '三民區',
+  '6400600': '新興區',
+  '6400700': '前金區',
+  '6400800': '苓雅區',
+  '6400900': '前鎮區',
+  '6401000': '旗津區',
+  '6401100': '小港區',
+  '6401200': '鳳山區',
+  '6401300': '林園區',
+  '6401400': '大寮區',
+  '6401500': '大樹區',
+  '6401600': '大社區',
+  '6401700': '仁武區',
+  '6401800': '鳥松區',
+  '6401900': '岡山區',
+  '6402000': '橋頭區',
+  '6402100': '燕巢區',
+  '6402200': '田寮區',
+  '6402300': '阿蓮區',
+  '6402400': '路竹區',
+  '6402500': '湖內區',
+  '6402600': '茄萣區',
+  '6402700': '永安區',
+  '6402800': '彌陀區',
+  '6402900': '梓官區',
+  '6403000': '旗山區',
+  '6403100': '美濃區',
+  '6403200': '六龜區',
+  '6403300': '甲仙區',
+  '6403400': '杉林區',
+  '6403500': '內門區',
+  '6403600': '茂林區',
+  '6403700': '桃源區',
+  '6403800': '那瑪夏區',
+};
+
+/** 高雄市合理經緯度外框（與底圖裁切框一致）。 */
+export const KAOHSIUNG_BBOX = {
+  minLat: 22.44,
+  maxLat: 23.5,
+  minLng: 120.15,
+  maxLng: 121.07,
+} as const;
+
+/**
+ * 新竹縣門牌代碼（鄉鎮市區代碼，7 碼）→ 鄉鎮市對照。
+ * 新竹縣門牌 CSV（資料集 172380，Big5）不含鄉鎮市名欄位，本表以抽樣座標落點 7441 區界多邊形實測推導（2026-12-09，每代碼抽樣至多 40 點、多數決，無衝突）。
+ */
+export const HSINCHU_COUNTY_DISTRICT_CODE_MAP: Readonly<Record<string, string>> = {
+  '1000401': '竹北市',
+  '1000402': '竹東鎮',
+  '1000403': '新埔鎮',
+  '1000404': '關西鎮',
+  '1000405': '湖口鄉',
+  '1000406': '新豐鄉',
+  '1000407': '芎林鄉',
+  '1000408': '橫山鄉',
+  '1000409': '北埔鄉',
+  '1000410': '寶山鄉',
+  '1000411': '峨眉鄉',
+  '1000412': '尖石鄉',
+  '1000413': '五峰鄉',
+};
+
+/** 新竹縣合理經緯度外框（與底圖裁切框一致）。 */
+export const HSINCHU_COUNTY_BBOX = {
+  minLat: 24.41,
+  maxLat: 24.96,
+  minLng: 120.91,
+  maxLng: 121.43,
+} as const;
+
+/** 新竹縣門牌 CSV（資料集 172380）欄位標頭別名：路名欄為「街或路段」。 */
+export const HSINCHU_COUNTY_ADDRESS_HEADER_NAMES: NonNullable<AddressIndexOptions['headerNames']> = {
+  district: ['鄉鎮市區代碼'],
+  road: ['街或路段'],
+  area: ['地區'],
+  lane: ['巷'],
+  alley: ['弄'],
+  number: ['號'],
+  x: ['橫座標'],
+  y: ['縱座標'],
+};
+
+/**
+ * 新竹市門牌代碼（鄉鎮市區代碼，7 碼）→ 行政區對照。
+ * 新竹市門牌 CSV（資料集 157547）以抽樣座標落點 7441 區界多邊形實測推導（2026-12-09，無衝突）。
+ */
+export const HSINCHU_CITY_DISTRICT_CODE_MAP: Readonly<Record<string, string>> = {
+  '1001801': '東區',
+  '1001802': '北區',
+  '1001803': '香山區',
+};
+
+/** 新竹市合理經緯度外框（與底圖裁切框一致）。 */
+export const HSINCHU_CITY_BBOX = {
+  minLat: 24.7,
+  maxLat: 24.87,
+  minLng: 120.86,
+  maxLng: 121.05,
+} as const;
+
+const DOORPLATE_ZH_DIGITS: Readonly<Record<string, string>> = {
+  '一': '1', '二': '2', '三': '3', '四': '4', '五': '5',
+  '六': '6', '七': '7', '八': '8', '九': '9',
+};
+
+/**
+ * 拆解單一欄位完整門牌地址（新竹市門牌格式，如「中華路四段226巷12號」「三民路2巷9號二樓」）
+ * 為路名、巷、弄、號。樓層與地下層尾綴先剝除（同棟同號只留門牌點），命名巷的中文數字比照交易地址正規化。
+ * 無法拆解（無門牌號或無路名）回傳 null，不猜測。
+ */
+export function parseDoorplateFullAddress(rawAddress: string): {
+  roadRaw: string;
+  lane: string;
+  alley: string;
+  houseNumber: string;
+} | null {
+  let s = toHalfWidth(rawAddress ?? '').replace(/\s+/g, '').replace(/台/g, '臺');
+  if (!s) return null;
+  s = normalizeSectionDigits(s);
+  // 剝除地下層與樓層尾綴（如「373號地下一層之2」「9號二樓」）
+  s = s.replace(/(號(?:之\d+)?)地下.*$/, '$1');
+  s = s.replace(/(號(?:之\d+)?)(?:地下)?[一二三四五六七八九十\d]+樓.*$/, '$1');
+
+  const numMatch = /^(.+?)(\d+(?:之\d+)?號(?:之\d+)?)$/.exec(s);
+  if (!numMatch) return null;
+  const houseNumber = normalizeHouseNumber(numMatch[2]);
+  if (!houseNumber) return null;
+
+  let rest = numMatch[1];
+  let alley = '';
+  const alleyMatch = /^(.+?)(\d+弄)$/.exec(rest);
+  if (alleyMatch) {
+    rest = alleyMatch[1];
+    alley = alleyMatch[2];
+  }
+  let lane = '';
+  const laneMatch = /^(.+?)((?:\d+|[^\d路街道巷]{1,6})巷)$/.exec(rest);
+  if (laneMatch) {
+    rest = laneMatch[1];
+    lane = laneMatch[2].replace(/([一二三四五六七八九])巷$/, (_, d: string) => `${DOORPLATE_ZH_DIGITS[d] ?? d}巷`);
+  }
+  const roadRaw = rest.trim();
+  if (!roadRaw) return null;
+  return { roadRaw, lane, alley, houseNumber };
+}
+
+/** 以指定編碼串流逐行讀取 CSV（支援 Big5 等 TextDecoder 編碼，預設 utf-8）。 */
+export async function* iterateDecodedCsvLines(csvPath: string, encoding = 'utf-8'): AsyncGenerator<string> {
+  const decoder = new TextDecoder(encoding);
+  let buf = '';
+  for await (const chunk of createReadStream(csvPath)) {
+    buf += decoder.decode(chunk as Buffer, { stream: true });
+    let idx = buf.indexOf('\n');
+    while (idx >= 0) {
+      yield buf.slice(0, idx).replace(/\r$/, '');
+      buf = buf.slice(idx + 1);
+      idx = buf.indexOf('\n');
+    }
+  }
+  buf += decoder.decode();
+  if (buf) yield buf.replace(/\r$/, '');
+}
 
 export const ADDRESS_SHARD_COUNT = 64;
 
@@ -342,11 +615,6 @@ export async function buildTaipeiAddressIndex(
     }
     return -1;
   };
-  const rl = readline.createInterface({
-    input: createReadStream(csvPath, { encoding: 'utf8' }),
-    crlfDelay: Infinity,
-  });
-
   // roadKey ("信義區|市府路") -> { district, displayRoad, normRoad, entries: Map<suffix, [lng, lat]> }
   const roadMap = new Map<string, {
     district: string;
@@ -355,75 +623,97 @@ export async function buildTaipeiAddressIndex(
     entries: Map<string, [number, number]>;
   }>();
 
-  let isHeader = true;
-  let idxDist = 1;
-  let idxRoad = 4;
-  let idxArea = 5;
-  let idxLane = 6;
-  let idxAlley = 7;
-  let idxNum = 8;
-  let idxX = 9;
-  let idxY = 10;
-
   let totalRawRows = 0;
   let excludedInvalidCoord = 0;
   let excludedOutsideTaipeiBbox = 0;
   let excludedMissingRoadOrNumber = 0;
 
-  for await (const rawLine of rl) {
-    const line = isHeader ? rawLine.replace(/^\uFEFF/, '') : rawLine;
-    if (!line.trim()) continue;
-    const cols = parseSimpleCsvLine(line);
-    if (isHeader) {
-      isHeader = false;
-      idxDist = findColumn(cols, '鄉鎮市區代碼', headerNames?.district);
-      idxRoad = findColumn(cols, '街路段', headerNames?.road);
-      idxArea = findColumn(cols, '地區', headerNames?.area);
-      idxLane = findColumn(cols, '巷', headerNames?.lane);
-      idxAlley = findColumn(cols, '弄', headerNames?.alley);
-      idxNum = findColumn(cols, '號', headerNames?.number);
-      idxX = findColumn(cols, '橫座標', headerNames?.x);
-      idxY = findColumn(cols, '縱座標', headerNames?.y);
-      continue;
-    }
+  const encoding = options.encoding ?? 'utf-8';
+  const fullAddressColumn = options.fullAddressColumn ?? false;
+  const csvPaths = [csvPath, ...(options.extraCsvPaths ?? [])];
 
-    totalRawRows += 1;
-    const district = districtCodeMap[cols[idxDist] ?? ''];
-    const rawRoad = (cols[idxRoad] || cols[idxArea] || '').trim();
-    const normNum = normalizeHouseNumber(cols[idxNum] ?? '');
-    if (!district || !rawRoad || !normNum) {
-      excludedMissingRoadOrNumber += 1;
-      continue;
-    }
+  for (const filePath of csvPaths) {
+    let isHeader = true;
+    let idxDist = 1;
+    let idxRoad = 4;
+    let idxArea = 5;
+    let idxLane = 6;
+    let idxAlley = 7;
+    let idxNum = 8;
+    let idxX = 9;
+    let idxY = 10;
+    let idxAddr = -1;
 
-    const x = Number(cols[idxX]);
-    const y = Number(cols[idxY]);
-    if (!Number.isFinite(x) || !Number.isFinite(y) || x <= 0 || y <= 0) {
-      excludedInvalidCoord += 1;
-      continue;
-    }
+    for await (const rawLine of iterateDecodedCsvLines(filePath, encoding)) {
+      const line = isHeader ? rawLine.replace(/^\uFEFF/, '') : rawLine;
+      if (!line.trim()) continue;
+      const cols = parseSimpleCsvLine(line);
+      if (isHeader) {
+        isHeader = false;
+        idxDist = findColumn(cols, '鄉鎮市區代碼', headerNames?.district);
+        idxRoad = findColumn(cols, '街路段', headerNames?.road);
+        idxArea = findColumn(cols, '地區', headerNames?.area);
+        idxLane = findColumn(cols, '巷', headerNames?.lane);
+        idxAlley = findColumn(cols, '弄', headerNames?.alley);
+        idxNum = findColumn(cols, '號', headerNames?.number);
+        idxX = findColumn(cols, '橫座標', headerNames?.x);
+        idxY = findColumn(cols, '縱座標', headerNames?.y);
+        idxAddr = cols.indexOf('地址');
+        continue;
+      }
 
-    const { lng, lat } = twd97Tm2ToWgs84(x, y);
-    if (!isInsideBbox(lng, lat, bbox)) {
-      excludedOutsideTaipeiBbox += 1;
-      continue;
-    }
+      totalRawRows += 1;
+      const district = districtCodeMap[cols[idxDist] ?? ''];
+      let rawRoad = '';
+      let lane = '';
+      let alley = '';
+      let normNum: string | null = null;
+      if (fullAddressColumn) {
+        const parsed = idxAddr >= 0 ? parseDoorplateFullAddress(cols[idxAddr] ?? '') : null;
+        if (parsed) {
+          rawRoad = parsed.roadRaw;
+          lane = parsed.lane;
+          alley = parsed.alley;
+          normNum = parsed.houseNumber;
+        }
+      } else {
+        rawRoad = (cols[idxRoad] || cols[idxArea] || '').trim();
+        lane = normalizeLaneForMarkerEncoding(cols[idxLane] ?? '', options.markerEncoding);
+        alley = normalizeAlleyForMarkerEncoding(cols[idxAlley] ?? '', options.markerEncoding);
+        normNum = normalizeHouseNumberForFormat(cols[idxNum] ?? '', options.markerEncoding);
+      }
+      if (!district || !rawRoad || !normNum) {
+        excludedMissingRoadOrNumber += 1;
+        continue;
+      }
 
-    const displayRoad = formatDisplayRoad(rawRoad).replace(/台/g, '臺');
-    const normRoad = normalizeSectionDigits(toHalfWidth(displayRoad).replace(/\s+/g, '')).replace(/台/g, '臺');
-    const lane = toHalfWidth(cols[idxLane] ?? '').replace(/\s+/g, '');
-    const alley = toHalfWidth(cols[idxAlley] ?? '').replace(/\s+/g, '');
-    const suffix = `${lane}${alley}${normNum}`;
+      const x = Number(cols[idxX]);
+      const y = Number(cols[idxY]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x <= 0 || y <= 0) {
+        excludedInvalidCoord += 1;
+        continue;
+      }
 
-    const roadKey = `${district}|${normRoad}`;
-    let bucket = roadMap.get(roadKey);
-    if (!bucket) {
-      bucket = { district, displayRoad, normRoad, entries: new Map() };
-      roadMap.set(roadKey, bucket);
-    }
-    // 同一棟建築門牌去重，只留第一筆有效點
-    if (!bucket.entries.has(suffix)) {
-      bucket.entries.set(suffix, [lng, lat]);
+      const { lng, lat } = twd97Tm2ToWgs84(x, y);
+      if (!isInsideBbox(lng, lat, bbox)) {
+        excludedOutsideTaipeiBbox += 1;
+        continue;
+      }
+
+      const displayRoad = formatDisplayRoad(rawRoad).replace(/台/g, '臺');
+      const normRoad = normalizeSectionDigits(toHalfWidth(displayRoad).replace(/\s+/g, '')).replace(/台/g, '臺');
+      const suffix = `${lane}${alley}${normNum}`;
+
+      const roadKey = `${district}|${normRoad}`;
+      let bucket = roadMap.get(roadKey);
+      if (!bucket) {
+        bucket = { district, displayRoad, normRoad, entries: new Map() };
+        roadMap.set(roadKey, bucket);
+      }
+      // 同一棟建築門牌去重，只留第一筆有效點
+      if (!bucket.entries.has(suffix)) {
+        bucket.entries.set(suffix, [lng, lat]);
+      }
     }
   }
 

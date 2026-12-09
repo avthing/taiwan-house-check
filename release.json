@@ -39,11 +39,11 @@
     {
       "id": "taichung",
       "releaseId": "taichung-20261206",
-      "publicBundleMaxBytes": 70254592,
+      "publicBundleMaxBytes": 132120576,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taichung-20261206/taichung-20261206-public.tar.gz",
-        "sha256": "e7a5bd18a2516358fec0d43434afea23b23c53146ae51ab0d8b607bca38223a3",
-        "bytes": 43226919
+        "sha256": "56bd6896159a4e0cd90562a364859cb5dcc0c6f6dbffabee4cb7417308e8b1e5",
+        "bytes": 50978947
       }
     },
     {
@@ -59,31 +59,31 @@
     {
       "id": "kaohsiung",
       "releaseId": "kaohsiung-20261206",
-      "publicBundleMaxBytes": 126877696,
+      "publicBundleMaxBytes": 200278016,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-kaohsiung-20261206/kaohsiung-20261206-public.tar.gz",
-        "sha256": "8303531dd962980ac276db28de5c6c0ed8d98c4d00b7293be3303c20cd01d6a8",
-        "bytes": 75330396
+        "sha256": "de8549d83516542cd75c72bed36500ba816cbf24a89881426b96389ca2b0201c",
+        "bytes": 83704289
       }
     },
     {
       "id": "hsinchucity",
       "releaseId": "hsinchucity-20261206",
-      "publicBundleMaxBytes": 12582912,
+      "publicBundleMaxBytes": 23068672,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-hsinchucity-20261206/hsinchucity-20261206-public.tar.gz",
-        "sha256": "faab359a61c45bced7c90fdd8bea97388ccff79912f0aab3c751a0a9f9c6ecf2",
-        "bytes": 8865684
+        "sha256": "0c5ca4f9039782a65782bb924769c8d2e3817c066268207307ef173f0231b36c",
+        "bytes": 10031158
       }
     },
     {
       "id": "hsinchucounty",
       "releaseId": "hsinchucounty-20261206",
-      "publicBundleMaxBytes": 42991616,
+      "publicBundleMaxBytes": 65011712,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-hsinchucounty-20261206/hsinchucounty-20261206-public.tar.gz",
-        "sha256": "ad127276fe0a71363fec82801315d85e994c0f27cdc7a176c83e64fc0fb5f5b0",
-        "bytes": 30227120
+        "sha256": "046adaecd180761b03b2f3696c135809694a8711331d7231b52bfbdcab48ecb4",
+        "bytes": 32355214
       }
     },
     {
