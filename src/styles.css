@@ -823,6 +823,117 @@ button:disabled {
   background: var(--surface-muted);
 }
 
+/* 位置評分模式切換鈕（回到城市鈕下方） */
+.location-score-btn {
+  position: absolute;
+  top: 3.15rem;
+  right: 3.25rem;
+  z-index: 10;
+  padding: 0.48rem 0.78rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.location-score-btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+.location-score-btn.is-active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+/* 位置評分模式提示條 */
+.location-mode-hint {
+  position: absolute;
+  top: 4.35rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  max-width: min(92vw, 560px);
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(3, 105, 161, 0.94);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(21, 59, 67, 0.25);
+  pointer-events: none;
+}
+
+/* 位置評分圖釘（與紅色搜尋圖釘區分，用專注模式的藍色） */
+.location-score-pin {
+  width: 24px;
+  height: 24px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: #0284c7;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.location-score-pin::after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffffff;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* 位置評分面板：「無成交紀錄」標示與狀態文字 */
+.location-score-notice {
+  margin: 0 0 0.85rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #bae6fd;
+  border-radius: 0.5rem;
+  background: #f0f9ff;
+  color: #075985;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.location-score-state {
+  margin: 0 0 0.85rem;
+  font-size: 0.88rem;
+  color: var(--text-muted, #546e7a);
+}
+.location-score-state.is-outside,
+.location-score-state.is-error {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #fecaca;
+  border-radius: 0.5rem;
+  background: #fef2f2;
+  color: #991b1b;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.location-score-unscored {
+  margin: 0 0 0.85rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface-muted);
+}
+.location-score-unscored-title {
+  margin: 0 0 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.location-score-unscored-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
 /* 左下角精簡浮動狀態（置於歸屬列上方，絕不遮擋右下歸屬） */
 .map-bottom-hud {
   position: absolute;
@@ -2207,6 +2318,14 @@ button:disabled {
   .reset-view-btn {
     top: 4.1rem;
     right: 0.65rem;
+  }
+  .location-score-btn {
+    top: 6.55rem;
+    right: 0.65rem;
+  }
+  .location-mode-hint {
+    top: 7.6rem;
+    font-size: 0.78rem;
   }
   .map-bottom-hud.has-drawer-open {
     left: calc(var(--rail-width) + 0.5rem);

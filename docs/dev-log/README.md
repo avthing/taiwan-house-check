@@ -19,6 +19,10 @@
 - 已合併並驗證（2026-12-09，分支 `feat/combined-delivery`）：七市＋專注模式兩包合併（零文字衝突），typecheck 通過、219/219 測試全過、九市 Worker 冒煙通過，合併版已部署至預覽站 `taiwan-house-check-preview`（僅雙北資料），紀錄見 `2026-12-09/merge-combined-delivery.md`。待 Barry 上傳七市 Release 並將本分支合入 main。
 - 已完成並驗證（2026-12-09，分支 `feat/poi-icons-nimby`）：嫌惡設施九市補齊（高壓電塔、污水廠、掩埋場、瓦斯槽、納骨塔、變電所補漏、矯正機關、機場；九市 1,006→13,460 筆）＋評分重算（機場／矯正機關不計分）＋九市公開包重組；POI 24 子類別專屬 pictogram、圖示自 zoom 13 起取代圓點、圖例同步顯示圖示。typecheck 通過、222/222 測試全過、九市閘門與冒煙通過，紀錄見 `2026-12-09/poi-icons-nimby-expansion.md`。待 Barry 以新包更新九市 Release（含雙北既有 Release 資產置換）。
 - 已完成並驗證（2026-12-09，分支 `feat/poi-icons-nimby` 續）：高壓電塔輕級距＋嫌惡分組計算（Barry 拍板：電塔 ≤100m −8／≤300m −4／≤500m −1，與標準組分開計算、合計上限 −15），四市逐棟分數與區平均重算、四包重組並更新 `release.json`。typecheck 通過、227/227 測試全過、33,165 棟全量公式一致性與 20 棟獨立抽驗全過，紀錄見 `2026-12-09/nimby-tower-light-tier.md`。待 Barry 換上四包新資產（臺北、新北、桃園、臺南）後 push。
+- 已完成並驗證（2026-12-09，分支 `feat/address-env-score`）：新功能「地址環境評分」— 任意地址（離線門牌）或地圖任意點（位置評分模式）即時算環境分數，不依賴成交紀錄；量測邏輯收斂為建置端／前端共用模組 `src/locationMeasure.ts`，一致性測試以真實 release 資料抽驗三市 6 棟＋1 棟淹水扣分建物逐欄位全等。typecheck 通過、247/247 測試全過，新版已部署預覽站 `taiwan-house-check-preview` 並 curl 冒煙通過（九市 manifest 200、未知 503、Range 206），紀錄見 `2026-12-09/address-env-score.md`。待 Barry 實看預覽站後合入 main；正式站未動。
+- 已完成並驗證（2026-12-09，分支 `feat/flood-layers`，於隔離 clone 開發）：八市水利署第三代淹水潛勢圖層接入（24h 四情境 200/350/500/650、深度 0.3m 起、扣分 8/12/16/20＋深度加成、cap −20）＋三市評分重算＋八個公開包重組，紀錄見 `2026-12-09/flood-layers-eight-cities.md`。
+- 已合併並驗證（2026-12-09，分支 `feat/combined-2`）：地址環境評分＋八市淹水兩包合併（零文字衝突，熱區 `build-livability-scores.ts` 自動合併後逐處人工核對語意），typecheck 通過、256/256 測試全過、淹水接入後一致性複驗 5/5、九包閘門違規 0，合併版已部署預覽站 `taiwan-house-check-preview`（九市皆含淹水資料），紀錄見 `2026-12-09/merge-combined-2.md`。待 Barry 先換八個 Release 資產、再將本分支合入 main。
+- 收尾小修完成（2026-12-09，分支 `feat/combined-2`）：合併回報列的兩件待辦已修 — 一致性測試淹水斷言改資料驅動（依各市 manifest 判斷，新舊兩種 dist 全套各 256/256 通過）、位置評分淹水資料日期改讀各市 manifest 來源日期（第三代各市為 null 不顯示，不再寫死臺北的 2023-12-31）；預覽站已以修正版重新部署驗證，紀錄見 `2026-12-09/combined-2-followup-fixes.md`。
 - 進行中：無。
 - 未開始：無（多城市九市實作已全數完成，待上傳 Release 與合入 main）。
 - 延後：上線、CI 部署、免費額度驗證（見 `scaffold-and-cicd` 備註）。

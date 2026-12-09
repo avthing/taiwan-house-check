@@ -2,16 +2,25 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  NIMBY_TOWER_SUBCATEGORY,
   buildLivabilityScore,
-  floodDeduction,
 } from '../src/livabilityScore.ts';
 import type {
   BuildingLivabilityScore,
   LivabilityMeasurements,
 } from '../src/livabilityScore.ts';
-import { pointInRing } from './read-taipei-districts.ts';
+import {
+  NIMBY_DISPLAY_ONLY_SUBCATEGORIES,
+  createLocationMeasurer,
+  haversineMeters,
+} from '../src/locationMeasure.ts';
+import type {
+  FloodScenarioGeoJson,
+  LocationMeasurer,
+  PoiLayerData,
+} from '../src/locationMeasure.ts';
 import { TAIPEI_FLOOD_SCENARIOS } from './convert-flood-kml.ts';
+
+export { NIMBY_DISPLAY_ONLY_SUBCATEGORIES };
 
 /**
  * 建物生活機能評分建置（livability-categories-score 任務 3.2）。
@@ -23,148 +32,8 @@ import { TAIPEI_FLOOD_SCENARIOS } from './convert-flood-kml.ts';
  * 逐棟分數只存在 local-only 檔案內，絕不寫入公開檔案。
  */
 
-type PoiPoint = {
-  name: string;
-  subcategory: string;
-  lng: number;
-  lat: number;
-};
-
-type PoiLayerData = {
-  points: PoiPoint[];
-  updatedAt: string | null;
-};
-
-const EARTH_RADIUS_M = 6_371_000;
-
-export function haversineM(lng1: number, lat1: number, lng2: number, lat2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
-}
-
-/** 格網索引（0.005° ≈ 500m 級），供最近點與半徑計數查詢。 */
-const GRID_CELL_DEG = 0.005;
-const GRID_MIN_CELL_M = 480; // 保守下限：緯度 25° 附近 0.005° 經度寬 ≈ 504m、緯度高 ≈ 556m
-
-class PoiGrid {
-  private cells = new Map<string, PoiPoint[]>();
-
-  constructor(points: readonly PoiPoint[]) {
-    for (const p of points) {
-      const key = `${Math.floor(p.lng / GRID_CELL_DEG)},${Math.floor(p.lat / GRID_CELL_DEG)}`;
-      const bucket = this.cells.get(key);
-      if (bucket) bucket.push(p);
-      else this.cells.set(key, [p]);
-    }
-  }
-
-  private cellPoints(cx: number, cy: number): readonly PoiPoint[] {
-    return this.cells.get(`${cx},${cy}`) ?? [];
-  }
-
-  /** 最近點查詢：由近而遠逐圈擴張，直到下一個未搜圈的理論最近距離已大於目前最佳。 */
-  nearest(lng: number, lat: number): { point: PoiPoint; distanceM: number } | null {
-    const cx = Math.floor(lng / GRID_CELL_DEG);
-    const cy = Math.floor(lat / GRID_CELL_DEG);
-    let best: PoiPoint | null = null;
-    let bestD = Number.POSITIVE_INFINITY;
-    const MAX_RING = 60;
-    for (let ring = 0; ring <= MAX_RING; ring += 1) {
-      for (let dx = -ring; dx <= ring; dx += 1) {
-        for (let dy = -ring; dy <= ring; dy += 1) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
-          for (const p of this.cellPoints(cx + dx, cy + dy)) {
-            const d = haversineM(lng, lat, p.lng, p.lat);
-            if (d < bestD) {
-              bestD = d;
-              best = p;
-            }
-          }
-        }
-      }
-      if (best && bestD <= ring * GRID_MIN_CELL_M) break;
-      if (ring === MAX_RING) break;
-    }
-    return best ? { point: best, distanceM: bestD } : null;
-  }
-
-  /** 半徑內計數（以包圍盒圈格再逐點驗距離）。 */
-  countWithin(lng: number, lat: number, radiusM: number): number {
-    const dLat = radiusM / 111_320;
-    const dLng = radiusM / (111_320 * Math.cos((lat * Math.PI) / 180));
-    const minCx = Math.floor((lng - dLng) / GRID_CELL_DEG);
-    const maxCx = Math.floor((lng + dLng) / GRID_CELL_DEG);
-    const minCy = Math.floor((lat - dLat) / GRID_CELL_DEG);
-    const maxCy = Math.floor((lat + dLat) / GRID_CELL_DEG);
-    let count = 0;
-    for (let cx = minCx; cx <= maxCx; cx += 1) {
-      for (let cy = minCy; cy <= maxCy; cy += 1) {
-        for (const p of this.cellPoints(cx, cy)) {
-          if (haversineM(lng, lat, p.lng, p.lat) <= radiusM) count += 1;
-        }
-      }
-    }
-    return count;
-  }
-}
-
-type FloodPolygonIndex = {
-  scenarioKey: string;
-  depthLevel: string;
-  minDepthCm: number;
-  polygons: { bbox: [number, number, number, number]; rings: [number, number][][] }[];
-};
-
-function buildFloodIndex(
-  scenarioKey: string,
-  geojson: { features: { properties: { depthLevel: string; minDepthCm: number }; geometry: { type: string; coordinates: [number, number][][][] } }[] },
-): FloodPolygonIndex[] {
-  return geojson.features.map((feature) => {
-    const polygons = feature.geometry.coordinates.map((polygon) => {
-      let minLng = Infinity;
-      let minLat = Infinity;
-      let maxLng = -Infinity;
-      let maxLat = -Infinity;
-      for (const ring of polygon) {
-        for (const [x, y] of ring) {
-          if (x < minLng) minLng = x;
-          if (x > maxLng) maxLng = x;
-          if (y < minLat) minLat = y;
-          if (y > maxLat) maxLat = y;
-        }
-      }
-      return { bbox: [minLng, minLat, maxLng, maxLat] as [number, number, number, number], rings: polygon };
-    });
-    return {
-      scenarioKey,
-      depthLevel: feature.properties.depthLevel,
-      minDepthCm: feature.properties.minDepthCm,
-      polygons,
-    };
-  });
-}
-
-function pointInIndexedPolygon(lng: number, lat: number, index: FloodPolygonIndex): boolean {
-  for (const poly of index.polygons) {
-    const [minLng, minLat, maxLng, maxLat] = poly.bbox;
-    if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) continue;
-    const rings = poly.rings;
-    if (rings.length === 0 || !pointInRing([lng, lat], rings[0])) continue;
-    let inHole = false;
-    for (let h = 1; h < rings.length; h += 1) {
-      if (pointInRing([lng, lat], rings[h])) {
-        inHole = true;
-        break;
-      }
-    }
-    if (!inHole) return true;
-  }
-  return false;
-}
+/** 距離函式已收斂至 src/locationMeasure.ts，此處保留舊名轉出供既有引用使用。 */
+export const haversineM = haversineMeters;
 
 async function loadPoiLayer(
   poiDir: string,
@@ -194,34 +63,21 @@ async function loadPoiLayer(
   };
 }
 
-/** 僅圖層呈現、不計入嫌惡扣分的子類別（nimby-facilities-expansion spec 決策 1 方案 A）。 */
-export const NIMBY_DISPLAY_ONLY_SUBCATEGORIES = new Set(['機場', '矯正機關']);
-
 export type LivabilityBuildContext = {
-  mrtGrid: PoiGrid;
-  busGrid: PoiGrid;
-  storeGrid: PoiGrid;
-  hospitalGrid: PoiGrid;
-  clinicGrid: PoiGrid;
-  parkGrid: PoiGrid;
-  /** 嫌惡計分標準組（高壓電塔以外）格網。 */
-  nimbyGrid: PoiGrid;
-  /** 嫌惡計分高壓電塔組格網（輕級距，2026-12-09 Barry 拍板分組計算）。 */
-  nimbyTowerGrid: PoiGrid;
-  floodIndexes: FloodPolygonIndex[];
-  updatedAt: {
-    transit: string | null;
-    living: string | null;
-    medical: string | null;
-    park: string | null;
-    hazard: string | null;
-    nimby: string | null;
-  };
+  /** 共用量測器（src/locationMeasure.ts；與前端即時評分同一套實作）。 */
+  measurer: LocationMeasurer;
+  updatedAt: LocationMeasurer['updatedAt'];
 };
 
 export async function loadLivabilityContext(
   releaseDataDir: string,
-  options: { includeFlood?: boolean; hazardUpdatedAt?: string | null; tolerateMissingPoiLayers?: boolean } = {},
+  options: {
+    includeFlood?: boolean;
+    hazardUpdatedAt?: string | null;
+    tolerateMissingPoiLayers?: boolean;
+    /** 淹水情境檔清單（僅需 outputFilename）；未指定時用臺北 KML 情境組，第三代城市傳 WRA_GEN3_FLOOD_SCENARIOS。 */
+    floodScenarios?: readonly { outputFilename: string }[];
+  } = {},
 ): Promise<LivabilityBuildContext> {
   const poiDir = path.join(releaseDataDir, 'poi');
   const tolerateMissing = options.tolerateMissingPoiLayers ?? false;
@@ -236,135 +92,33 @@ export async function loadLivabilityContext(
   ]);
 
   const includeFlood = options.includeFlood ?? true;
-  const floodIndexes: FloodPolygonIndex[] = [];
+  const floodScenarios: { scenarioKey: string; geojson: FloodScenarioGeoJson }[] = [];
   if (includeFlood) {
-    for (const spec of TAIPEI_FLOOD_SCENARIOS) {
+    for (const spec of options.floodScenarios ?? TAIPEI_FLOOD_SCENARIOS) {
       const scenarioKey = spec.outputFilename.replace(/^flood-/, '').replace(/\.geojson$/, '');
-      const geojson = JSON.parse(await readFile(path.join(releaseDataDir, spec.outputFilename), 'utf8'));
-      floodIndexes.push(...buildFloodIndex(scenarioKey, geojson));
+      const geojson = JSON.parse(await readFile(path.join(releaseDataDir, spec.outputFilename), 'utf8')) as FloodScenarioGeoJson;
+      floodScenarios.push({ scenarioKey, geojson });
     }
   }
 
-  return {
-    mrtGrid: new PoiGrid(mrt.points),
-    busGrid: new PoiGrid(bus.points),
-    storeGrid: new PoiGrid(stores.points),
-    hospitalGrid: new PoiGrid(medical.points.filter((p) => p.subcategory === '醫院')),
-    clinicGrid: new PoiGrid(medical.points.filter((p) => p.subcategory !== '醫院')),
-    parkGrid: new PoiGrid(parks.points),
-    // 計分範圍依 nimby-facilities-expansion spec 決策 1 方案 A：高共識污染／安全／殯葬類計入扣分；
-    // 機場與矯正機關僅圖層呈現、不計入嫌惡扣分（2026-12-09 補齊時一併排除，避免分數無聲變動）。
-    // 2026-12-09 Barry 拍板分組計算：高壓電塔拆為輕級距組，其餘計分設施為標準組，
-    // 兩組各查級距後相加、合計上限 −15（公式在 src/livabilityScore.ts 的 nimbyGroupedDeduction）。
-    nimbyGrid: new PoiGrid(
-      [
-        ...fuel.points,
-        ...nimbyFacilities.points.filter((p) => !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory)),
-      ].filter((p) => p.subcategory !== NIMBY_TOWER_SUBCATEGORY),
-    ),
-    nimbyTowerGrid: new PoiGrid(
-      nimbyFacilities.points.filter(
-        (p) => p.subcategory === NIMBY_TOWER_SUBCATEGORY && !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory),
-      ),
-    ),
-    floodIndexes,
-    updatedAt: {
-      transit: mrt.updatedAt,
-      living: stores.updatedAt,
-      medical: medical.updatedAt,
-      park: parks.updatedAt,
-      hazard: includeFlood ? (options.hazardUpdatedAt === undefined ? '2023-12-31' : options.hazardUpdatedAt) : null,
-      nimby: nimbyFacilities.updatedAt,
-    },
-  };
+  const measurer = createLocationMeasurer({
+    mrt,
+    bus,
+    stores,
+    medical,
+    parks,
+    fuel,
+    nimbyFacilities,
+    floodScenarios,
+    includeFlood,
+    hazardUpdatedAt: options.hazardUpdatedAt === undefined ? '2023-12-31' : options.hazardUpdatedAt,
+  });
+  return { measurer, updatedAt: measurer.updatedAt };
 }
 
-/** 計算單棟建物的各面向原始量測。 */
+/** 計算單棟建物的各面向原始量測（委由共用量測器，與前端即時評分同一套邏輯）。 */
 export function measureBuilding(ctx: LivabilityBuildContext, lng: number, lat: number): LivabilityMeasurements {
-  const mrt = ctx.mrtGrid.nearest(lng, lat);
-  const bus = ctx.busGrid.nearest(lng, lat);
-  const storeNearest = ctx.storeGrid.nearest(lng, lat);
-  const storeCount500 = ctx.storeGrid.countWithin(lng, lat, 500);
-  const hospital = ctx.hospitalGrid.nearest(lng, lat);
-  const clinic = ctx.clinicGrid.nearest(lng, lat);
-  const park = ctx.parkGrid.nearest(lng, lat);
-  const parkCount800 = ctx.parkGrid.countWithin(lng, lat, 800);
-  const nimbyStd = ctx.nimbyGrid.nearest(lng, lat);
-  const nimbyTower = ctx.nimbyTowerGrid.nearest(lng, lat);
-  // 整體最近設施（顯示用）取兩組中較近者；分組距離另存供分組級距計算。
-  const nimby = nimbyStd && nimbyTower
-    ? (nimbyStd.distanceM <= nimbyTower.distanceM ? nimbyStd : nimbyTower)
-    : (nimbyStd ?? nimbyTower);
-
-  // 淹水：逐情境取命中之最深級別，換算扣分後取最嚴重一筆（不累加）
-  let worst: { scenario: string; depthLevel: string; minDepthCm: number; deduction: number } | null = null;
-  const byScenario = new Map<string, { depthLevel: string; minDepthCm: number }>();
-  for (const index of ctx.floodIndexes) {
-    if (!pointInIndexedPolygon(lng, lat, index)) continue;
-    const prev = byScenario.get(index.scenarioKey);
-    if (!prev || index.minDepthCm > prev.minDepthCm) {
-      byScenario.set(index.scenarioKey, { depthLevel: index.depthLevel, minDepthCm: index.minDepthCm });
-    }
-  }
-  for (const [scenario, hit] of byScenario) {
-    const deduction = floodDeduction(scenario, hit.minDepthCm);
-    if (!worst || deduction > worst.deduction) {
-      worst = { scenario, depthLevel: hit.depthLevel, minDepthCm: hit.minDepthCm, deduction };
-    }
-  }
-
-  const medicalNearest = (() => {
-    if (hospital && clinic) {
-      return hospital.distanceM <= clinic.distanceM
-        ? { name: hospital.point.name, kind: 'hospital' as const, distanceM: hospital.distanceM }
-        : { name: clinic.point.name, kind: 'clinic' as const, distanceM: clinic.distanceM };
-    }
-    if (hospital) return { name: hospital.point.name, kind: 'hospital' as const, distanceM: hospital.distanceM };
-    if (clinic) return { name: clinic.point.name, kind: 'clinic' as const, distanceM: clinic.distanceM };
-    return { name: null, kind: null, distanceM: null };
-  })();
-
-  return {
-    transit: {
-      mrtNearestName: mrt?.point.name ?? null,
-      mrtDistanceM: mrt ? Math.round(mrt.distanceM) : null,
-      busNearestName: bus?.point.name ?? null,
-      busDistanceM: bus ? Math.round(bus.distanceM) : null,
-      busBonus: 0, // 由 buildLivabilityScore 依距離重算，此處僅占位
-    },
-    living: {
-      storeCount500,
-      nearestName: storeNearest?.point.name ?? null,
-      nearestDistanceM: storeNearest ? Math.round(storeNearest.distanceM) : null,
-    },
-    medical: {
-      nearestName: medicalNearest.name,
-      nearestKind: medicalNearest.kind,
-      nearestDistanceM: medicalNearest.distanceM !== null ? Math.round(medicalNearest.distanceM) : null,
-      hospitalDistanceM: hospital ? Math.round(hospital.distanceM) : null,
-      clinicDistanceM: clinic ? Math.round(clinic.distanceM) : null,
-    },
-    park: {
-      nearestName: park?.point.name ?? null,
-      nearestDistanceM: park ? Math.round(park.distanceM) : null,
-      count800: parkCount800,
-    },
-    hazard: {
-      worstScenario: worst?.scenario ?? null,
-      depthLevel: worst?.depthLevel ?? null,
-      minDepthCm: worst?.minDepthCm ?? null,
-      deduction: worst?.deduction ?? 0,
-      liquefactionScored: false,
-    },
-    nimby: {
-      nearestName: nimby?.point.name ?? null,
-      nearestKind: nimby?.point.subcategory ?? null,
-      distanceM: nimby ? Math.round(nimby.distanceM) : null,
-      standardDistanceM: nimbyStd ? Math.round(nimbyStd.distanceM) : null,
-      towerDistanceM: nimbyTower ? Math.round(nimbyTower.distanceM) : null,
-      deduction: 0, // 由 buildLivabilityScore 依分組距離重算
-    },
-  };
+  return ctx.measurer.measure(lng, lat);
 }
 
 export type DistrictScoreAggregate = {
@@ -426,14 +180,20 @@ export async function generateLivabilityScores(options: {
   pricePointsDir: string;
   /** 行政區界 GeoJSON 檔名（預設臺北 taipei-districts.geojson）。 */
   boundariesFilename?: string;
-  /** 是否納入淹水情境扣分（新北淹水原始檔未取得時為 false，扣分恆為 0）。 */
+  /** 是否納入淹水情境扣分（淹水原始檔未取得時為 false，扣分恆為 0）。 */
   includeFlood?: boolean;
   /** 是否容忍個別 POI 圖層缺檔（無捷運城市缺 mrt-exits.geojson 時以空集合計分，該面向自動重新正規化）。 */
   tolerateMissingPoiLayers?: boolean;
+  /** 淹水情境檔清單；未指定時用臺北 KML 情境組。 */
+  floodScenarios?: readonly { outputFilename: string }[];
+  /** 淹水面向的資料更新日期標示（第三代縣市原始檔無日期，傳 null）。 */
+  hazardUpdatedAt?: string | null;
 }): Promise<LivabilityGenerationSummary> {
   const ctx = await loadLivabilityContext(options.releaseDataDir, {
     includeFlood: options.includeFlood,
     tolerateMissingPoiLayers: options.tolerateMissingPoiLayers,
+    floodScenarios: options.floodScenarios,
+    hazardUpdatedAt: options.hazardUpdatedAt,
   });
 
   const indexRaw = JSON.parse(await readFile(path.join(options.pricePointsDir, 'index.json'), 'utf8')) as {
