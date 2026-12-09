@@ -18,6 +18,7 @@
 - 已完成並驗證（2026-12-09，分支 `feat/seven-cities`）：多城市第二批七市實作（桃園、臺中、臺南、高雄、新竹市、新竹縣、基隆），九市登記於 `src/cityConfig.ts` 與 `release.json`，七市公開包位於 repo 外 `~/workspace/city-bundles/` 待 Barry 上傳 GitHub Release，紀錄見 `2026-12-09/multi-city-rollout-seven-cities.md`。
 - 已合併並驗證（2026-12-09，分支 `feat/combined-delivery`）：七市＋專注模式兩包合併（零文字衝突），typecheck 通過、219/219 測試全過、九市 Worker 冒煙通過，合併版已部署至預覽站 `taiwan-house-check-preview`（僅雙北資料），紀錄見 `2026-12-09/merge-combined-delivery.md`。待 Barry 上傳七市 Release 並將本分支合入 main。
 - 已完成並驗證（2026-12-09，分支 `feat/poi-icons-nimby`）：嫌惡設施九市補齊（高壓電塔、污水廠、掩埋場、瓦斯槽、納骨塔、變電所補漏、矯正機關、機場；九市 1,006→13,460 筆）＋評分重算（機場／矯正機關不計分）＋九市公開包重組；POI 24 子類別專屬 pictogram、圖示自 zoom 13 起取代圓點、圖例同步顯示圖示。typecheck 通過、222/222 測試全過、九市閘門與冒煙通過，紀錄見 `2026-12-09/poi-icons-nimby-expansion.md`。待 Barry 以新包更新九市 Release（含雙北既有 Release 資產置換）。
+- 已完成並驗證（2026-12-09，分支 `feat/poi-icons-nimby` 續）：高壓電塔輕級距＋嫌惡分組計算（Barry 拍板：電塔 ≤100m −8／≤300m −4／≤500m −1，與標準組分開計算、合計上限 −15），四市逐棟分數與區平均重算、四包重組並更新 `release.json`。typecheck 通過、227/227 測試全過、33,165 棟全量公式一致性與 20 棟獨立抽驗全過，紀錄見 `2026-12-09/nimby-tower-light-tier.md`。待 Barry 換上四包新資產（臺北、新北、桃園、臺南）後 push。
 - 進行中：無。
 - 未開始：無（多城市九市實作已全數完成，待上傳 Release 與合入 main）。
 - 延後：上線、CI 部署、免費額度驗證（見 `scaffold-and-cicd` 備註）。

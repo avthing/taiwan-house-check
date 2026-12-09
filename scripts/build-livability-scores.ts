@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  NIMBY_TOWER_SUBCATEGORY,
   buildLivabilityScore,
   floodDeduction,
 } from '../src/livabilityScore.ts';
@@ -203,7 +204,10 @@ export type LivabilityBuildContext = {
   hospitalGrid: PoiGrid;
   clinicGrid: PoiGrid;
   parkGrid: PoiGrid;
+  /** 嫌惡計分標準組（高壓電塔以外）格網。 */
   nimbyGrid: PoiGrid;
+  /** 嫌惡計分高壓電塔組格網（輕級距，2026-12-09 Barry 拍板分組計算）。 */
+  nimbyTowerGrid: PoiGrid;
   floodIndexes: FloodPolygonIndex[];
   updatedAt: {
     transit: string | null;
@@ -250,10 +254,19 @@ export async function loadLivabilityContext(
     parkGrid: new PoiGrid(parks.points),
     // 計分範圍依 nimby-facilities-expansion spec 決策 1 方案 A：高共識污染／安全／殯葬類計入扣分；
     // 機場與矯正機關僅圖層呈現、不計入嫌惡扣分（2026-12-09 補齊時一併排除，避免分數無聲變動）。
-    nimbyGrid: new PoiGrid([
-      ...fuel.points,
-      ...nimbyFacilities.points.filter((p) => !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory)),
-    ]),
+    // 2026-12-09 Barry 拍板分組計算：高壓電塔拆為輕級距組，其餘計分設施為標準組，
+    // 兩組各查級距後相加、合計上限 −15（公式在 src/livabilityScore.ts 的 nimbyGroupedDeduction）。
+    nimbyGrid: new PoiGrid(
+      [
+        ...fuel.points,
+        ...nimbyFacilities.points.filter((p) => !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory)),
+      ].filter((p) => p.subcategory !== NIMBY_TOWER_SUBCATEGORY),
+    ),
+    nimbyTowerGrid: new PoiGrid(
+      nimbyFacilities.points.filter(
+        (p) => p.subcategory === NIMBY_TOWER_SUBCATEGORY && !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory),
+      ),
+    ),
     floodIndexes,
     updatedAt: {
       transit: mrt.updatedAt,
@@ -276,7 +289,12 @@ export function measureBuilding(ctx: LivabilityBuildContext, lng: number, lat: n
   const clinic = ctx.clinicGrid.nearest(lng, lat);
   const park = ctx.parkGrid.nearest(lng, lat);
   const parkCount800 = ctx.parkGrid.countWithin(lng, lat, 800);
-  const nimby = ctx.nimbyGrid.nearest(lng, lat);
+  const nimbyStd = ctx.nimbyGrid.nearest(lng, lat);
+  const nimbyTower = ctx.nimbyTowerGrid.nearest(lng, lat);
+  // 整體最近設施（顯示用）取兩組中較近者；分組距離另存供分組級距計算。
+  const nimby = nimbyStd && nimbyTower
+    ? (nimbyStd.distanceM <= nimbyTower.distanceM ? nimbyStd : nimbyTower)
+    : (nimbyStd ?? nimbyTower);
 
   // 淹水：逐情境取命中之最深級別，換算扣分後取最嚴重一筆（不累加）
   let worst: { scenario: string; depthLevel: string; minDepthCm: number; deduction: number } | null = null;
@@ -342,7 +360,9 @@ export function measureBuilding(ctx: LivabilityBuildContext, lng: number, lat: n
       nearestName: nimby?.point.name ?? null,
       nearestKind: nimby?.point.subcategory ?? null,
       distanceM: nimby ? Math.round(nimby.distanceM) : null,
-      deduction: 0, // 由 buildLivabilityScore 依距離重算
+      standardDistanceM: nimbyStd ? Math.round(nimbyStd.distanceM) : null,
+      towerDistanceM: nimbyTower ? Math.round(nimbyTower.distanceM) : null,
+      deduction: 0, // 由 buildLivabilityScore 依分組距離重算
     },
   };
 }

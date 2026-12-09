@@ -64,6 +64,13 @@ export type LivabilityMeasurements = {
     nearestName: string | null;
     nearestKind: string | null;
     distanceM: number | null;
+    /**
+     * 標準組（高壓電塔以外的計分設施）最近距離。
+     * 舊版量測未分組時缺此欄位，buildLivabilityScore 會依 nearestKind 回推（見 nimbyGroupDistances）。
+     */
+    standardDistanceM?: number | null;
+    /** 高壓電塔組最近距離（輕級距，2026-12-09 Barry 拍板）。 */
+    towerDistanceM?: number | null;
     deduction: number;
   };
 };
@@ -203,13 +210,62 @@ export function floodDeduction(scenario: string | null, minDepthCm: number | nul
   return Math.min(20, base + bonus);
 }
 
-/** 嫌惡設施扣分：最近設施 ≤100m −15、≤300m −8、≤500m −3、>500m 0（緩衝半徑 500m）。 */
+/** 計入嫌惡扣分的高壓電塔子類別名稱（與建置端 nimby 圖層 subcategory 一致）。 */
+export const NIMBY_TOWER_SUBCATEGORY = '高壓電塔';
+
+/** 嫌惡設施標準級距扣分：最近設施 ≤100m −15、≤300m −8、≤500m −3、>500m 0（緩衝半徑 500m）。 */
 export function nimbyDeduction(distanceM: number | null): number {
   if (distanceM === null) return 0;
   if (distanceM <= 100) return 15;
   if (distanceM <= 300) return 8;
   if (distanceM <= 500) return 3;
   return 0;
+}
+
+/**
+ * 高壓電塔輕級距扣分（2026-12-09 Barry 拍板：電塔不與殯葬等設施同級距）：
+ * 最近電塔 ≤100m −8、≤300m −4、≤500m −1、>500m 0。
+ */
+export function nimbyTowerDeduction(distanceM: number | null): number {
+  if (distanceM === null) return 0;
+  if (distanceM <= 100) return 8;
+  if (distanceM <= 300) return 4;
+  if (distanceM <= 500) return 1;
+  return 0;
+}
+
+/** 嫌惡設施扣分上限（標準組＋電塔組合計）。 */
+export const NIMBY_MAX_DEDUCTION = 15;
+
+/**
+ * 嫌惡設施分組扣分：標準組與電塔組各以該組最近距離查各自級距，兩組相加後以 −15 為上限。
+ */
+export function nimbyGroupedDeduction(standardDistanceM: number | null, towerDistanceM: number | null): number {
+  return Math.min(
+    NIMBY_MAX_DEDUCTION,
+    nimbyDeduction(standardDistanceM) + nimbyTowerDeduction(towerDistanceM),
+  );
+}
+
+/**
+ * 由量測紀錄取出標準組／電塔組距離。
+ * 新版量測直接帶 standardDistanceM／towerDistanceM；舊版量測僅有整體最近距離時，
+ * 依最近設施類別回推：最近為電塔則歸電塔組，否則歸標準組（另一組視為無資料）。
+ */
+export function nimbyGroupDistances(measurements: LivabilityMeasurements['nimby']): {
+  standardDistanceM: number | null;
+  towerDistanceM: number | null;
+} {
+  if (measurements.standardDistanceM !== undefined || measurements.towerDistanceM !== undefined) {
+    return {
+      standardDistanceM: measurements.standardDistanceM ?? null,
+      towerDistanceM: measurements.towerDistanceM ?? null,
+    };
+  }
+  if (measurements.nearestKind === NIMBY_TOWER_SUBCATEGORY) {
+    return { standardDistanceM: null, towerDistanceM: measurements.distanceM };
+  }
+  return { standardDistanceM: measurements.distanceM, towerDistanceM: null };
 }
 
 const POSITIVE_KEYS: readonly (keyof LivabilityWeights)[] = ['transit', 'living', 'medical', 'park'];
@@ -345,7 +401,8 @@ export function buildLivabilityScore(
   const medical = medicalPoints(measurements.medical.hospitalDistanceM, measurements.medical.clinicDistanceM);
   const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800);
   const hazardDed = floodDeduction(measurements.hazard.worstScenario, measurements.hazard.minDepthCm);
-  const nimbyDed = nimbyDeduction(measurements.nimby.distanceM);
+  const nimbyGroups = nimbyGroupDistances(measurements.nimby);
+  const nimbyDed = nimbyGroupedDeduction(nimbyGroups.standardDistanceM, nimbyGroups.towerDistanceM);
 
   const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
 
@@ -417,7 +474,9 @@ export function buildLivabilityScore(
       distanceM: measurements.nimby.distanceM,
       points: nimbyDed === 0 ? 0 : -nimbyDed,
       scored: measurements.nimby.distanceM !== null,
-      detail: measurements.nimby.nearestKind ? `最近嫌惡設施類別：${measurements.nimby.nearestKind}（500 公尺內分級扣分）` : null,
+      detail: measurements.nimby.nearestKind
+        ? `最近嫌惡設施類別：${measurements.nimby.nearestKind}（500 公尺內分級扣分；高壓電塔採輕級距，標準組與電塔組分別計算、合計上限 −15）`
+        : null,
       updatedAt: updatedAt.nimby ?? null,
     },
   ];
@@ -454,7 +513,7 @@ export const LIVABILITY_SCORING_RULES: readonly { label: string; rule: string }[
   },
   {
     label: '嫌惡設施扣分（上限 −15）',
-    rule: '計加油／加氣站、變電所、殯葬與焚化／廢棄物場：最近距離 ≤100m −15、≤300m −8、≤500m −3、>500m 不扣分。',
+    rule: '分組計算：標準組（加油／加氣站、變電所、殯葬、焚化／廢棄物場、污水處理廠、垃圾掩埋場、瓦斯儲槽／整壓站、納骨塔）最近距離 ≤100m −15、≤300m −8、≤500m −3；高壓電塔組採輕級距 ≤100m −8、≤300m −4、≤500m −1。兩組相加後合計上限 −15，>500m 不扣分；機場與矯正機關僅呈現、不計分。',
   },
 ];
 

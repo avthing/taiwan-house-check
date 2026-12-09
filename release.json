@@ -2,8 +2,8 @@
   "releaseId": "taipei-20261206",
   "publicBundle": {
     "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz",
-    "sha256": "7d79ed4185e9b50c30956deeda94154eb2128c18e2e4ec1d5768840ef8b06c46",
-    "bytes": 31654599
+    "sha256": "7e11faef527489952b7c7e272f13d25c4baa59cefff08e08825f36c90d9df91c",
+    "bytes": 31734207
   },
   "cities": [
     {
@@ -12,8 +12,8 @@
       "publicBundleMaxBytes": 104857600,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz",
-        "sha256": "7d79ed4185e9b50c30956deeda94154eb2128c18e2e4ec1d5768840ef8b06c46",
-        "bytes": 31654599
+        "sha256": "7e11faef527489952b7c7e272f13d25c4baa59cefff08e08825f36c90d9df91c",
+        "bytes": 31734207
       }
     },
     {
@@ -22,8 +22,8 @@
       "publicBundleMaxBytes": 167772160,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-newtaipei-20261206/newtaipei-20261206-public.tar.gz",
-        "sha256": "95a2bf3dd0938c8255c020c4b33bd6522a2b7f07622819ba0f466b2b8443d963",
-        "bytes": 65256547
+        "sha256": "6660ff484cacf7cada864717c32b168fbd88f04eae02c3a31cda069cd4b7b52d",
+        "bytes": 65406388
       }
     },
     {
@@ -32,8 +32,8 @@
       "publicBundleMaxBytes": 130023424,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taoyuan-20261206/taoyuan-20261206-public.tar.gz",
-        "sha256": "1caef4388591506a43a3ffb2015e7dd78a1629c9cc73bdbbeb14c947056d960c",
-        "bytes": 57267163
+        "sha256": "27438fb8f4a09e4b1254dd3fa9e8b6582495c4c381b5119e53a168ad6e6e69a8",
+        "bytes": 57354105
       }
     },
     {
@@ -52,8 +52,8 @@
       "publicBundleMaxBytes": 106954752,
       "publicBundle": {
         "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-tainan-20261206/tainan-20261206-public.tar.gz",
-        "sha256": "8d1f34cc49feefdf343ddcdef4ce80169b5ddd52f5aeeaaa2ea827c23fcccb76",
-        "bytes": 42709290
+        "sha256": "6a3cdab91ab5477fa0cee22225f6a39c213e25c8008d72d49fb45f9a998a2b29",
+        "bytes": 42748874
       }
     },
     {

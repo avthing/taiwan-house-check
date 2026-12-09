@@ -8,6 +8,8 @@ import {
   livingPoints,
   medicalPoints,
   nimbyDeduction,
+  nimbyGroupedDeduction,
+  nimbyTowerDeduction,
   parkCountPoints,
   parkPoints,
   transitPoints,
@@ -80,6 +82,32 @@ describe('生活機能評分公式（livability-categories-score 3.2）', () => 
     expect(nimbyDeduction(500)).toBe(3);
     expect(nimbyDeduction(501)).toBe(0);
     expect(nimbyDeduction(null)).toBe(0);
+  });
+
+  it('高壓電塔輕級距：≤100m −8、≤300m −4、≤500m −1（2026-12-09 Barry 拍板）', () => {
+    expect(nimbyTowerDeduction(100)).toBe(8);
+    expect(nimbyTowerDeduction(101)).toBe(4);
+    expect(nimbyTowerDeduction(300)).toBe(4);
+    expect(nimbyTowerDeduction(301)).toBe(1);
+    expect(nimbyTowerDeduction(500)).toBe(1);
+    expect(nimbyTowerDeduction(501)).toBe(0);
+    expect(nimbyTowerDeduction(null)).toBe(0);
+  });
+
+  it('嫌惡分組計算：兩組各查級距相加，合計上限 −15', () => {
+    // 只有標準組
+    expect(nimbyGroupedDeduction(450, null)).toBe(3);
+    // 只有電塔組
+    expect(nimbyGroupedDeduction(null, 80)).toBe(8);
+    // 兩組都有：標準 200m（−8）＋電塔 200m（−4）＝−12
+    expect(nimbyGroupedDeduction(200, 200)).toBe(12);
+    // 兩組都有：標準 450m（−3）＋電塔 450m（−1）＝−4
+    expect(nimbyGroupedDeduction(450, 450)).toBe(4);
+    // 兩組皆貼近：標準 −15＋電塔 −8＝−23 → 以 −15 為上限
+    expect(nimbyGroupedDeduction(50, 50)).toBe(15);
+    // 兩組皆無資料／超出緩衝
+    expect(nimbyGroupedDeduction(null, null)).toBe(0);
+    expect(nimbyGroupedDeduction(900, 900)).toBe(0);
   });
 });
 
@@ -186,6 +214,45 @@ describe('buildLivabilityScore 組裝評分物件', () => {
     expect(score.score).toBe(computeLivabilityTotal(score.items, score.weights));
     expect(score.score).toBeGreaterThan(0);
     expect(score.score).toBeLessThanOrEqual(100);
+  });
+
+  it('嫌惡分組：同時鄰近電塔與標準組設施時分開計算並套上限', () => {
+    const m = sampleMeasurements();
+    // 最近為電塔 80m（輕級距 −8），標準組最近 250m（−8）→ 合計 −16 以 −15 為上限
+    m.nimby = {
+      nearestName: '高壓電塔',
+      nearestKind: '高壓電塔',
+      distanceM: 80,
+      standardDistanceM: 250,
+      towerDistanceM: 80,
+      deduction: 15,
+    };
+    const score = buildLivabilityScore(m, {});
+    const nimby = score.items.find((i) => i.key === 'nimby');
+    expect(nimby?.points).toBe(-15);
+  });
+
+  it('嫌惡分組：只有電塔在緩衝內時只扣輕級距', () => {
+    const m = sampleMeasurements();
+    m.nimby = {
+      nearestName: '高壓電塔',
+      nearestKind: '高壓電塔',
+      distanceM: 200,
+      standardDistanceM: 1200,
+      towerDistanceM: 200,
+      deduction: 4,
+    };
+    const score = buildLivabilityScore(m, {});
+    const nimby = score.items.find((i) => i.key === 'nimby');
+    expect(nimby?.points).toBe(-4); // 電塔 200m 輕級距 −4；標準組 1200m 不扣分
+  });
+
+  it('嫌惡分組：舊版量測（未分組）依最近類別回推 — 最近為電塔走輕級距、為加油站走標準級距', () => {
+    const towerOnly = sampleMeasurements();
+    towerOnly.nimby = { nearestName: '高壓電塔', nearestKind: '高壓電塔', distanceM: 200, deduction: 4 };
+    expect(buildLivabilityScore(towerOnly, {}).items.find((i) => i.key === 'nimby')?.points).toBe(-4);
+    const standardOnly = sampleMeasurements(); // 預設最近為加油站 450m
+    expect(buildLivabilityScore(standardOnly, {}).items.find((i) => i.key === 'nimby')?.points).toBe(-3);
   });
 
   it('無醫療資料時醫療面向未計分且不拉低總分', () => {
