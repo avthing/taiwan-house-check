@@ -4,6 +4,7 @@ import {
   buildLivabilityScore,
   computeLivabilityTotal,
   floodDeduction,
+  floodScenarioDisplayLabel,
   linearDecayPoints,
   livingPoints,
   medicalPoints,
@@ -72,6 +73,21 @@ describe('生活機能評分公式（livability-categories-score 3.2）', () => 
     expect(floodDeduction('130mm', 50)).toBe(18);
     expect(floodDeduction('130mm', 200)).toBe(20);
     expect(floodDeduction('130mm', 250)).toBe(20);
+  });
+
+  it('淹水扣分（第三代 24h 情境）：沿用同一梯度延伸至 24h650，上限仍為 20', () => {
+    expect(floodDeduction('24h200', 30)).toBe(9);
+    expect(floodDeduction('24h350', 30)).toBe(13);
+    expect(floodDeduction('24h500', 100)).toBe(19);
+    expect(floodDeduction('24h650', 30)).toBe(20);
+    expect(floodDeduction('24h650', 300)).toBe(20);
+  });
+
+  it('淹水情境標籤：第三代與臺北時雨量口徑分開呈現', () => {
+    expect(floodScenarioDisplayLabel('24h350')).toBe('24 小時累積雨量 350 mm 情境');
+    expect(floodScenarioDisplayLabel('24h650')).toBe('24 小時累積雨量 650 mm 情境');
+    expect(floodScenarioDisplayLabel('130mm')).toBe('130mm/h 情境');
+    expect(floodScenarioDisplayLabel('78.8mm')).toBe('78.8mm/h 情境');
   });
 
   it('嫌惡設施扣分：500m 緩衝內分級', () => {

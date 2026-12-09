@@ -201,7 +201,23 @@ export const FLOOD_SCENARIO_BASE_DEDUCTION: Readonly<Record<string, number>> = {
   '78.8mm': 8,
   '100mm': 12,
   '130mm': 16,
+  // 水利署第三代（資料集 25766）24 小時累積雨量情境：沿用同一扣分梯度並延伸一級，
+  // 最嚴峻情境 24h650 觸及自然災害扣分上限 20 分（深度加成另計、總扣分仍封頂 20）。
+  '24h200': 8,
+  '24h350': 12,
+  '24h500': 16,
+  '24h650': 20,
 };
+
+/**
+ * 淹水情境顯示標籤：臺北為時雨量（mm/h）口徑、第三代為 24 小時累積雨量（mm）口徑，
+ * 兩者定義不同、不可混用同一後綴。
+ */
+export function floodScenarioDisplayLabel(scenario: string): string {
+  const gen3 = /^24h(\d+)$/.exec(scenario);
+  if (gen3) return `24 小時累積雨量 ${gen3[1]} mm 情境`;
+  return `${scenario}/h 情境`;
+}
 
 export function floodDeduction(scenario: string | null, minDepthCm: number | null): number {
   if (scenario === null) return 0;
@@ -457,7 +473,7 @@ export function buildLivabilityScore(
       key: 'hazard',
       label: LIVABILITY_FACTOR_LABELS.hazard,
       nearest: measurements.hazard.worstScenario
-        ? `${measurements.hazard.worstScenario}/h 情境${measurements.hazard.depthLevel ? `（${measurements.hazard.depthLevel}）` : ''}`
+        ? `${floodScenarioDisplayLabel(measurements.hazard.worstScenario)}${measurements.hazard.depthLevel ? `（${measurements.hazard.depthLevel}）` : ''}`
         : null,
       distanceM: null,
       points: hazardDed === 0 ? 0 : -hazardDed,
@@ -509,7 +525,7 @@ export const LIVABILITY_SCORING_RULES: readonly { label: string; rule: string }[
   },
   {
     label: '自然災害扣分（上限 −20）',
-    rule: '落入淹水模擬範圍依最嚴重情境扣 8–16 分，並依淹水深度加扣最多 4 分；土壤液化為圖磚未計分；新北市淹水檔尚未取得暫不計分。',
+    rule: '落入淹水模擬範圍依最嚴重情境扣分，並依淹水深度加扣最多 4 分、總扣分上限 20 分：臺北市為時雨量情境（78.8／100／130 mm/h 扣 8／12／16 分）；其他縣市為水利署第三代 24 小時累積雨量情境（200／350／500／650 mm 扣 8／12／16／20 分），深度自 0.3 m 起計。兩種情境定義不同、不可直接互比；土壤液化為圖磚未計分。',
   },
   {
     label: '嫌惡設施扣分（上限 −15）',

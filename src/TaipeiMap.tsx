@@ -11,7 +11,18 @@ import type { SearchCandidate } from './addressNormalize';
 import { getBuildingSpriteId, registerBuildingIconsOnMap } from './buildingIconSprites';
 import { createBuildingPricePillElement, updateBuildingMarkerLabel, updateBuildingMarkerTooltipScore } from './BuildingMarker';
 import { BuildingPriceDetail } from './BuildingPriceDetail';
+import { LocationScorePanel } from './LocationScorePanel';
+import type { LocationScorePoint, LocationScoreStatus } from './LocationScorePanel';
+import {
+  collectLocationMeasureInput,
+  createLocationScorer,
+  markUnavailableFactors,
+} from './locationScore';
+import type { LocationScorer } from './locationScore';
+import { findDistrictAtPoint } from './locationMeasure';
+import type { BoundaryFeatureCollection } from './locationMeasure';
 import { formatLivabilityTooltipSummary } from './livabilityScore';
+import type { BuildingLivabilityScore } from './livabilityScore';
 import {
   AGE_TIER_MAP,
   BUILDING_CATEGORY_MAP,
@@ -186,6 +197,16 @@ export function TaipeiMap() {
   /** 專注模式目前鎖定的建物 ID（供 viewport 同步即時讀取，不經 React state）。 */
   const focusBuildingIdRef = useRef<string | null>(null);
   const focusSummarySeqRef = useRef(0);
+  /** 位置評分模式是否啟用（供地圖事件處理即時讀取，不經 React state）。 */
+  const locationModeArmedRef = useRef(false);
+  const locationSeqRef = useRef(0);
+  const locationSummarySeqRef = useRef(0);
+  /** 位置評分圖釘 Marker。 */
+  const locationMarkerRef = useRef<Marker | null>(null);
+  /** 位置評分器組裝快取（每城市只組裝一次；切換城市時失效）。 */
+  const locationScorerPromiseRef = useRef<{ cityId: string; promise: Promise<LocationScorer> } | null>(null);
+  /** 靜態 JSON 抓取快取（以完整 URL 為鍵，供涵蓋檢查與評分資料按需載入共用）。 */
+  const jsonFetchCacheRef = useRef<Map<string, Promise<unknown>>>(new Map());
   const districtPointsCacheRef = useRef<Map<string, { fc: BuildingPointsDistrictGeoJson; bytes: number }>>(new Map());
   const districtPointsPendingRef = useRef<Map<string, Promise<{ fc: BuildingPointsDistrictGeoJson; bytes: number } | null>>>(new Map());
   const pricePointsIndexRef = useRef<BuildingPointsIndex | null>(null);
@@ -228,6 +249,14 @@ export function TaipeiMap() {
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingPointProperties | null>(null);
   /** 專注模式圈內設施統計（null＝尚無結果或計算中）。 */
   const [focusPoiSummary, setFocusPoiSummary] = useState<PoiRadiusSummary[] | null>(null);
+  /** 位置評分模式（啟用後點按地圖任意位置即評分該點）。 */
+  const [locationModeArmed, setLocationModeArmed] = useState(false);
+  /** 目前位置評分點（null＝未評分）。 */
+  const [locationPoint, setLocationPoint] = useState<LocationScorePoint | null>(null);
+  const [locationDistrict, setLocationDistrict] = useState<string | null>(null);
+  const [locationStatus, setLocationStatus] = useState<LocationScoreStatus>('loading');
+  const [locationScore, setLocationScore] = useState<BuildingLivabilityScore | null>(null);
+  const [locationPoiSummary, setLocationPoiSummary] = useState<PoiRadiusSummary[] | null>(null);
   const [hoveredWebglTooltip, setHoveredWebglTooltip] = useState<{
     props: BuildingPointProperties;
     x: number;
@@ -251,6 +280,7 @@ export function TaipeiMap() {
   priceDisplayModeRef.current = priceDisplayMode;
   const priceFilterRef = useRef(priceFilter);
   priceFilterRef.current = priceFilter;
+  locationModeArmedRef.current = locationModeArmed;
   const pricePointsEnabled = enabledLayerIds.has('price-points');
   const pricePointsEnabledRef = useRef(pricePointsEnabled);
   pricePointsEnabledRef.current = pricePointsEnabled;
@@ -305,6 +335,13 @@ export function TaipeiMap() {
     poiPointsCacheRef.current.clear();
     focusBuildingIdRef.current = null;
     setFocusPoiSummary(null);
+    setLocationPoint(null);
+    setLocationScore(null);
+    setLocationDistrict(null);
+    setLocationPoiSummary(null);
+    setLocationModeArmed(false);
+    locationScorerPromiseRef.current = null;
+    jsonFetchCacheRef.current.clear();
     loadedPoiUrlsRef.current.clear();
     loadedFloodUrlRef.current = null;
     loadedPriceUrlRef.current = null;
@@ -545,6 +582,70 @@ export function TaipeiMap() {
     setPriceFilter(next);
     savePriceFilterToStorage(next);
   }
+
+  /** 靜態 JSON 按需抓取（附 promise 快取；失敗時移出快取以便重試）。 */
+  const fetchJsonCached = useCallback((url: string): Promise<unknown> => {
+    const full = new URL(url, window.location.origin).href;
+    const cached = jsonFetchCacheRef.current.get(full);
+    if (cached) return cached;
+    const pending = fetch(full).then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<unknown>;
+    });
+    jsonFetchCacheRef.current.set(full, pending);
+    pending.catch(() => {
+      jsonFetchCacheRef.current.delete(full);
+    });
+    return pending;
+  }, []);
+
+  /** 計算指定中心點 500／1000／1500m 內的各 POI 類別累計數量（專注模式與位置評分共用）。 */
+  const buildPoiSummary = useCallback(async (center: LngLat): Promise<PoiRadiusSummary[]> => {
+    const poiLayers = manifestLayers.filter(
+      (layer) => isPoiLayerId(layer.id)
+        && layer.serviceType === 'static'
+        && (layer.status === 'available' || layer.status === 'degraded'),
+    );
+    const summaries: PoiRadiusSummary[] = [];
+    for (const layer of poiLayers) {
+      if (typeof layer.dataUrl !== 'string') continue;
+      const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
+      let points = poiPointsCacheRef.current.get(fullUrl);
+      if (!points) {
+        try {
+          const res = await fetch(fullUrl);
+          if (!res.ok) continue;
+          points = extractPointCoordinates(await res.json());
+          poiPointsCacheRef.current.set(fullUrl, points);
+        } catch {
+          continue;
+        }
+      }
+      summaries.push({
+        layerId: layer.id,
+        title: getLayerDisplayName(layer),
+        counts: countFacilitiesWithinRadii(center, points),
+      });
+    }
+    return summaries;
+  }, [manifestLayers]);
+
+  /** 進入位置評分：清除建物選取（兩種專注狀態互斥），設定評分點。 */
+  const enterLocationScore = useCallback((lng: number, lat: number, label: string | null) => {
+    setSelectedBuilding(null);
+    setLocationPoint({ lng, lat, label });
+  }, []);
+  const enterLocationScoreRef = useRef(enterLocationScore);
+  enterLocationScoreRef.current = enterLocationScore;
+
+  /** 關閉位置評分：清除評分點、分數與模式旗標，狀態不留半套。 */
+  const closeLocationScore = useCallback(() => {
+    setLocationPoint(null);
+    setLocationScore(null);
+    setLocationDistrict(null);
+    setLocationPoiSummary(null);
+    setLocationModeArmed(false);
+  }, []);
 
   const clearBuildingMarkers = useCallback(() => {
     for (const item of buildingMarkersRef.current.values()) {
@@ -791,6 +892,7 @@ export function TaipeiMap() {
               }
             });
             instance.on('click', 'overlay-price-points-unclustered', (ev) => {
+              if (locationModeArmedRef.current) return; // 位置評分模式：讓位給全域點選評分
               const id = ev.features?.[0]?.properties?.id;
               if (typeof id === 'string') {
                 const found = rawBuildingByIdRef.current.get(id) ?? buildingByIdRef.current.get(id);
@@ -922,6 +1024,7 @@ export function TaipeiMap() {
             setHoveredWebglTooltip(null);
           });
           instance.on('click', 'overlay-price-points-icons', (ev) => {
+            if (locationModeArmedRef.current) return; // 位置評分模式：點建物位置改為評分該點
             const bId = ev.features?.[0]?.properties?.buildingId;
             if (typeof bId === 'string') {
               const found = rawBuildingByIdRef.current.get(bId) ?? buildingByIdRef.current.get(bId);
@@ -1001,6 +1104,7 @@ export function TaipeiMap() {
           {
             showScore: scoreModeEnabledRef.current,
             onClick: (props) => {
+              if (locationModeArmedRef.current) return; // 位置評分模式：標籤點擊不開建物明細
               const raw = rawBuildingByIdRef.current.get(props.id) ?? props;
               setSelectedBuilding(raw);
             },
@@ -1076,6 +1180,12 @@ export function TaipeiMap() {
     poiEventsBoundRef.current.clear();
     loadedPoiUrlsRef.current.clear();
     instance.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    // 位置評分模式：啟用時地圖任意點選都設定評分點（建物／POI 的圖層點擊在此模式下由各自 handler 讓位）；
+    // 未啟用時本 handler 不動作，建物點選維持既有行為。
+    instance.on('click', (ev) => {
+      if (!locationModeArmedRef.current) return;
+      enterLocationScoreRef.current(ev.lngLat.lng, ev.lngLat.lat, null);
+    });
     instance.on('moveend', () => {
       const { lng, lat } = instance.getCenter();
       setCamera({ lng, lat, zoom: instance.getZoom() });
@@ -1107,6 +1217,8 @@ export function TaipeiMap() {
       buildingMarkersRef.current.clear();
       searchMarkerRef.current?.remove();
       searchMarkerRef.current = null;
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
       poiPopupRef.current?.remove();
       poiPopupRef.current = null;
       poiEventsBoundRef.current.clear();
@@ -1319,6 +1431,7 @@ export function TaipeiMap() {
           instance.on('mouseenter', mapLayerId, () => { instance.getCanvas().style.cursor = 'pointer'; });
           instance.on('mouseleave', mapLayerId, () => { instance.getCanvas().style.cursor = ''; });
           instance.on('click', mapLayerId, (ev) => {
+            if (locationModeArmedRef.current) return; // 位置評分模式：不開設施 Popup
             // MapLibre 底層的點位也會收到點擊，重疊時優先開啟畫在上方的建物。
             const buildingLayerId = 'overlay-price-points-icons';
             if (instance.getLayer(buildingLayerId) &&
@@ -1546,7 +1659,12 @@ export function TaipeiMap() {
           },
         });
       }
-      const coords = focusId ? buildingCoordsRef.current.get(focusId) : undefined;
+      // 距離圈中心：建物專注模式用建物座標；位置評分用評分點座標（兩者互斥，同時只會有一個）
+      const coords = focusId
+        ? buildingCoordsRef.current.get(focusId)
+        : locationPoint
+          ? ([locationPoint.lng, locationPoint.lat] as LngLat)
+          : undefined;
       const src = instance.getSource('src-focus-circles') as GeoJSONSource | undefined;
       if (src && typeof src.setData === 'function') {
         src.setData(coords ? buildFocusCirclesGeoJson(coords) : EMPTY_FOCUS_CIRCLES);
@@ -1562,10 +1680,100 @@ export function TaipeiMap() {
       }
     }
     void syncPricePointsViewportRef.current();
-  }, [selectedBuilding, mapReadyTick]);
+  }, [selectedBuilding, locationPoint, mapReadyTick]);
 
-  // 專注模式圈內設施統計：逐一取用 release 提供的 POI 圖層點位（附快取），
-  // 計算被選建物 500／1000／1500m 內的累計數量，顯示於明細面板。
+  // 位置評分圖釘：評分點存在時顯示，可隨重新點選移動；清除評分點時一併移除。
+  useEffect(() => {
+    const instance = map.current;
+    if (!locationPoint) {
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+      return;
+    }
+    if (!instance || !mapLoadedRef.current || typeof Marker !== 'function') return;
+    if (!locationMarkerRef.current) {
+      const pinEl = document.createElement('div');
+      pinEl.className = 'location-score-pin';
+      pinEl.setAttribute('aria-label', locationPoint.label ?? '位置評分點');
+      locationMarkerRef.current = new Marker({ element: pinEl, anchor: 'bottom' })
+        .setLngLat([locationPoint.lng, locationPoint.lat])
+        .addTo(instance);
+    } else {
+      locationMarkerRef.current.setLngLat([locationPoint.lng, locationPoint.lat]);
+    }
+  }, [locationPoint, mapReadyTick]);
+
+  // 選到建物時退出位置評分（建物專注與位置專注互斥，避免圈圈與面板同時指向不同目標）。
+  useEffect(() => {
+    if (selectedBuilding) {
+      setLocationPoint(null);
+      setLocationScore(null);
+      setLocationDistrict(null);
+      setLocationPoiSummary(null);
+      setLocationModeArmed(false);
+    }
+  }, [selectedBuilding]);
+
+  // 位置評分模式啟用但尚未選點時，Esc 直接退出模式（有評分點時由面板自己的 Esc 處理）。
+  useEffect(() => {
+    if (!locationModeArmed || locationPoint) return;
+    function onKeyDown(ev: KeyboardEvent) {
+      if (ev.key === 'Escape') setLocationModeArmed(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [locationModeArmed, locationPoint]);
+
+  // 位置評分主流程：涵蓋檢查（行政區界）→ 組裝該城市量測資料（快取）→ 即時量測評分 → 圈內設施統計。
+  useEffect(() => {
+    if (!locationPoint) return;
+    const seq = ++locationSeqRef.current;
+    setLocationStatus('loading');
+    setLocationScore(null);
+    setLocationDistrict(null);
+    setLocationPoiSummary(null);
+    const layersSnapshot = manifestLayers;
+    const point: LngLat = [locationPoint.lng, locationPoint.lat];
+    void (async () => {
+      try {
+        const boundaryLayer = layersSnapshot.find((l) => l.id === 'district-boundary');
+        const boundaryUrl = boundaryLayer?.dataUrl ?? priceLayerDataUrl;
+        let district: string | null = null;
+        if (boundaryUrl) {
+          const boundary = (await fetchJsonCached(boundaryUrl)) as BoundaryFeatureCollection;
+          district = findDistrictAtPoint(boundary, point[0], point[1]);
+          if (!district) {
+            if (seq === locationSeqRef.current) setLocationStatus('outside');
+            return;
+          }
+        }
+        let scorerEntry = locationScorerPromiseRef.current;
+        if (!scorerEntry || scorerEntry.cityId !== cityId) {
+          const promise = (async () => {
+            const collection = await collectLocationMeasureInput(layersSnapshot, fetchJsonCached);
+            return createLocationScorer(collection);
+          })();
+          scorerEntry = { cityId, promise };
+          locationScorerPromiseRef.current = scorerEntry;
+        }
+        const scorer = await scorerEntry.promise;
+        if (seq !== locationSeqRef.current) return;
+        const rawScore = scorer.scoreAt(point[0], point[1]);
+        setLocationDistrict(district);
+        setLocationScore(markUnavailableFactors(rawScore, { floodAvailable: scorer.floodAvailable }));
+        setLocationStatus('ready');
+        const summarySeq = ++locationSummarySeqRef.current;
+        const summaries = await buildPoiSummary(point);
+        if (seq === locationSeqRef.current && summarySeq === locationSummarySeqRef.current) {
+          setLocationPoiSummary(summaries);
+        }
+      } catch {
+        if (seq === locationSeqRef.current) setLocationStatus('error');
+      }
+    })();
+  }, [locationPoint, cityId, manifestLayers, priceLayerDataUrl, fetchJsonCached, buildPoiSummary]);
+
+  // 專注模式圈內設施統計：計算被選建物 500／1000／1500m 內的各類設施累計數量，顯示於明細面板。
   useEffect(() => {
     if (!selectedBuilding) {
       setFocusPoiSummary(null);
@@ -1578,36 +1786,11 @@ export function TaipeiMap() {
     }
     const seq = ++focusSummarySeqRef.current;
     setFocusPoiSummary(null);
-    const poiLayers = manifestLayers.filter(
-      (layer) => isPoiLayerId(layer.id)
-        && layer.serviceType === 'static'
-        && (layer.status === 'available' || layer.status === 'degraded'),
-    );
     void (async () => {
-      const summaries: PoiRadiusSummary[] = [];
-      for (const layer of poiLayers) {
-        if (typeof layer.dataUrl !== 'string') continue;
-        const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
-        let points = poiPointsCacheRef.current.get(fullUrl);
-        if (!points) {
-          try {
-            const res = await fetch(fullUrl);
-            if (!res.ok) continue;
-            points = extractPointCoordinates(await res.json());
-            poiPointsCacheRef.current.set(fullUrl, points);
-          } catch {
-            continue;
-          }
-        }
-        summaries.push({
-          layerId: layer.id,
-          title: getLayerDisplayName(layer),
-          counts: countFacilitiesWithinRadii(center, points),
-        });
-      }
+      const summaries = await buildPoiSummary(center);
       if (seq === focusSummarySeqRef.current) setFocusPoiSummary(summaries);
     })();
-  }, [selectedBuilding, manifestLayers]);
+  }, [selectedBuilding, buildPoiSummary]);
 
   // 切換單價／總價顯示模式時原地更新標籤並重算避讓
   useEffect(() => {
@@ -1663,9 +1846,9 @@ export function TaipeiMap() {
       searchMarkerRef.current = marker;
     }
 
-    // 若選到完整門牌，查詢該棟近 4 季成交紀錄：有紀錄自動開啟明細；無紀錄於 Popup 提示
+    // 若選到完整門牌，查詢該棟近 4 季成交紀錄：有紀錄自動開啟明細；
+    // 無成交建物時改進入位置評分，直接以該門牌座標即時計算環境分數（搜尋圖釘由評分圖釘與面板承接）。
     if (candidate.kind === 'address') {
-      const targetPopupContent = popupContent;
       void ensureDistrictPointsLoaded(candidate.district).then((loaded) => {
         if (lookupSeq !== searchLookupSeqRef.current) return;
         const normalizedCandidate = candidate.label.replace(/台/g, '臺');
@@ -1678,13 +1861,9 @@ export function TaipeiMap() {
         if (matched) {
           setSelectedBuilding(matched.properties);
         } else {
-          setSelectedBuilding(null);
-          if (targetPopupContent) {
-            const emptyLine = document.createElement('div');
-            emptyLine.className = 'search-popup-no-tx';
-            emptyLine.textContent = '近 4 季無住宅成屋成交紀錄';
-            targetPopupContent.append(emptyLine);
-          }
+          searchMarkerRef.current?.remove();
+          searchMarkerRef.current = null;
+          enterLocationScore(candidate.lng, candidate.lat, candidate.label);
         }
       });
     }
@@ -1776,7 +1955,7 @@ export function TaipeiMap() {
           opacities={opacities}
           selectedScenarios={selectedScenarios}
           priceSummary={priceSummary}
-          disableEscapeClose={Boolean(selectedBuilding)}
+          disableEscapeClose={Boolean(selectedBuilding) || Boolean(locationPoint)}
           pricePointsFilterSlot={(
             <PriceFilterControls
               filter={priceFilter}
@@ -1870,6 +2049,27 @@ export function TaipeiMap() {
           {cityId === DEFAULT_CITY_ID ? '回到台北市' : `回到${activeCity.name}`}
         </button>
 
+        <button
+          type="button"
+          className={`location-score-btn${locationModeArmed ? ' is-active' : ''}`}
+          aria-pressed={locationModeArmed}
+          disabled={mapFailed}
+          onClick={() => {
+            if (locationModeArmed) closeLocationScore();
+            else setLocationModeArmed(true);
+          }}
+        >
+          位置評分
+        </button>
+
+        {locationModeArmed && (
+          <div className="location-mode-hint" role="status">
+            位置評分模式：點按地圖任意位置，即時計算該點的環境分數
+            {locationPoint ? '；再點其他位置可移動評分點' : ''}
+            。按 Esc 或關閉面板退出。
+          </div>
+        )}
+
         <BuildingPriceDetail
           building={selectedBuilding}
           period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
@@ -1877,6 +2077,15 @@ export function TaipeiMap() {
           showScore={scoreModeEnabled}
           poiSummary={focusPoiSummary}
           onClose={() => setSelectedBuilding(null)}
+        />
+
+        <LocationScorePanel
+          point={locationPoint}
+          district={locationDistrict}
+          status={locationStatus}
+          score={locationScore}
+          poiSummary={locationPoiSummary}
+          onClose={closeLocationScore}
         />
 
         <div className={`map-bottom-hud${drawerOpen ? ' has-drawer-open' : ''}`}>

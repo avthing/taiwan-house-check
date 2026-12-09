@@ -65,6 +65,12 @@ import {
 import { getCityConfig } from '../src/cityConfig.ts';
 import { checkStaticAssetsDirectory } from './check-assets.ts';
 import { TAIPEI_FLOOD_SCENARIOS, convertFloodKmlDirectory } from './convert-flood-kml.ts';
+import {
+  GEN3_DEPTH_CLASS_MIN_CM,
+  WRA_GEN3_FLOOD_SCENARIOS,
+  convertWraGen3FloodZip,
+} from './convert-flood-shp.ts';
+import type { FloodShpConversionSummary } from './convert-flood-shp.ts';
 import { resolveCityPublicBundleMaxBytes, validatePublicOutputDirectory } from './public-output-gate.ts';
 
 export type SplitFileOptions = {
@@ -350,6 +356,84 @@ async function resolveFirstExistingPath(candidates: readonly string[]): Promise<
 }
 
 /** 新北市 release 組裝（multi-city-rollout 第一期）：與臺北同一套參數化管線，支援本機與公開封裝模式。 */
+/** 第三代淹水潛勢 SHP zip 於 data-incoming 的位置（八市，臺北除外）。 */
+const GEN3_FLOOD_ZIP_BY_CITY: Readonly<Record<string, { incomingDir: string; zipFilename: string }>> = {
+  newtaipei: { incomingDir: 'ntpc', zipFilename: 'NewTaipeiCity-SHP.zip' },
+  taoyuan: { incomingDir: 'taoyuan', zipFilename: 'TaoyuanCity-SHP.zip' },
+  taichung: { incomingDir: 'taichung', zipFilename: 'TaichungCity-SHP.zip' },
+  tainan: { incomingDir: 'tainan', zipFilename: 'TainanCity-SHP.zip' },
+  kaohsiung: { incomingDir: 'kaohsiung', zipFilename: 'KaohsiungCity-SHP.zip' },
+  hsinchucity: { incomingDir: 'hsinchu-city', zipFilename: 'HsinchuCity-SHP.zip' },
+  hsinchucounty: { incomingDir: 'hsinchu-county', zipFilename: 'HsinchuCounty-SHP.zip' },
+  keelung: { incomingDir: 'keelung', zipFilename: 'KeelungCity-SHP.zip' },
+};
+
+/**
+ * 將該市第三代淹水潛勢 SHP 轉為 GeoJSON 寫入 releaseDataDir。
+ * zip 不存在時回傳 null（manifest 維持 unavailable，不假裝已取得）。
+ */
+async function stageGen3FloodLayers(
+  cityId: string,
+  releaseDataDir: string,
+): Promise<FloodShpConversionSummary[] | null> {
+  const entry = GEN3_FLOOD_ZIP_BY_CITY[cityId];
+  if (!entry) return null;
+  const zipPath = path.resolve('data-incoming', entry.incomingDir, 'flood', entry.zipFilename);
+  try {
+    await stat(zipPath);
+  } catch {
+    return null;
+  }
+  return convertWraGen3FloodZip({
+    zipPath,
+    outputDir: releaseDataDir,
+    extractDir: path.resolve('data/cache/flood-gen3', cityId),
+  });
+}
+
+/** 第三代淹水圖層的 manifest 條目（available 版；文字口徑與臺北時雨量情境嚴格區分）。 */
+function buildGen3FloodManifestEntry(options: {
+  releaseId: string;
+  cityName: string;
+  importedAt: string;
+  source: ManifestSource;
+  summaries: readonly FloodShpConversionSummary[];
+}) {
+  const depthLevels = [...new Set(options.summaries.flatMap((s) => s.depthLevels))]
+    .sort((a, b) => GEN3_DEPTH_CLASS_MIN_CM[a] - GEN3_DEPTH_CLASS_MIN_CM[b]);
+  const totalAreaKm2 = Math.round(options.summaries.reduce((sum, s) => sum + s.floodedAreaKm2, 0) * 1000) / 1000;
+  return {
+    id: 'flood-potential',
+    title: `${options.cityName}淹水潛勢圖`,
+    group: 'flood',
+    dataUrl: `/data/${options.releaseId}/${WRA_GEN3_FLOOD_SCENARIOS[0].outputFilename}`,
+    status: 'available',
+    reason: null,
+    usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
+    coverage: {
+      area: `${options.cityName}全區（水利署第三代淹水潛勢圖）`,
+      includedCategories: [
+        '24 小時累積雨量 200／350／500／650 mm 四種情境',
+        ...depthLevels.map((d) => `淹水深度 ${d} 公尺`),
+      ],
+      excludedCategories: [
+        '6 小時與 12 小時定量降雨情境（本版未收錄，避免不同時距情境混用）',
+        '0.3 公尺以下淹水範圍（官方圖例未標示；SHP 中為涵蓋模式流域的淺淹殘餘面，不具建物層級鑑別力）',
+      ],
+      notes: `四情境合計淹水面積（深度 0.3 公尺以上）約 ${totalAreaKm2} 平方公里。情境定義為 24 小時累積雨量，與臺北市時雨量（mm/h）情境不同，不可直接互比。`,
+    },
+    importedAt: options.importedAt,
+    serviceType: 'static',
+    sources: [options.source],
+    scenarios: WRA_GEN3_FLOOD_SCENARIOS.map((s) => ({
+      id: s.id,
+      label: s.label,
+      unit: s.unit,
+      dataUrl: `/data/${options.releaseId}/${s.outputFilename}`,
+    })),
+  };
+}
+
 async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   const releaseId = 'newtaipei-20261206';
   const releaseDataDir = path.join(outputRootDir, 'data', releaseId);
@@ -486,13 +570,18 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
     : null;
   const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
 
-  // 5. 生活機能評分（沿用臺北定稿公式與門檻；新北淹水原始檔未取得，淹水扣分不計、標示未計分）
+  // 4.5 淹水潛勢圖層（水利署第三代 SHP，2026-12-09 取得；轉檔寫入 releaseDataDir 根目錄）
+  const floodSummaries = await stageGen3FloodLayers('newtaipei', releaseDataDir);
+
+  // 5. 生活機能評分（沿用臺北定稿公式與門檻；第三代淹水情境接入扣分，情境定義與臺北不同、標示未計分改為已計分）
   const livabilitySummary = pricePointsSummary && poiResult && priceSummary
     ? await generateLivabilityScores({
       releaseDataDir,
       pricePointsDir: ntpcPricePointsDir,
       boundariesFilename: 'newtaipei-districts.geojson',
-      includeFlood: false,
+      includeFlood: floodSummaries !== null,
+      floodScenarios: WRA_GEN3_FLOOD_SCENARIOS,
+      hazardUpdatedAt: null,
     })
     : null;
 
@@ -583,27 +672,12 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       serviceType: priceSummary ? 'static' : 'none',
       sources: [ogdlSource7441],
     },
-    {
-      id: 'flood-potential',
-      title: '新北市淹水潛勢圖（預計加入）',
-      group: 'flood',
-      dataUrl: null,
-      status: 'unavailable',
-      reason: {
-        code: 'ntpc-flood-shp-not-downloaded',
-        message: '水利署淹水潛勢 SHP 原始檔因防災資訊網機器人防護尚未取得，待檔案到位後再接，暫不提供此圖層。',
-      },
-      usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
-      coverage: {
-        area: '新北市全區（水利署第三代淹水潛勢，待原始檔到位）',
-        includedCategories: ['定量降雨情境：6 小時 50–500 mm、12 小時 100–550 mm、24 小時 150–600 mm（常用發行情境 24 小時 350／450／600 mm）', '淹水深度級距：0.3 m 起'],
-        excludedCategories: ['0.3 m 以下淹水範圍'],
-        notes: '預計圖例：依深度級距分級著色（0.3–0.5／0.5–1.0／1.0–2.0／2.0–3.0／3.0 m 以上），情境切換方式比照臺北市版；實際級距以 SHP 屬性欄位確認後為準。來源：經濟部水利署淹水潛勢圖資（資料集 25766），縣市別 SHP 由水利署防災資訊網提供。',
-      },
-      importedAt: null,
-      serviceType: 'none',
-      sources: [
-        {
+    floodSummaries
+      ? buildGen3FloodManifestEntry({
+        releaseId,
+        cityName: '新北市',
+        importedAt: '2026-12-09T00:00:00+08:00',
+        source: {
           sourceName: '經濟部水利署 淹水潛勢圖資（資料集 25766）',
           sourceUrl: 'https://data.gov.tw/dataset/25766',
           licenseId: 'OGDL-Taiwan-1.0',
@@ -611,8 +685,38 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
           sourceUpdatedAt: null,
           sourceVersion: '第三代',
         },
-      ],
-    },
+        summaries: floodSummaries,
+      })
+      : {
+        id: 'flood-potential',
+        title: '新北市淹水潛勢圖（預計加入）',
+        group: 'flood',
+        dataUrl: null,
+        status: 'unavailable',
+        reason: {
+          code: 'ntpc-flood-shp-not-downloaded',
+          message: '水利署淹水潛勢 SHP 原始檔因防災資訊網機器人防護尚未取得，待檔案到位後再接，暫不提供此圖層。',
+        },
+        usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
+        coverage: {
+          area: '新北市全區（水利署第三代淹水潛勢，待原始檔到位）',
+          includedCategories: ['定量降雨情境：6 小時 50–500 mm、12 小時 100–550 mm、24 小時 150–600 mm（常用發行情境 24 小時 350／450／600 mm）', '淹水深度級距：0.3 m 起'],
+          excludedCategories: ['0.3 m 以下淹水範圍'],
+          notes: '預計圖例：依深度級距分級著色（0.3–0.5／0.5–1.0／1.0–2.0／2.0–3.0／3.0 m 以上），情境切換方式比照臺北市版；實際級距以 SHP 屬性欄位確認後為準。來源：經濟部水利署淹水潛勢圖資（資料集 25766），縣市別 SHP 由水利署防災資訊網提供。',
+        },
+        importedAt: null,
+        serviceType: 'none',
+        sources: [
+          {
+            sourceName: '經濟部水利署 淹水潛勢圖資（資料集 25766）',
+            sourceUrl: 'https://data.gov.tw/dataset/25766',
+            licenseId: 'OGDL-Taiwan-1.0',
+            licenseUrl: 'https://data.gov.tw/license',
+            sourceUpdatedAt: null,
+            sourceVersion: '第三代',
+          },
+        ],
+      },
     {
       id: 'active-fault',
       title: '1/25,000 臺灣活動斷層分布圖',
@@ -1017,6 +1121,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
     livability: livabilitySummary
       ? { buildingCount: livabilitySummary.buildingCount, districtScores: livabilitySummary.districtScores }
       : null,
+    flood: floodSummaries,
     addressIndex: addressStats,
   }, null, 2));
   if (!verification.ok) process.exitCode = 1;
@@ -1778,13 +1883,18 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
     : null;
   const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
 
-  // 5. 生活機能評分（僅逐棟可地理編碼的城市；淹水原始檔七市皆未取得，淹水扣分不計）
+  // 4.5 淹水潛勢圖層（水利署第三代 SHP，2026-12-09 取得；轉檔寫入 releaseDataDir 根目錄）
+  const floodSummaries = await stageGen3FloodLayers(descriptor.cityId, releaseDataDir);
+
+  // 5. 生活機能評分（僅逐棟可地理編碼的城市；第三代淹水情境接入扣分）
   const livabilitySummary = pricePointsSummary && poiResult && priceSummary
     ? await generateLivabilityScores({
       releaseDataDir,
       pricePointsDir,
       boundariesFilename: districtsFilename,
-      includeFlood: false,
+      includeFlood: floodSummaries !== null,
+      floodScenarios: WRA_GEN3_FLOOD_SCENARIOS,
+      hazardUpdatedAt: null,
       tolerateMissingPoiLayers: descriptor.mrt.mode === 'skip',
     })
     : null;
@@ -1798,6 +1908,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
     pricePointsSummary,
     livabilitySummary,
     poiSummaryById,
+    floodSummaries,
   });
 
   const manifest = { schemaVersion: 1, releaseId, layers };
@@ -1877,6 +1988,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
     livability: livabilitySummary
       ? { buildingCount: livabilitySummary.buildingCount, districtScores: livabilitySummary.districtScores }
       : null,
+    flood: floodSummaries,
     addressIndex: addressStats,
   }, null, 2));
   if (!verification.ok) process.exitCode = 1;
@@ -1891,6 +2003,7 @@ type GenericManifestContext = {
   pricePointsSummary: Awaited<ReturnType<typeof generateLocalPricePoints>> | null;
   livabilitySummary: Awaited<ReturnType<typeof generateLivabilityScores>> | null;
   poiSummaryById: Map<string, { taipeiCount: number; rawCount: number }>;
+  floodSummaries: FloodShpConversionSummary[] | null;
 };
 
 /** 七市共用 manifest 圖層組裝（結構比照新北 17 圖層；文字依各市資料現況自 descriptor 帶入）。 */
@@ -2013,27 +2126,35 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       serviceType: priceSummary ? 'static' : 'none',
       sources: [genericSource7441],
     },
-    {
-      id: 'flood-potential',
-      title: `${cityName}淹水潛勢圖（預計加入）`,
-      group: 'flood',
-      dataUrl: null,
-      status: 'unavailable',
-      reason: {
-        code: `${descriptor.cityId}-flood-shp-not-downloaded`,
-        message: '水利署淹水潛勢 SHP 原始檔因防災資訊網機器人防護尚未取得，待檔案到位後再接，暫不提供此圖層。',
+    ctx.floodSummaries
+      ? buildGen3FloodManifestEntry({
+        releaseId,
+        cityName,
+        importedAt,
+        source: genericSourceFlood,
+        summaries: ctx.floodSummaries,
+      })
+      : {
+        id: 'flood-potential',
+        title: `${cityName}淹水潛勢圖（預計加入）`,
+        group: 'flood',
+        dataUrl: null,
+        status: 'unavailable',
+        reason: {
+          code: `${descriptor.cityId}-flood-shp-not-downloaded`,
+          message: '水利署淹水潛勢 SHP 原始檔因防災資訊網機器人防護尚未取得，待檔案到位後再接，暫不提供此圖層。',
+        },
+        usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
+        coverage: {
+          area: `${cityName}全區（水利署第三代淹水潛勢，待原始檔到位）`,
+          includedCategories: ['定量降雨情境：6 小時 50–500 mm、12 小時 100–550 mm、24 小時 150–600 mm（常用發行情境 24 小時 350／450／600 mm）', '淹水深度級距：0.3 m 起'],
+          excludedCategories: ['0.3 m 以下淹水範圍'],
+          notes: '預計圖例：依深度級距分級著色（0.3–0.5／0.5–1.0／1.0–2.0／2.0–3.0／3.0 m 以上），情境切換方式比照臺北市版；實際級距以 SHP 屬性欄位確認後為準。來源：經濟部水利署淹水潛勢圖資（資料集 25766），縣市別 SHP 由水利署防災資訊網提供。',
+        },
+        importedAt: null,
+        serviceType: 'none',
+        sources: [genericSourceFlood],
       },
-      usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
-      coverage: {
-        area: `${cityName}全區（水利署第三代淹水潛勢，待原始檔到位）`,
-        includedCategories: ['定量降雨情境：6 小時 50–500 mm、12 小時 100–550 mm、24 小時 150–600 mm（常用發行情境 24 小時 350／450／600 mm）', '淹水深度級距：0.3 m 起'],
-        excludedCategories: ['0.3 m 以下淹水範圍'],
-        notes: '預計圖例：依深度級距分級著色（0.3–0.5／0.5–1.0／1.0–2.0／2.0–3.0／3.0 m 以上），情境切換方式比照臺北市版；實際級距以 SHP 屬性欄位確認後為準。來源：經濟部水利署淹水潛勢圖資（資料集 25766），縣市別 SHP 由水利署防災資訊網提供。',
-      },
-      importedAt: null,
-      serviceType: 'none',
-      sources: [genericSourceFlood],
-    },
     {
       id: 'active-fault',
       title: '1/25,000 臺灣活動斷層分布圖',
