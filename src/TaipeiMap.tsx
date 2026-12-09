@@ -1795,7 +1795,7 @@ export function TaipeiMap() {
         />
 
         <div className={`map-top-bar${drawerOpen ? ' has-drawer-open' : ''}`}>
-          <h1 className="floating-brand">{cityId === DEFAULT_CITY_ID ? '台北市買房環境地圖' : `${activeCity.name}買房環境地圖`}</h1>
+          <h1 className="floating-brand">台灣買房環境查詢地圖</h1>
           <div className="city-switcher">
             <select
               className="city-switcher-select"

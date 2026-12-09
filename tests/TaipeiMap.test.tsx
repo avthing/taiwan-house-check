@@ -306,5 +306,5 @@ it('頂欄提供城市切換下拉選單，選擇新北市後改向 /api/layers?
   });
 
   expect(fetchSpy).toHaveBeenCalledWith('/api/layers?city=newtaipei', expect.any(Object));
-  expect(host.querySelector('.floating-brand')?.textContent).toBe('新北市買房環境地圖');
+  expect(host.querySelector('.floating-brand')?.textContent).toBe('台灣買房環境查詢地圖');
 });
