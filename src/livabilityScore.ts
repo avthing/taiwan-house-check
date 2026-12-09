@@ -65,12 +65,18 @@ export type LivabilityMeasurements = {
     nearestKind: string | null;
     distanceM: number | null;
     /**
-     * 標準組（高壓電塔以外的計分設施）最近距離。
+     * 標準組（高壓電塔與寺廟／宮廟以外的計分設施）最近距離。
      * 舊版量測未分組時缺此欄位，buildLivabilityScore 會依 nearestKind 回推（見 nimbyGroupDistances）。
      */
     standardDistanceM?: number | null;
     /** 高壓電塔組最近距離（輕級距，2026-12-09 Barry 拍板）。 */
     towerDistanceM?: number | null;
+    /**
+     * 寺廟／宮廟組最近距離（輕級距同電塔組，2026-12-09 Barry 拍板）。
+     * 是否列入扣分由使用者設定決定（預設不列入），故與 deduction 分開保存，
+     * 供前端依設定即時切換兩種總分（見 applyTempleNimbyPreference）。
+     */
+    templeDistanceM?: number | null;
     deduction: number;
   };
 };
@@ -89,8 +95,13 @@ export type LivabilityItem = {
 };
 
 export type BuildingLivabilityScore = {
-  /** 以預設權重計算的總分（0–100，整數）。 */
+  /** 以預設權重計算的總分（0–100，整數）；預設不列入寺廟／宮廟扣分。 */
   score: number;
+  /**
+   * 列入寺廟／宮廟扣分時的總分（同權重，0–100，整數）。
+   * 建置端與 buildLivabilityScore 一律預算，使用者於設定開啟後前端直接切換顯示，不重算距離。
+   */
+  scoreWithTemple?: number;
   items: LivabilityItem[];
   measurements: LivabilityMeasurements;
   weights: LivabilityWeights;
@@ -250,7 +261,23 @@ export function nimbyTowerDeduction(distanceM: number | null): number {
   return 0;
 }
 
-/** 嫌惡設施扣分上限（標準組＋電塔組合計）。 */
+/** 計入嫌惡設施圖層的寺廟／宮廟子類別名稱（與建置端 nimby 圖層 subcategory 一致）。 */
+export const NIMBY_TEMPLE_SUBCATEGORY = '寺廟／宮廟';
+
+/**
+ * 寺廟／宮廟輕級距扣分（2026-12-09 Barry 拍板：級距同高壓電塔組，是否列入由使用者設定決定）：
+ * 最近寺廟 ≤100m −8、≤300m −4、≤500m −1、>500m 0。
+ * 與電塔函式分開定義，避免日後調整任一組時連動另一組。
+ */
+export function nimbyTempleDeduction(distanceM: number | null): number {
+  if (distanceM === null) return 0;
+  if (distanceM <= 100) return 8;
+  if (distanceM <= 300) return 4;
+  if (distanceM <= 500) return 1;
+  return 0;
+}
+
+/** 嫌惡設施扣分上限（標準組＋電塔組＋寺廟組合計）。 */
 export const NIMBY_MAX_DEDUCTION = 15;
 
 /**
@@ -264,24 +291,47 @@ export function nimbyGroupedDeduction(standardDistanceM: number | null, towerDis
 }
 
 /**
- * 由量測紀錄取出標準組／電塔組距離。
- * 新版量測直接帶 standardDistanceM／towerDistanceM；舊版量測僅有整體最近距離時，
- * 依最近設施類別回推：最近為電塔則歸電塔組，否則歸標準組（另一組視為無資料）。
+ * 嫌惡設施三組扣分（列入寺廟／宮廟時）：三組各查各自級距，相加後以 −15 為上限。
+ */
+export function nimbyGroupedDeductionWithTemple(
+  standardDistanceM: number | null,
+  towerDistanceM: number | null,
+  templeDistanceM: number | null,
+): number {
+  return Math.min(
+    NIMBY_MAX_DEDUCTION,
+    nimbyDeduction(standardDistanceM) + nimbyTowerDeduction(towerDistanceM) + nimbyTempleDeduction(templeDistanceM),
+  );
+}
+
+/**
+ * 由量測紀錄取出標準組／電塔組／寺廟組距離。
+ * 新版量測直接帶 standardDistanceM／towerDistanceM／templeDistanceM；舊版量測僅有整體最近距離時，
+ * 依最近設施類別回推：最近為電塔歸電塔組、為寺廟歸寺廟組，否則歸標準組（其餘組視為無資料）。
  */
 export function nimbyGroupDistances(measurements: LivabilityMeasurements['nimby']): {
   standardDistanceM: number | null;
   towerDistanceM: number | null;
+  templeDistanceM: number | null;
 } {
-  if (measurements.standardDistanceM !== undefined || measurements.towerDistanceM !== undefined) {
+  if (
+    measurements.standardDistanceM !== undefined
+    || measurements.towerDistanceM !== undefined
+    || measurements.templeDistanceM !== undefined
+  ) {
     return {
       standardDistanceM: measurements.standardDistanceM ?? null,
       towerDistanceM: measurements.towerDistanceM ?? null,
+      templeDistanceM: measurements.templeDistanceM ?? null,
     };
   }
   if (measurements.nearestKind === NIMBY_TOWER_SUBCATEGORY) {
-    return { standardDistanceM: null, towerDistanceM: measurements.distanceM };
+    return { standardDistanceM: null, towerDistanceM: measurements.distanceM, templeDistanceM: null };
   }
-  return { standardDistanceM: measurements.distanceM, towerDistanceM: null };
+  if (measurements.nearestKind === NIMBY_TEMPLE_SUBCATEGORY) {
+    return { standardDistanceM: null, towerDistanceM: null, templeDistanceM: measurements.distanceM };
+  }
+  return { standardDistanceM: measurements.distanceM, towerDistanceM: null, templeDistanceM: null };
 }
 
 const POSITIVE_KEYS: readonly (keyof LivabilityWeights)[] = ['transit', 'living', 'medical', 'park'];
@@ -411,14 +461,22 @@ export function buildLivabilityScore(
   measurements: LivabilityMeasurements,
   updatedAt: Partial<Record<LivabilityFactorKey, string | null>>,
   weights: LivabilityWeights = DEFAULT_LIVABILITY_WEIGHTS,
+  options: { includeTemple?: boolean } = {},
 ): BuildingLivabilityScore {
+  const includeTemple = options.includeTemple ?? false;
   const transit = transitPoints(measurements.transit.mrtDistanceM, measurements.transit.busDistanceM);
   const living = livingPoints(measurements.living.storeCount500);
   const medical = medicalPoints(measurements.medical.hospitalDistanceM, measurements.medical.clinicDistanceM);
   const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800);
   const hazardDed = floodDeduction(measurements.hazard.worstScenario, measurements.hazard.minDepthCm);
   const nimbyGroups = nimbyGroupDistances(measurements.nimby);
-  const nimbyDed = nimbyGroupedDeduction(nimbyGroups.standardDistanceM, nimbyGroups.towerDistanceM);
+  const nimbyDedDefault = nimbyGroupedDeduction(nimbyGroups.standardDistanceM, nimbyGroups.towerDistanceM);
+  const nimbyDedWithTemple = nimbyGroupedDeductionWithTemple(
+    nimbyGroups.standardDistanceM,
+    nimbyGroups.towerDistanceM,
+    nimbyGroups.templeDistanceM,
+  );
+  const nimbyDed = includeTemple ? nimbyDedWithTemple : nimbyDedDefault;
 
   const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
 
@@ -490,18 +548,68 @@ export function buildLivabilityScore(
       distanceM: measurements.nimby.distanceM,
       points: nimbyDed === 0 ? 0 : -nimbyDed,
       scored: measurements.nimby.distanceM !== null,
-      detail: measurements.nimby.nearestKind
-        ? `最近嫌惡設施類別：${measurements.nimby.nearestKind}（500 公尺內分級扣分；高壓電塔採輕級距，標準組與電塔組分別計算、合計上限 −15）`
-        : null,
+      detail: buildNimbyDetail(measurements.nimby.nearestKind, nimbyGroups.templeDistanceM, includeTemple),
       updatedAt: updatedAt.nimby ?? null,
     },
   ];
 
+  const total = computeLivabilityTotal(items, weights);
+  // 另一種總分（切換寺廟列入與否）只差 nimby 單項 points，其餘面向相同，直接換算供雙分數切換。
+  const otherDed = includeTemple ? nimbyDedDefault : nimbyDedWithTemple;
+  const otherItems = items.map((item) => (
+    item.key === 'nimby' ? { ...item, points: otherDed === 0 ? 0 : -otherDed } : item
+  ));
+  const otherTotal = computeLivabilityTotal(otherItems, weights);
+
   return {
-    score: computeLivabilityTotal(items, weights),
+    score: total,
+    scoreWithTemple: includeTemple ? total : otherTotal,
     items,
     measurements,
     weights: { ...weights },
+  };
+}
+
+/** 嫌惡設施面向說明：最近類別＋分組規則；有寺廟量測時附註其距離與目前是否列入計分。 */
+function buildNimbyDetail(
+  nearestKind: string | null,
+  templeDistanceM: number | null,
+  includeTemple: boolean,
+): string | null {
+  const parts: string[] = [];
+  if (nearestKind) {
+    parts.push(`最近嫌惡設施類別：${nearestKind}（500 公尺內分級扣分；高壓電塔與寺廟／宮廟採輕級距，各組分別計算、合計上限 −15）`);
+  }
+  if (templeDistanceM !== null) {
+    parts.push(includeTemple
+      ? `寺廟／宮廟最近約 ${Math.round(templeDistanceM)} 公尺，已依你的設定列入計分`
+      : `寺廟／宮廟最近約 ${Math.round(templeDistanceM)} 公尺，預設不列入計分（可於設定開啟）`);
+  }
+  return parts.length > 0 ? parts.join('；') : null;
+}
+
+/**
+ * 依使用者設定套用寺廟／宮廟計分偏好：開啟時以同一組量測重組分數物件（items 與總分同步切換），
+ * 關閉或舊版資料（無寺廟量測）時原樣回傳。重組走 buildLivabilityScore 同一條公式路徑，
+ * 並把 measurements.nimby.deduction 回填為列入寺廟後的扣分，保持輸出自洽。
+ */
+export function applyTempleNimbyPreference(
+  score: BuildingLivabilityScore,
+  includeTemple: boolean,
+): BuildingLivabilityScore {
+  if (!includeTemple) return score;
+  if (score.measurements.nimby.templeDistanceM === undefined) return score;
+  const updatedAt: Partial<Record<LivabilityFactorKey, string | null>> = {};
+  for (const item of score.items) updatedAt[item.key] = item.updatedAt;
+  const rebuilt = buildLivabilityScore(score.measurements, updatedAt, score.weights, { includeTemple: true });
+  const nimbyItem = rebuilt.items.find((i) => i.key === 'nimby');
+  const deduction = nimbyItem?.points ? -nimbyItem.points : 0;
+  return {
+    ...rebuilt,
+    measurements: {
+      ...rebuilt.measurements,
+      nimby: { ...rebuilt.measurements.nimby, deduction },
+    },
   };
 }
 
@@ -529,7 +637,7 @@ export const LIVABILITY_SCORING_RULES: readonly { label: string; rule: string }[
   },
   {
     label: '嫌惡設施扣分（上限 −15）',
-    rule: '分組計算：標準組（加油／加氣站、變電所、殯葬、焚化／廢棄物場、污水處理廠、垃圾掩埋場、瓦斯儲槽／整壓站、納骨塔）最近距離 ≤100m −15、≤300m −8、≤500m −3；高壓電塔組採輕級距 ≤100m −8、≤300m −4、≤500m −1。兩組相加後合計上限 −15，>500m 不扣分；機場與矯正機關僅呈現、不計分。',
+    rule: '分組計算：標準組（加油／加氣站、變電所、殯葬、焚化／廢棄物場、污水處理廠、垃圾掩埋場、瓦斯儲槽／整壓站、納骨塔）最近距離 ≤100m −15、≤300m −8、≤500m −3；高壓電塔組採輕級距 ≤100m −8、≤300m −4、≤500m −1。寺廟／宮廟組同採輕級距，但預設不列入計分，僅在設定開啟「列入嫌惡設施計分」時才扣分。各組相加後合計上限 −15，>500m 不扣分；機場與矯正機關僅呈現、不計分。',
   },
 ];
 

@@ -20,6 +20,8 @@ export type LocationScorePanelProps = {
   district: string | null;
   status: LocationScoreStatus;
   score: BuildingLivabilityScore | null;
+  /** 使用者設定：寺廟／宮廟是否列入嫌惡設施計分（傳給評分面板切換顯示分數）。 */
+  includeTempleNimby?: boolean;
   /** 專注模式圈內設施統計（undefined＝不顯示；null＝計算中；陣列＝結果）。 */
   poiSummary?: PoiRadiusSummary[] | null;
   onClose: () => void;
@@ -30,7 +32,7 @@ export type LocationScorePanelProps = {
  * 與建物明細面板並列但不顯示任何價格或成交資訊，並明確標示無成交紀錄；
  * 關閉與 Esc 行為與專注模式一致（關閉即清除評分點與距離圈，不留半套狀態）。
  */
-export function LocationScorePanel({ point, district, status, score, poiSummary, onClose }: LocationScorePanelProps) {
+export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, poiSummary, onClose }: LocationScorePanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -146,7 +148,7 @@ export function LocationScorePanel({ point, district, status, score, poiSummary,
               </div>
             )}
 
-            <LivabilityScorePanel score={score} />
+            <LivabilityScorePanel score={score} includeTempleNimby={includeTempleNimby} />
           </>
         )}
       </div>

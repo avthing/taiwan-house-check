@@ -827,7 +827,7 @@ export async function generateTaipeiPoiLayers(options: {
     await writeLayer('poi-fuel', 'fuel.geojson', '台灣中油（資料集 6065、16834）與 OpenStreetMap', '2026-12-07', rawTotal, feats);
   }
 
-  // 8. 嫌惡設施（OSM，ODbL-1.0）：底圖 kind 抽取 + Geofabrik 全臺 PBF 補充擷取（電塔／變電所／污水廠／掩埋場／瓦斯槽／納骨塔）
+  // 8. 嫌惡設施（OSM，ODbL-1.0）：底圖 kind 抽取 + Geofabrik 全臺 PBF 補充擷取（電塔／變電所／污水廠／掩埋場／瓦斯槽／納骨塔／寺廟宮廟）
   {
     const feats: PoiFeature[] = [];
     let rawCount = 0;
@@ -851,7 +851,8 @@ export async function generateTaipeiPoiLayers(options: {
       });
     }
     // 8b. 補充擷取（nimby-supplement.geojson）：底圖 pois 圖層未收錄的 OSM 標籤
-    //（power=tower／power=substation／man_made=wastewater_plant／landuse=landfill／瓦斯儲槽／納骨塔），
+    //（power=tower／power=substation／man_made=wastewater_plant／landuse=landfill／瓦斯儲槽／納骨塔／
+    // amenity=place_of_worship 篩選後的寺廟宮廟），
     //由 Geofabrik 全臺 PBF 離線擷取後依城市 bbox 切分放入 poiRawDir；與底圖同子類別且 60m 內已有點位者不重複加入。
     const supplementPath = path.join(options.poiRawDir, options.nimbySupplementFile ?? 'nimby-supplement.geojson');
     if (await fileExists(supplementPath)) {

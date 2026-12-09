@@ -91,12 +91,14 @@ export const DEFAULT_ALLOWED_PROPERTY_FIELDS = new Set([
   'isSynthetic',
   // 行政區環境參考分數彙總（僅區級平均，無逐棟或門牌資訊）
   'scoreTotal',
+  'scoreTotalWithTemple',
   'scoreTransit',
   'scoreLiving',
   'scoreMedical',
   'scorePark',
   'hazardDeduction',
   'nimbyDeduction',
+  'nimbyDeductionWithTemple',
   'scoredBuildingCount',
 ]);
 

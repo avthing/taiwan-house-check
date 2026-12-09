@@ -3,6 +3,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   buildLivabilityScore,
+  nimbyGroupDistances,
+  nimbyGroupedDeductionWithTemple,
 } from '../src/livabilityScore.ts';
 import type {
   BuildingLivabilityScore,
@@ -126,12 +128,16 @@ export type DistrictScoreAggregate = {
   buildingCount: number;
   /** 無評分建物時為 null（不以 0 分冒充）。 */
   scoreTotal: number | null;
+  /** 列入寺廟／宮廟扣分時的區平均總分（預算雙分數，前端依使用者設定切換；無評分建物時為 null）。 */
+  scoreTotalWithTemple: number | null;
   scoreTransit: number | null;
   scoreLiving: number | null;
   scoreMedical: number | null;
   scorePark: number | null;
   hazardDeduction: number;
   nimbyDeduction: number;
+  /** 列入寺廟／宮廟扣分時的區平均嫌惡扣分。 */
+  nimbyDeductionWithTemple: number;
 };
 
 export type LivabilityGenerationSummary = {
@@ -208,9 +214,11 @@ export async function generateLivabilityScores(options: {
   const districtScores: DistrictScoreAggregate[] = [];
   const allMeasurements: LivabilityMeasurements[] = [];
   const allTotals: number[] = [];
+  const allTotalsWithTemple: number[] = [];
   const allFactorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
   const allHazardDeductions: number[] = [];
   const allNimbyDeductions: number[] = [];
+  const allNimbyDeductionsWithTemple: number[] = [];
   let buildingCount = 0;
 
   for (const districtMeta of indexRaw.districts) {
@@ -222,9 +230,11 @@ export async function generateLivabilityScores(options: {
     };
 
     const totals: number[] = [];
+    const totalsWithTemple: number[] = [];
     const factorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
     const hazardDeductions: number[] = [];
     const nimbyDeductions: number[] = [];
+    const nimbyDeductionsWithTemple: number[] = [];
 
     for (const feature of geojson.features) {
       const [lng, lat] = feature.geometry.coordinates;
@@ -241,6 +251,19 @@ export async function generateLivabilityScores(options: {
 
       totals.push(score.score);
       allTotals.push(score.score);
+      // 雙分數：列入寺廟／宮廟的總分由 buildLivabilityScore 一併預算（scoreWithTemple），
+      // 嫌惡扣分則以三組級距由量測直接換算，供行政區平均切換顯示。
+      const totalWithTemple = score.scoreWithTemple ?? score.score;
+      totalsWithTemple.push(totalWithTemple);
+      allTotalsWithTemple.push(totalWithTemple);
+      const groups = nimbyGroupDistances(measurements.nimby);
+      const dedWithTemple = nimbyGroupedDeductionWithTemple(
+        groups.standardDistanceM,
+        groups.towerDistanceM,
+        groups.templeDistanceM,
+      );
+      nimbyDeductionsWithTemple.push(dedWithTemple);
+      allNimbyDeductionsWithTemple.push(dedWithTemple);
       for (const key of ['transit', 'living', 'medical', 'park'] as const) {
         const item = score.items.find((i) => i.key === key);
         if (item?.scored && item.points !== null) {
@@ -264,12 +287,14 @@ export async function generateLivabilityScores(options: {
       district: districtMeta.district,
       buildingCount: totals.length,
       scoreTotal: avg(totals),
+      scoreTotalWithTemple: avg(totalsWithTemple),
       scoreTransit: avg(factorPoints.transit),
       scoreLiving: avg(factorPoints.living),
       scoreMedical: avg(factorPoints.medical),
       scorePark: avg(factorPoints.park),
       hazardDeduction: avg(hazardDeductions) ?? 0,
       nimbyDeduction: avg(nimbyDeductions) ?? 0,
+      nimbyDeductionWithTemple: avg(nimbyDeductionsWithTemple) ?? 0,
     });
   }
 
@@ -279,12 +304,14 @@ export async function generateLivabilityScores(options: {
       district: options.mergedDistrictLabel,
       buildingCount: allTotals.length,
       scoreTotal: avgAll(allTotals),
+      scoreTotalWithTemple: avgAll(allTotalsWithTemple),
       scoreTransit: avgAll(allFactorPoints.transit),
       scoreLiving: avgAll(allFactorPoints.living),
       scoreMedical: avgAll(allFactorPoints.medical),
       scorePark: avgAll(allFactorPoints.park),
       hazardDeduction: avgAll(allHazardDeductions) ?? 0,
       nimbyDeduction: avgAll(allNimbyDeductions) ?? 0,
+      nimbyDeductionWithTemple: avgAll(allNimbyDeductionsWithTemple) ?? 0,
     });
   }
 
@@ -314,12 +341,14 @@ export async function generateLivabilityScores(options: {
         properties: {
           district: feature.properties.district,
           scoreTotal: agg?.scoreTotal ?? null,
+          scoreTotalWithTemple: agg?.scoreTotalWithTemple ?? null,
           scoreTransit: agg?.scoreTransit ?? null,
           scoreLiving: agg?.scoreLiving ?? null,
           scoreMedical: agg?.scoreMedical ?? null,
           scorePark: agg?.scorePark ?? null,
           hazardDeduction: agg?.hazardDeduction ?? null,
           nimbyDeduction: agg?.nimbyDeduction ?? null,
+          nimbyDeductionWithTemple: agg?.nimbyDeductionWithTemple ?? null,
           scoredBuildingCount: agg?.buildingCount ?? 0,
           period,
           labelLng: feature.properties.labelLng,
@@ -339,12 +368,14 @@ export async function generateLivabilityScores(options: {
     const agg = scoreByDistrict.get(district);
     if (!agg) continue;
     feature.properties.scoreTotal = agg.scoreTotal;
+    feature.properties.scoreTotalWithTemple = agg.scoreTotalWithTemple;
     feature.properties.scoreTransit = agg.scoreTransit;
     feature.properties.scoreLiving = agg.scoreLiving;
     feature.properties.scoreMedical = agg.scoreMedical;
     feature.properties.scorePark = agg.scorePark;
     feature.properties.hazardDeduction = agg.hazardDeduction;
     feature.properties.nimbyDeduction = agg.nimbyDeduction;
+    feature.properties.nimbyDeductionWithTemple = agg.nimbyDeductionWithTemple;
     feature.properties.scoredBuildingCount = agg.buildingCount;
   }
   await writeFile(path.join(options.releaseDataDir, 'district-price.geojson'), `${JSON.stringify(priceGeojson, null, 2)}\n`, 'utf8');

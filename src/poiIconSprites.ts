@@ -31,7 +31,8 @@ export type PoiIconKey =
   | 'columbarium'
   | 'gas-storage'
   | 'prison'
-  | 'airport';
+  | 'airport'
+  | 'temple';
 
 export type PoiIconDefinition = {
   key: PoiIconKey;
@@ -83,6 +84,7 @@ export const POI_ICON_DEFS: readonly PoiIconDefinition[] = [
   { key: 'gas-storage', label: '瓦斯儲槽／整壓站', symbol: '槽', shape: 'diamond', bg: '#6d28d9', border: '#ffffff', fg: '#ffffff' },
   { key: 'prison', label: '矯正機關', symbol: '矯', shape: 'rounded-square', bg: '#374151', border: '#ffffff', fg: '#ffffff' },
   { key: 'airport', label: '機場', symbol: '機', shape: 'circle', bg: '#075985', border: '#ffffff', fg: '#ffffff' },
+  { key: 'temple', label: '寺廟／宮廟', symbol: '廟', shape: 'hexagon', bg: '#881337', border: '#ffffff', fg: '#ffffff' },
 ] as const;
 
 export const POI_ICON_MAP: Record<string, PoiIconDefinition> = Object.fromEntries(
@@ -533,6 +535,36 @@ export const POI_PICTOGRAMS: Partial<Record<PoiIconKey, PictogramDrawer>> = {
       ctx.lineTo(cx - 1.9, cy - 4.2);
       ctx.closePath();
       ctx.fill();
+    });
+  },
+  temple: (ctx, cx, cy) => {
+    // 寺廟／宮廟：雙層上翹燕尾脊屋頂＋雙柱＋基座
+    withStroke(ctx, 1.9, () => {
+      // 上層屋頂
+      ctx.beginPath();
+      ctx.moveTo(cx - 5.2, cy - 5.4);
+      ctx.quadraticCurveTo(cx - 5.6, cy - 7.6, cx - 3.4, cy - 7.4);
+      ctx.lineTo(cx + 3.4, cy - 7.4);
+      ctx.quadraticCurveTo(cx + 5.6, cy - 7.6, cx + 5.2, cy - 5.4);
+      ctx.stroke();
+      line(ctx, cx - 3.4, cy - 7.4, cx - 3, cy - 4.6);
+      line(ctx, cx + 3.4, cy - 7.4, cx + 3, cy - 4.6);
+      // 主屋頂（簷角上翹）
+      ctx.beginPath();
+      ctx.moveTo(cx - 9.2, cy - 0.6);
+      ctx.quadraticCurveTo(cx - 9.6, cy - 3.4, cx - 6.4, cy - 3);
+      ctx.lineTo(cx + 6.4, cy - 3);
+      ctx.quadraticCurveTo(cx + 9.6, cy - 3.4, cx + 9.2, cy - 0.6);
+      ctx.stroke();
+      // 雙柱與門楣
+      line(ctx, cx - 6.2, cy - 0.4, cx - 6.2, cy + 6.4);
+      line(ctx, cx + 6.2, cy - 0.4, cx + 6.2, cy + 6.4);
+      line(ctx, cx - 6.2, cy + 0.8, cx + 6.2, cy + 0.8);
+      // 基座
+      line(ctx, cx - 8.2, cy + 8.6, cx + 8.2, cy + 8.6);
+    });
+    withFill(ctx, () => {
+      dot(ctx, cx, cy - 9, 1.15);
     });
   },
 };

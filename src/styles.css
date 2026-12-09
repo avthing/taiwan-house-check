@@ -830,6 +830,132 @@ button:disabled {
   outline-offset: 2px;
 }
 
+/* 設定齒輪按鈕（頁首列） */
+.settings-gear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
+  color: #33565e;
+  cursor: pointer;
+}
+
+.settings-gear-btn:hover {
+  background: #eef6f7;
+}
+
+.settings-gear-btn:focus-visible {
+  outline: 2px solid var(--accent, #1f6f78);
+  outline-offset: 2px;
+}
+
+/* 設定面板（modal） */
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4.5rem 1rem 1rem;
+  background: rgba(16, 42, 48, 0.42);
+}
+
+.settings-panel {
+  width: min(30rem, 100%);
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: #ffffff;
+  box-shadow: 0 18px 48px rgba(16, 42, 48, 0.28);
+  padding: 1rem 1.1rem 1.1rem;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.settings-close {
+  border: 0;
+  background: transparent;
+  color: #557078;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.35rem 0.45rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.settings-close:hover {
+  background: #eef6f7;
+}
+
+.settings-close:focus-visible {
+  outline: 2px solid var(--accent, #1f6f78);
+  outline-offset: 2px;
+}
+
+.settings-section-title {
+  margin: 0.4rem 0 0.55rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #33565e;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: #fbfdfe;
+  cursor: pointer;
+}
+
+.settings-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.settings-toggle-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.settings-toggle-desc {
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: #557078;
+}
+
+.settings-toggle-input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+  accent-color: var(--accent, #1f6f78);
+  cursor: pointer;
+}
+
 /* 離線地址搜尋框 */
 .address-search {
   position: relative;

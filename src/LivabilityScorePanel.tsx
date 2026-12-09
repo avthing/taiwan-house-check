@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   LIVABILITY_LOW_SCORE_EXPLANATIONS,
   LIVABILITY_SCORING_RULES,
+  applyTempleNimbyPreference,
   computeLivabilityBreakdown,
 } from './livabilityScore';
 import type {
@@ -45,7 +46,18 @@ function formatDeductionPoints(deduction: number | null, scored: boolean): strin
  * 權重可由使用者調整（僅加分四面向），調整後以共用公式即時重算總分與各面向加權貢獻。
  * 分數一律標示「參考分數」，文案不涉及房價預測或適居結論。
  */
-export function LivabilityScorePanel({ score }: { score: BuildingLivabilityScore }) {
+export function LivabilityScorePanel({
+  score: rawScore,
+  includeTempleNimby = false,
+}: {
+  score: BuildingLivabilityScore;
+  /** 使用者設定：寺廟／宮廟列入嫌惡計分時，以同一組量測重組分數顯示（預設不列入）。 */
+  includeTempleNimby?: boolean;
+}) {
+  const score = useMemo(
+    () => applyTempleNimbyPreference(rawScore, includeTempleNimby),
+    [rawScore, includeTempleNimby],
+  );
   const [weights, setWeights] = useState<LivabilityWeights>({ ...score.weights });
   const [expandedKey, setExpandedKey] = useState<LivabilityFactorKey | null>(null);
 
