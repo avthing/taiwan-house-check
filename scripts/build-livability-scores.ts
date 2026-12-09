@@ -188,6 +188,11 @@ export async function generateLivabilityScores(options: {
   floodScenarios?: readonly { outputFilename: string }[];
   /** 淹水面向的資料更新日期標示（第三代縣市原始檔無日期，傳 null）。 */
   hazardUpdatedAt?: string | null;
+  /**
+   * 行政區界為全市合併多邊形（新竹市）時，額外以全部建物計算全市彙總平均分並以此標籤註冊，
+   * 使 district-score.geojson 的合併 feature 能帶分數（各區分數仍保留於 districtScores）。
+   */
+  mergedDistrictLabel?: string;
 }): Promise<LivabilityGenerationSummary> {
   const ctx = await loadLivabilityContext(options.releaseDataDir, {
     includeFlood: options.includeFlood,
@@ -203,6 +208,9 @@ export async function generateLivabilityScores(options: {
   const districtScores: DistrictScoreAggregate[] = [];
   const allMeasurements: LivabilityMeasurements[] = [];
   const allTotals: number[] = [];
+  const allFactorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
+  const allHazardDeductions: number[] = [];
+  const allNimbyDeductions: number[] = [];
   let buildingCount = 0;
 
   for (const districtMeta of indexRaw.districts) {
@@ -235,11 +243,16 @@ export async function generateLivabilityScores(options: {
       allTotals.push(score.score);
       for (const key of ['transit', 'living', 'medical', 'park'] as const) {
         const item = score.items.find((i) => i.key === key);
-        if (item?.scored && item.points !== null) factorPoints[key].push(item.points);
+        if (item?.scored && item.points !== null) {
+          factorPoints[key].push(item.points);
+          allFactorPoints[key].push(item.points);
+        }
       }
       const hazardItem = score.items.find((i) => i.key === 'hazard');
       hazardDeductions.push(hazardItem?.points ? -hazardItem.points : 0);
+      allHazardDeductions.push(hazardItem?.points ? -hazardItem.points : 0);
       nimbyDeductions.push(measurements.nimby.deduction);
+      allNimbyDeductions.push(measurements.nimby.deduction);
       allMeasurements.push(measurements);
       buildingCount += 1;
     }
@@ -257,6 +270,21 @@ export async function generateLivabilityScores(options: {
       scorePark: avg(factorPoints.park),
       hazardDeduction: avg(hazardDeductions) ?? 0,
       nimbyDeduction: avg(nimbyDeductions) ?? 0,
+    });
+  }
+
+  if (options.mergedDistrictLabel) {
+    const avgAll = (values: number[]): number | null => (values.length === 0 ? null : round1(values.reduce((a, b) => a + b, 0) / values.length));
+    districtScores.push({
+      district: options.mergedDistrictLabel,
+      buildingCount: allTotals.length,
+      scoreTotal: avgAll(allTotals),
+      scoreTransit: avgAll(allFactorPoints.transit),
+      scoreLiving: avgAll(allFactorPoints.living),
+      scoreMedical: avgAll(allFactorPoints.medical),
+      scorePark: avgAll(allFactorPoints.park),
+      hazardDeduction: avgAll(allHazardDeductions) ?? 0,
+      nimbyDeduction: avgAll(allNimbyDeductions) ?? 0,
     });
   }
 
