@@ -448,6 +448,114 @@ function buildGen3FloodManifestEntry(options: {
   };
 }
 
+/**
+ * 生活設施補充圖層（2026-12-09 B 案：警察／消防、停車場、台鐵／高鐵、交流道、學校、藥局、
+ * 圖書館、郵局、運動）共用 manifest 條目產生器：九市結構一致，僅城市名、筆數與來源物件不同。
+ * 全部僅呈現不計分（台鐵站另供無捷運城市交通備援量測，manifest 層面仍為呈現圖層）。
+ */
+function buildOsmAmenityLayerEntries(options: {
+  releaseId: string;
+  cityName: string;
+  importedAt: string | null;
+  poiSummaryById: Map<string, { taipeiCount: number; rawCount: number }>;
+  osmSource: ManifestSource;
+}) {
+  const { releaseId, cityName, importedAt, poiSummaryById, osmSource } = options;
+  const defs: ReadonlyArray<{
+    id: string;
+    title: string;
+    group: string;
+    filename: string;
+    area: string;
+    included: readonly string[];
+    excluded: readonly string[];
+    unit: string;
+    missingMessage: string;
+    usageNotice?: string;
+  }> = [
+    {
+      id: 'poi-public-safety', title: '警察局與消防局', group: 'living', filename: 'public-safety.geojson',
+      area: '警察局與消防局', included: ['警察局（分局／派出所）', '消防局（消防分隊）'],
+      excluded: ['私人聯絡資訊'], unit: '處',
+      missingMessage: '本機尚未抽取警察／消防點位。',
+    },
+    {
+      id: 'poi-parking', title: '停車場', group: 'transit', filename: 'parking.geojson',
+      area: '公眾可停之停車場', included: ['公眾可停停車場（OSM amenity=parking）'],
+      excluded: ['私人／顧客專用／禁止停車（OSM access=private／customers／no／permit／residents）', '私人聯絡資訊'],
+      unit: '處',
+      missingMessage: '本機尚未抽取停車場點位。',
+      usageNotice: '僅收錄公眾可停之停車場：OSM access 標記為私人、顧客專用或禁止者已排除，未標記者依 OSM 慣例視為公眾可停。收費與營業狀態以現場公告為準。© OpenStreetMap contributors。僅呈現，不計入環境評分。',
+    },
+    {
+      id: 'poi-rail-stations', title: '火車站與高鐵站', group: 'transit', filename: 'rail-stations.geojson',
+      area: '台鐵車站與高鐵站', included: ['台鐵車站（含招呼站）', '高鐵站'],
+      excluded: ['捷運／輕軌站（另有捷運圖層）', '林業鐵路／糖業鐵路／觀光車站', '未標示營運系統之車站'],
+      unit: '站',
+      missingMessage: '本機尚未抽取台鐵／高鐵站點位。',
+    },
+    {
+      id: 'poi-interchanges', title: '交流道', group: 'transit', filename: 'interchanges.geojson',
+      area: '國道與快速道路交流道', included: ['國道交流道', '快速道路交流道（出口編號併入名稱）'],
+      excluded: ['無名稱且無出口編號之節點', '快速道路路線本身（底圖已呈現）'],
+      unit: '處',
+      missingMessage: '本機尚未抽取交流道點位。',
+    },
+    {
+      id: 'poi-schools', title: '學校與幼兒園', group: 'living', filename: 'schools.geojson',
+      area: '學校與幼兒園', included: ['學校（各級學校）', '幼兒園'],
+      excluded: ['私人聯絡資訊'], unit: '所',
+      missingMessage: '本機尚未抽取學校點位。',
+    },
+    {
+      id: 'poi-pharmacy', title: '藥局', group: 'living', filename: 'pharmacy.geojson',
+      area: '藥局', included: ['藥局（含健保特約藥局）'],
+      excluded: ['私人聯絡資訊'], unit: '家',
+      missingMessage: '本機尚未抽取藥局點位。',
+    },
+    {
+      id: 'poi-library', title: '圖書館', group: 'living', filename: 'library.geojson',
+      area: '圖書館', included: ['公共圖書館與分館'],
+      excluded: ['私人聯絡資訊'], unit: '館',
+      missingMessage: '本機尚未抽取圖書館點位。',
+    },
+    {
+      id: 'poi-post-office', title: '郵局', group: 'living', filename: 'post-office.geojson',
+      area: '郵局', included: ['中華郵政郵局'],
+      excluded: ['私人聯絡資訊'], unit: '局',
+      missingMessage: '本機尚未抽取郵局點位。',
+    },
+    {
+      id: 'poi-sports', title: '運動中心與健身房', group: 'living', filename: 'sports.geojson',
+      area: '運動中心與健身房', included: ['運動中心', '健身房'],
+      excluded: ['私人聯絡資訊'], unit: '處',
+      missingMessage: '本機尚未抽取運動設施點位。',
+    },
+  ];
+  return defs.map((def) => {
+    const summary = poiSummaryById.get(def.id);
+    const has = Boolean(summary);
+    return {
+      id: def.id,
+      title: def.title,
+      group: def.group,
+      dataUrl: has ? `/data/${releaseId}/poi/${def.filename}` : null,
+      status: has ? 'available' : 'unavailable',
+      reason: has ? null : { code: 'missing-poi-raw', message: def.missingMessage },
+      usageNotice: def.usageNotice ?? '設施位置僅供參考，營業狀態以各業者與主管機關公告為準。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。本圖層僅呈現，不計入環境評分。',
+      coverage: {
+        area: `${cityName}範圍內之${def.area}`,
+        includedCategories: [...def.included],
+        excludedCategories: [...def.excluded],
+        notes: has ? `收錄${cityName}內 ${summary!.taipeiCount} ${def.unit}。` : null,
+      },
+      importedAt: has ? importedAt : null,
+      serviceType: has ? 'static' : 'none',
+      sources: [osmSource],
+    };
+  });
+}
+
 async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   const releaseId = 'newtaipei-20261206';
   const releaseDataDir = path.join(outputRootDir, 'data', releaseId);
@@ -1046,6 +1154,13 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       serviceType: poiSummaryById.has('poi-nimby-facilities') ? 'static' : 'none',
       sources: [osmSource],
     },
+    ...buildOsmAmenityLayerEntries({
+      releaseId,
+      cityName: '新北市',
+      importedAt: '2026-12-09T00:00:00+08:00',
+      poiSummaryById,
+      osmSource,
+    }),
     {
       id: 'address-search',
       title: '新北市門牌離線搜尋',
@@ -1194,6 +1309,16 @@ type GenericCityDescriptor = {
   mrt:
     | { mode: 'taoyuan-xml'; source: ManifestSource }
     | {
+      mode: 'tdx-exit';
+      source: ManifestSource;
+      reasonMessage: string;
+      usageNotice: string;
+      area: string;
+      included: string[];
+      excluded: string[];
+      notes: string | null;
+    }
+    | {
       mode: 'skip';
       reasonCode: string;
       reasonMessage: string;
@@ -1259,6 +1384,24 @@ const genericSourceOsm: ManifestSource = {
   licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
   sourceUpdatedAt: '2026-12-06',
   sourceVersion: '20261206',
+};
+
+const genericSourceTdxTmrt: ManifestSource = {
+  sourceName: '交通部運輸資料流通服務（TDX）臺中捷運出入口',
+  sourceUrl: 'https://tdx.transportdata.tw/',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2026-12-09',
+  sourceVersion: '20261209',
+};
+
+const genericSourceTdxKrtc: ManifestSource = {
+  sourceName: '交通部運輸資料流通服務（TDX）高雄捷運出入口',
+  sourceUrl: 'https://tdx.transportdata.tw/',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2026-12-09',
+  sourceVersion: '20261209',
 };
 
 const genericSourceCpc: ManifestSource = {
@@ -1460,14 +1603,14 @@ const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
     addressUnavailableSourceName: '臺中市政府民政局 門牌位置資料（臺中市政府開放資料平臺）',
     youbikeSource: genericSourceYoubikeFeed,
     mrt: {
-      mode: 'skip',
-      reasonCode: 'mrt-exits-tdx-pending',
-      reasonMessage: '臺中捷運出入口官方座標僅能經運輸資料流通服務（TDX）取得，金鑰申請決策未定，暫不提供此圖層。',
-      usageNotice: '臺中捷運綠線已通車營運，但出入口官方座標尚未取得（待 TDX 決策），本圖層暫不提供，不代表當地無捷運服務。',
-      area: '臺中市範圍內之臺中捷運出入口（待 TDX 資料到位）',
-      included: [],
-      excluded: ['臺中捷運出入口（官方座標未取得）', '即時列車時刻'],
-      notes: '備料盤點（2026-12-08）確認 data.gov.tw 128428 雙北捷運檔案不含臺中捷運；官方座標僅 TDX 付費／金鑰管道。',
+      mode: 'tdx-exit',
+      source: genericSourceTdxTmrt,
+      reasonMessage: '臺中捷運出入口採用交通部 TDX 官方出入口座標（出入口級，2026-12-09 取得）；交通評分以出入口距離量測（距離衰減＋公車加分，公式同雙北）。',
+      usageNotice: '捷運出入口位置僅供參考，實際出入口與無障礙動線以臺中捷運現場公告為準。',
+      area: '臺中市範圍內之臺中捷運綠線出入口',
+      included: ['捷運出口', '捷運無障礙出口'],
+      excluded: ['規劃中路線出入口（未通車）', '即時列車時刻'],
+      notes: '來源：交通部 TDX metro-station-exit（TMRT），2026-12-09 撈取，29 個出入口／18 站全覆蓋；政府資料開放授權（OGDL 第 1 版），使用時須顯名聲明。',
     },
     parks: {
       format: 'osm',
@@ -1605,14 +1748,14 @@ const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
     addressUnavailableSourceName: '高雄市政府 高雄市門牌位置資料（data.kcg.gov.tw，資料集 177859）',
     youbikeSource: genericSourceYoubikeFeed,
     mrt: {
-      mode: 'skip',
-      reasonCode: 'mrt-exits-tdx-pending',
-      reasonMessage: '高雄捷運與輕軌出入口官方座標僅能經運輸資料流通服務（TDX）取得，金鑰申請決策未定，暫不提供此圖層。',
-      usageNotice: '高雄捷運與環狀輕軌已通車營運，但出入口官方座標尚未取得（待 TDX 決策），本圖層暫不提供，不代表當地無捷運與輕軌服務。',
-      area: '高雄市範圍內之高雄捷運與輕軌出入口（待 TDX 資料到位）',
-      included: [],
-      excluded: ['高雄捷運出入口（官方座標未取得）', '環狀輕軌出入口（官方座標未取得）', '即時列車時刻'],
-      notes: '備料盤點（2026-12-08）確認 data.gov.tw 128428 雙北捷運檔案於高雄範圍收錄 0 筆；官方座標僅 TDX 管道。',
+      mode: 'tdx-exit',
+      source: genericSourceTdxKrtc,
+      reasonMessage: '高雄捷運出入口採用交通部 TDX 官方出入口座標（出入口級，2026-12-09 取得）；交通評分以出入口距離量測（距離衰減＋公車加分，公式同雙北）。',
+      usageNotice: '捷運出入口位置僅供參考，實際出入口與無障礙動線以高雄捷運現場公告為準。',
+      area: '高雄市範圍內之高雄捷運出入口（紅線／橘線）',
+      included: ['捷運出口', '捷運無障礙出口'],
+      excluded: ['輕軌出入口（TDX 本端點未提供）', '即時列車時刻'],
+      notes: '來源：交通部 TDX metro-station-exit（KRTC），2026-12-09 撈取，155 個出入口／38 站；政府資料開放授權（OGDL 第 1 版），使用時須顯名聲明。',
     },
     parks: {
       format: 'osm',
@@ -1984,7 +2127,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       youbikeFormat: 'feed',
       youbikeFile: 'youbike-feed.json',
       youbikeSource: descriptor.youbikeSource?.sourceName ?? 'YouBike 官方站點 feed',
-      mrtMode: descriptor.mrt.mode === 'taoyuan-xml' ? 'taoyuan-xml' : 'skip',
+      mrtMode: descriptor.mrt.mode === 'taoyuan-xml' ? 'taoyuan-xml' : descriptor.mrt.mode === 'tdx-exit' ? 'tdx-exit' : 'skip',
       mrtFile: 'tymetro-station-exits.xml',
       parksFormat: descriptor.parks.format,
       parksFile: descriptor.parks.file ?? undefined,
@@ -2010,6 +2153,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       hazardUpdatedAt: null,
       tolerateMissingPoiLayers: descriptor.mrt.mode === 'skip',
       mergedDistrictLabel: descriptor.mergedBoundaryName,
+      transitMode: getCityConfig(descriptor.cityId).transitScoring,
     })
     : null;
 
@@ -2165,7 +2309,26 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       serviceType: poiSummaryById.has('poi-mrt-exits') ? 'static' : 'none',
       sources: [descriptor.mrt.source],
     }
-    : {
+    : descriptor.mrt.mode === 'tdx-exit'
+      ? {
+        id: 'poi-mrt-exits',
+        title: '捷運車站出入口',
+        group: 'transit',
+        dataUrl: poiSummaryById.has('poi-mrt-exits') ? `/data/${releaseId}/poi/mrt-exits.geojson` : null,
+        status: poiSummaryById.has('poi-mrt-exits') ? 'available' : 'unavailable',
+        reason: poiSummaryById.has('poi-mrt-exits') ? null : { code: 'tdx-exits-missing', message: descriptor.mrt.reasonMessage },
+        usageNotice: descriptor.mrt.usageNotice,
+        coverage: {
+          area: descriptor.mrt.area,
+          includedCategories: descriptor.mrt.included,
+          excludedCategories: descriptor.mrt.excluded,
+          notes: poiSummaryById.has('poi-mrt-exits') ? `收錄${cityName}內 ${poiSummaryById.get('poi-mrt-exits')!.taipeiCount} 處出入口（TDX 出入口級）。` : descriptor.mrt.notes,
+        },
+        importedAt: poiSummaryById.has('poi-mrt-exits') ? importedAt : null,
+        serviceType: poiSummaryById.has('poi-mrt-exits') ? 'static' : 'none',
+        sources: [descriptor.mrt.source],
+      }
+      : {
       id: 'poi-mrt-exits',
       title: '捷運車站出入口',
       group: 'transit',
@@ -2523,6 +2686,13 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       serviceType: poiSummaryById.has('poi-nimby-facilities') ? 'static' : 'none',
       sources: [genericSourceOsm],
     },
+    ...buildOsmAmenityLayerEntries({
+      releaseId,
+      cityName,
+      importedAt,
+      poiSummaryById,
+      osmSource: genericSourceOsm,
+    }),
     {
       id: 'address-search',
       title: `${cityName}門牌離線搜尋`,
@@ -3158,6 +3328,20 @@ async function main() {
           sourceVersion: '20261206',
         }],
       },
+      ...buildOsmAmenityLayerEntries({
+        releaseId,
+        cityName: '臺北市',
+        importedAt: '2026-12-09T00:00:00+08:00',
+        poiSummaryById,
+        osmSource: {
+          sourceName: 'OpenStreetMap contributors / Protomaps',
+          sourceUrl: 'https://www.openstreetmap.org/copyright',
+          licenseId: 'ODbL-1.0',
+          licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+          sourceUpdatedAt: '2026-12-06',
+          sourceVersion: '20261206',
+        },
+      }),
       {
         id: 'address-search',
         title: '臺北市門牌離線搜尋',

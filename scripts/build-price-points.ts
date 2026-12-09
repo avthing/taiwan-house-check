@@ -295,6 +295,8 @@ export type BuildingPointFeature = {
     buildingCategory: BuildingCategory;
     totalFloors: number | null;
     hasElevator: boolean | null;
+    /** 實價登錄「有無管理組織」彙總（任一筆為「有」即 true；全為「無」為 false；欄位缺失為 null）。 */
+    hasManagementOrg?: boolean | null;
     builtYearMonth: string | null;  // 建築完成年月（民國 YYYMM）
     ageYears: number | null;        // 由建築完成年月與最近交易日推算之屋齡
     ageTier: AgeTier;
@@ -858,6 +860,7 @@ export function buildDistrictBuildingPoints(options: {
     lng: number;
     lat: number;
     transactions: BuildingTransaction[];
+    hasManagementOrg: boolean | null;
   }>();
 
   const byDistrict: BuildPricePointsStats['byDistrict'] = {};
@@ -897,6 +900,7 @@ export function buildDistrictBuildingPoints(options: {
     const idxNote = header.indexOf('備註');
     const idxSerial = header.indexOf('編號');
     const idxElevator = header.indexOf('電梯');
+    const idxMgmtOrg = header.indexOf('有無管理組織');
 
     if (idxDist === -1 || idxTarget === -1 || idxAddr === -1 || idxMainUse === -1 || idxUnitSqm === -1) {
       throw new Error('實價登錄 CSV 缺少逐棟建置必要欄位。');
@@ -995,6 +999,8 @@ export function buildDistrictBuildingPoints(options: {
       const buildingType = (idxBldgType !== -1 ? (row[idxBldgType] ?? '') : '').trim() || '其他';
       const builtYearMonth = idxBuiltDate !== -1 ? normalizeBuiltYearMonth(row[idxBuiltDate] ?? '') : null;
       const hasElevator = idxElevator !== -1 ? parseElevatorFlag(row[idxElevator] ?? '') : null;
+      const mgmtOrgRaw = idxMgmtOrg !== -1 ? (row[idxMgmtOrg] ?? '').trim() : '';
+      const txHasMgmtOrg: boolean | null = mgmtOrgRaw === '有' ? true : mgmtOrgRaw === '無' ? false : null;
 
       // 嚴格白名單欄位（不含編號、移轉編號、備註原文）
       const tx: BuildingTransaction = {
@@ -1024,9 +1030,13 @@ export function buildDistrictBuildingPoints(options: {
           lng: hit.coord.lng,
           lat: hit.coord.lat,
           transactions: [],
+          hasManagementOrg: null as boolean | null,
         };
         buildingsByKey.set(hit.matchKey, group);
       }
+      // 管理組織彙總：任一筆「有」即 true；未見「有」但見「無」為 false；皆缺為 null
+      if (txHasMgmtOrg === true) group.hasManagementOrg = true;
+      else if (txHasMgmtOrg === false && group.hasManagementOrg !== true) group.hasManagementOrg = false;
       group.transactions.push(tx);
     }
   }
@@ -1078,6 +1088,7 @@ export function buildDistrictBuildingPoints(options: {
         buildingCategory: bldgCategory,
         totalFloors: bldgTotalFloors,
         hasElevator: bldgHasElevator,
+        hasManagementOrg: group.hasManagementOrg,
         builtYearMonth: bldgBuiltYM,
         ageYears: bldgAgeYears,
         ageTier: bldgAgeTier,

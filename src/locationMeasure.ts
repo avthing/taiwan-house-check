@@ -195,6 +195,9 @@ export function pointInFloodIndex(lng: number, lat: number, index: FloodPolygonI
 /** 僅圖層呈現、不計入嫌惡扣分的子類別（nimby-facilities-expansion spec 決策 1 方案 A）。 */
 export const NIMBY_DISPLAY_ONLY_SUBCATEGORIES = new Set(['機場', '矯正機關']);
 
+/** 交通量測模式：mrt-exit 出口級（預設）；mrt-tdx-exit TDX 出入口級（臺中／高雄）；bus-primary 公車備援（無捷運城市）。 */
+export type TransitMeasureMode = 'mrt-exit' | 'mrt-tdx-exit' | 'bus-primary';
+
 /** 量測器輸入：各圖層點位（含更新日期）、淹水情境與是否納入淹水。 */
 export type LocationMeasureInput = {
   mrt: PoiLayerData;
@@ -204,6 +207,10 @@ export type LocationMeasureInput = {
   parks: PoiLayerData;
   fuel: PoiLayerData;
   nimbyFacilities: PoiLayerData;
+  /** 台鐵站點位（僅 bus-primary 模式量測加分用；未提供時視為空集合）。 */
+  railStations?: PoiLayerData;
+  /** 交通量測模式（未提供時為 'mrt-exit'，與原行為完全相同）。 */
+  transitMode?: TransitMeasureMode;
   floodScenarios: { scenarioKey: string; geojson: FloodScenarioGeoJson }[];
   includeFlood: boolean;
   /** 淹水資料更新日期（建置端臺北預設 '2023-12-31'；不納入淹水時為 null）。 */
@@ -231,6 +238,10 @@ export type LocationMeasurer = {
 export function createLocationMeasurer(input: LocationMeasureInput): LocationMeasurer {
   const mrtGrid = new PoiGrid(input.mrt.points);
   const busGrid = new PoiGrid(input.bus.points);
+  const transitMode: TransitMeasureMode = input.transitMode ?? 'mrt-exit';
+  const railGrid = transitMode === 'bus-primary'
+    ? new PoiGrid((input.railStations ?? EMPTY_POI_LAYER).points)
+    : null;
   const storeGrid = new PoiGrid(input.stores.points);
   const hospitalGrid = new PoiGrid(input.medical.points.filter((p) => p.subcategory === '醫院'));
   const clinicGrid = new PoiGrid(input.medical.points.filter((p) => p.subcategory !== '醫院'));
@@ -260,7 +271,7 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
   }
 
   const updatedAt = {
-    transit: input.mrt.updatedAt,
+    transit: transitMode === 'bus-primary' ? (input.bus.updatedAt ?? input.mrt.updatedAt) : input.mrt.updatedAt,
     living: input.stores.updatedAt,
     medical: input.medical.updatedAt,
     park: input.parks.updatedAt,
@@ -316,6 +327,8 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
       return { name: null, kind: null, distanceM: null };
     })();
 
+    const rail = railGrid ? railGrid.nearest(lng, lat) : null;
+
     return {
       transit: {
         mrtNearestName: mrt?.point.name ?? null,
@@ -323,6 +336,16 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
         busNearestName: bus?.point.name ?? null,
         busDistanceM: bus ? Math.round(bus.distanceM) : null,
         busBonus: 0, // 由 buildLivabilityScore 依距離重算，此處僅占位
+        // 交通模式欄位僅在非預設模式時寫入，確保出口級城市（臺北／新北／桃園）量測輸出與原版逐欄位相同
+        ...(transitMode === 'mrt-tdx-exit' ? { mrtMeasureKind: 'tdx-exit' as const } : {}),
+        ...(transitMode === 'bus-primary'
+          ? {
+            busPrimary: true as const,
+            railNearestName: rail?.point.name ?? null,
+            railDistanceM: rail ? Math.round(rail.distanceM) : null,
+            railBonus: 0, // 由 buildLivabilityScore 依距離重算，此處僅占位
+          }
+          : {}),
       },
       living: {
         storeCount500,

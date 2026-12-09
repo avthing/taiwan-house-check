@@ -33,6 +33,23 @@ export type LivabilityMeasurements = {
     busNearestName: string | null;
     busDistanceM: number | null;
     busBonus: number;
+    /**
+     * 捷運量測來源：'exit' 出口級（預設，臺北／新北／桃園官方資料）；'tdx-exit' TDX 官方出入口級
+     * （臺中／高雄，交通部 TDX 出入口座標，公式同出口級，detail 明示最近捷運出入口）。
+     * 舊量測缺此欄位視為 'exit'。
+     */
+    mrtMeasureKind?: 'exit' | 'tdx-exit';
+    /**
+     * 無捷運城市的公車備援模式（臺南／新竹市／新竹縣／基隆）：交通分改以公車站距離衰減為主分
+     * ＋台鐵站加分（見 busPrimaryTransitPoints）。舊量測缺此欄位視為 false。
+     */
+    busPrimary?: boolean;
+    /** 台鐵最近站名（僅公車備援模式量測）。 */
+    railNearestName?: string | null;
+    /** 台鐵最近站距離（公尺，僅公車備援模式量測）。 */
+    railDistanceM?: number | null;
+    /** 台鐵站加分（由 buildLivabilityScore 公式回填，同 busBonus 慣例）。 */
+    railBonus?: number;
   };
   living: {
     storeCount500: number;
@@ -129,6 +146,27 @@ export function transitPoints(mrtDistanceM: number | null, busDistanceM: number 
   if (mrtDistanceM === null) return { points: null, busBonus: 0 };
   const busBonus = busDistanceM === null ? 0 : busDistanceM <= 100 ? 10 : busDistanceM <= 300 ? 5 : 0;
   return { points: Math.min(100, linearDecayPoints(mrtDistanceM, 300, 2000) + busBonus), busBonus };
+}
+
+/** 台鐵站加分（公車備援模式）：≤500m +10、≤1000m +5、超過或無資料 0。 */
+export function railStationBonus(railDistanceM: number | null): number {
+  if (railDistanceM === null || !Number.isFinite(railDistanceM)) return 0;
+  return railDistanceM <= 500 ? 10 : railDistanceM <= 1000 ? 5 : 0;
+}
+
+/**
+ * 交通備援（無捷運城市：臺南／新竹市／新竹縣／基隆，2026-12-09 Barry 拍板）：
+ * 公車站距離衰減為主分（≤100m 滿分 → 1000m 歸零）＋台鐵站加分（≤500m +10、≤1000m +5），上限 100。
+ * 公車與台鐵皆無量測時回傳未計分（points null）。
+ */
+export function busPrimaryTransitPoints(
+  busDistanceM: number | null,
+  railDistanceM: number | null,
+): { points: number | null; railBonus: number } {
+  if (busDistanceM === null && railDistanceM === null) return { points: null, railBonus: 0 };
+  const railBonus = railStationBonus(railDistanceM);
+  const base = busDistanceM === null ? 0 : linearDecayPoints(busDistanceM, 100, 1000);
+  return { points: Math.min(100, base + railBonus), railBonus };
 }
 
 /**
@@ -464,7 +502,38 @@ export function buildLivabilityScore(
   options: { includeTemple?: boolean } = {},
 ): BuildingLivabilityScore {
   const includeTemple = options.includeTemple ?? false;
-  const transit = transitPoints(measurements.transit.mrtDistanceM, measurements.transit.busDistanceM);
+  const transitMeas = measurements.transit;
+  const busPrimary = transitMeas.busPrimary === true;
+  const busPrimaryResult = busPrimary
+    ? busPrimaryTransitPoints(transitMeas.busDistanceM, transitMeas.railDistanceM ?? null)
+    : null;
+  const transit = busPrimaryResult
+    ? { points: busPrimaryResult.points, busBonus: 0 }
+    : transitPoints(transitMeas.mrtDistanceM, transitMeas.busDistanceM);
+  const transitDetail = ((): string | null => {
+    if (busPrimaryResult) {
+      const parts: string[] = [];
+      if (transitMeas.busDistanceM !== null) {
+        parts.push(`最近公車站距離 ${Math.round(transitMeas.busDistanceM)} 公尺（無捷運城市以公車為交通主分）`);
+      }
+      if ((transitMeas.railDistanceM ?? null) !== null) {
+        const railDist = Math.round(transitMeas.railDistanceM!);
+        parts.push(busPrimaryResult.railBonus > 0
+          ? `台鐵站「${transitMeas.railNearestName ?? '台鐵車站'}」${railDist} 公尺內，加 ${busPrimaryResult.railBonus} 分`
+          : `最近台鐵站「${transitMeas.railNearestName ?? '台鐵車站'}」約 ${railDist} 公尺（超過 1,000 公尺不加分）`);
+      }
+      return parts.length > 0 ? parts.join('；') : null;
+    }
+    if (transitMeas.mrtMeasureKind === 'tdx-exit' && transitMeas.mrtDistanceM !== null) {
+      const base = `最近捷運出入口「${transitMeas.mrtNearestName ?? '捷運出入口'}」約 ${Math.round(transitMeas.mrtDistanceM)} 公尺（TDX 出入口級量測）`;
+      return transit.busBonus > 0
+        ? `${base}；公車站 ${transitMeas.busDistanceM !== null ? Math.round(transitMeas.busDistanceM) : '—'} 公尺內，加 ${transit.busBonus} 分`
+        : base;
+    }
+    return transit.busBonus > 0
+      ? `公車站 ${transitMeas.busDistanceM !== null ? Math.round(transitMeas.busDistanceM) : '—'} 公尺內，加 ${transit.busBonus} 分`
+      : null;
+  })();
   const living = livingPoints(measurements.living.storeCount500);
   const medical = medicalPoints(measurements.medical.hospitalDistanceM, measurements.medical.clinicDistanceM);
   const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800);
@@ -484,13 +553,15 @@ export function buildLivabilityScore(
     {
       key: 'transit',
       label: LIVABILITY_FACTOR_LABELS.transit,
-      nearest: measurements.transit.mrtNearestName,
-      distanceM: measurements.transit.mrtDistanceM,
+      nearest: busPrimary
+        ? (transitMeas.busNearestName ?? transitMeas.railNearestName ?? null)
+        : transitMeas.mrtNearestName,
+      distanceM: busPrimary
+        ? (transitMeas.busDistanceM ?? transitMeas.railDistanceM ?? null)
+        : transitMeas.mrtDistanceM,
       points: round1(transit.points),
       scored: transit.points !== null,
-      detail: transit.busBonus > 0
-        ? `公車站 ${measurements.transit.busDistanceM !== null ? Math.round(measurements.transit.busDistanceM) : '—'} 公尺內，加 ${transit.busBonus} 分`
-        : null,
+      detail: transitDetail,
       updatedAt: updatedAt.transit ?? null,
     },
     {

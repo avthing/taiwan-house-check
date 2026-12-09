@@ -32,7 +32,20 @@ export type PoiIconKey =
   | 'gas-storage'
   | 'prison'
   | 'airport'
-  | 'temple';
+  | 'temple'
+  | 'police'
+  | 'fire-station'
+  | 'parking'
+  | 'rail-tra'
+  | 'rail-thsr'
+  | 'interchange'
+  | 'school'
+  | 'kindergarten'
+  | 'pharmacy'
+  | 'library'
+  | 'post-office'
+  | 'sports-centre'
+  | 'fitness-centre';
 
 export type PoiIconDefinition = {
   key: PoiIconKey;
@@ -53,6 +66,8 @@ export const DENSE_POI_LAYER_IDS = new Set<string>([
   'poi-bus-stops',
   'poi-stores',
   'poi-youbike',
+  'poi-parking',
+  'poi-schools',
 ]);
 
 /** 公共設施子類別圖示定義（形狀＋符號＋顏色三重區分，不單靠顏色）。 */
@@ -85,6 +100,22 @@ export const POI_ICON_DEFS: readonly PoiIconDefinition[] = [
   { key: 'prison', label: '矯正機關', symbol: '矯', shape: 'rounded-square', bg: '#374151', border: '#ffffff', fg: '#ffffff' },
   { key: 'airport', label: '機場', symbol: '機', shape: 'circle', bg: '#075985', border: '#ffffff', fg: '#ffffff' },
   { key: 'temple', label: '寺廟／宮廟', symbol: '廟', shape: 'hexagon', bg: '#881337', border: '#ffffff', fg: '#ffffff' },
+  // 公共安全（2026-12-09 生活設施擴充）
+  { key: 'police', label: '警察局', symbol: '警', shape: 'rounded-square', bg: '#1e40af', border: '#ffffff', fg: '#ffffff' },
+  { key: 'fire-station', label: '消防局', symbol: '消', shape: 'rounded-square', bg: '#b91c1c', border: '#ffffff', fg: '#ffffff' },
+  // 交通（停車場、台鐵／高鐵、交流道）
+  { key: 'parking', label: '停車場', symbol: 'P', shape: 'rounded-square', bg: '#2563eb', border: '#ffffff', fg: '#ffffff' },
+  { key: 'rail-tra', label: '台鐵車站', symbol: '台', shape: 'rounded-square', bg: '#1e3a8a', border: '#ffffff', fg: '#ffffff' },
+  { key: 'rail-thsr', label: '高鐵站', symbol: '高', shape: 'pill', bg: '#c2410c', border: '#ffffff', fg: '#ffffff' },
+  { key: 'interchange', label: '交流道', symbol: '交', shape: 'diamond', bg: '#0369a1', border: '#ffffff', fg: '#ffffff' },
+  // 生活（學校、藥局、圖書館、郵局、運動）
+  { key: 'school', label: '學校', symbol: '校', shape: 'rounded-square', bg: '#6d28d9', border: '#ffffff', fg: '#ffffff' },
+  { key: 'kindergarten', label: '幼兒園', symbol: '幼', shape: 'circle', bg: '#db2777', border: '#ffffff', fg: '#ffffff' },
+  { key: 'pharmacy', label: '藥局', symbol: '藥', shape: 'circle', bg: '#059669', border: '#ffffff', fg: '#ffffff' },
+  { key: 'library', label: '圖書館', symbol: '書', shape: 'rounded-square', bg: '#92400e', border: '#ffffff', fg: '#ffffff' },
+  { key: 'post-office', label: '郵局', symbol: '郵', shape: 'pill', bg: '#15803d', border: '#ffffff', fg: '#ffffff' },
+  { key: 'sports-centre', label: '運動中心', symbol: '運', shape: 'circle', bg: '#0891b2', border: '#ffffff', fg: '#ffffff' },
+  { key: 'fitness-centre', label: '健身房', symbol: '健', shape: 'circle', bg: '#7c2d12', border: '#ffffff', fg: '#ffffff' },
 ] as const;
 
 export const POI_ICON_MAP: Record<string, PoiIconDefinition> = Object.fromEntries(
@@ -565,6 +596,207 @@ export const POI_PICTOGRAMS: Partial<Record<PoiIconKey, PictogramDrawer>> = {
     });
     withFill(ctx, () => {
       dot(ctx, cx, cy - 9, 1.15);
+    });
+  },
+  police: (ctx, cx, cy) => {
+    // 警察局：盾牌＋星點
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 9.5);
+      ctx.lineTo(cx + 7, cy - 6.5);
+      ctx.lineTo(cx + 7, cy + 1);
+      ctx.quadraticCurveTo(cx + 7, cy + 7, cx, cy + 10);
+      ctx.quadraticCurveTo(cx - 7, cy + 7, cx - 7, cy + 1);
+      ctx.lineTo(cx - 7, cy - 6.5);
+      ctx.closePath();
+      ctx.stroke();
+    });
+    withFill(ctx, () => {
+      dot(ctx, cx, cy - 1, 1.7);
+    });
+    withStroke(ctx, 1.5, () => {
+      line(ctx, cx, cy - 4.5, cx, cy + 3.5);
+      line(ctx, cx - 3.2, cy - 1, cx + 3.2, cy - 1);
+    });
+  },
+  'fire-station': (ctx, cx, cy) => {
+    // 消防局：火焰
+    withFill(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 10);
+      ctx.quadraticCurveTo(cx + 1.5, cy - 5.5, cx + 4.2, cy - 2.8);
+      ctx.quadraticCurveTo(cx + 7.5, cy + 0.5, cx + 6.8, cy + 4.2);
+      ctx.quadraticCurveTo(cx + 6.2, cy + 8.6, cx, cy + 9.5);
+      ctx.quadraticCurveTo(cx - 6.2, cy + 8.6, cx - 6.8, cy + 4.2);
+      ctx.quadraticCurveTo(cx - 7.5, cy + 0.5, cx - 4.4, cy - 2.6);
+      ctx.quadraticCurveTo(cx - 2.2, cy - 5.2, cx - 1.8, cy - 7.6);
+      ctx.quadraticCurveTo(cx - 0.6, cy - 6.2, cx, cy - 4.6);
+      ctx.quadraticCurveTo(cx + 0.6, cy - 6.4, cx, cy - 10);
+      ctx.closePath();
+      ctx.fill();
+    });
+  },
+  parking: (ctx, cx, cy, def) => {
+    // 停車場：方框＋大寫 P
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.roundRect(cx - 8, cy - 8, 16, 16, 2);
+      ctx.stroke();
+    });
+    ctx.save();
+    ctx.fillStyle = def.fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 12px "Noto Sans TC", system-ui, sans-serif';
+    ctx.fillText('P', cx, cy + 0.5);
+    ctx.restore();
+  },
+  'rail-tra': drawTrain,
+  'rail-thsr': (ctx, cx, cy) => {
+    // 高鐵站：流線子彈列車（圓頭車身＋車窗帶＋軌道）
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 5);
+      ctx.lineTo(cx - 8, cy - 2);
+      ctx.quadraticCurveTo(cx - 8, cy - 8, cx - 1, cy - 8.5);
+      ctx.lineTo(cx + 4, cy - 8.5);
+      ctx.quadraticCurveTo(cx + 8.5, cy - 8, cx + 8.5, cy - 1);
+      ctx.lineTo(cx + 8.5, cy + 5);
+      ctx.closePath();
+      ctx.stroke();
+      line(ctx, cx - 8, cy - 1.5, cx + 8.5, cy - 1.5);
+      line(ctx, cx - 6.5, cy + 8.5, cx - 8, cy + 10);
+      line(ctx, cx + 6.5, cy + 8.5, cx + 8, cy + 10);
+    });
+    withFill(ctx, () => {
+      dot(ctx, cx - 4, cy + 2, 1.1);
+      dot(ctx, cx + 4.5, cy + 2, 1.1);
+    });
+  },
+  interchange: (ctx, cx, cy) => {
+    // 交流道：雙股道匯流向上（匝道意象）＋箭頭
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 6.5, cy + 9);
+      ctx.quadraticCurveTo(cx - 6.5, cy + 1, cx, cy - 1);
+      ctx.quadraticCurveTo(cx + 5, cy - 2.5, cx + 5, cy - 6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + 6.5, cy + 9);
+      ctx.quadraticCurveTo(cx + 6.5, cy + 2, cx + 2.5, cy - 0.5);
+      ctx.stroke();
+      // 箭頭
+      line(ctx, cx + 1.8, cy - 3.4, cx + 5, cy - 6.4);
+      line(ctx, cx + 8.2, cy - 3.4, cx + 5, cy - 6.4);
+    });
+  },
+  school: (ctx, cx, cy) => {
+    // 學校：校舍（三角屋頂＋旗幟＋門窗）
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 8.5, cy - 2);
+      ctx.lineTo(cx, cy - 8);
+      ctx.lineTo(cx + 8.5, cy - 2);
+      ctx.closePath();
+      ctx.stroke();
+      line(ctx, cx - 6.5, cy - 2, cx - 6.5, cy + 8.5);
+      line(ctx, cx + 6.5, cy - 2, cx + 6.5, cy + 8.5);
+      line(ctx, cx - 6.5, cy + 8.5, cx + 6.5, cy + 8.5);
+      line(ctx, cx, cy - 8, cx, cy - 10.5);
+    });
+    withFill(ctx, () => {
+      ctx.fillRect(cx, cy - 10.5, 3.6, 2.2);
+      dot(ctx, cx, cy + 1.5, 1.2);
+    });
+    withStroke(ctx, 1.6, () => {
+      ctx.strokeRect(cx - 1.6, cy + 4.2, 3.2, 4.3);
+    });
+  },
+  kindergarten: (ctx, cx, cy) => {
+    // 幼兒園：小屋＋愛心
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy - 1);
+      ctx.lineTo(cx, cy - 7.5);
+      ctx.lineTo(cx + 8, cy - 1);
+      ctx.stroke();
+      line(ctx, cx - 6, cy - 1, cx - 6, cy + 8);
+      line(ctx, cx + 6, cy - 1, cx + 6, cy + 8);
+      line(ctx, cx - 6, cy + 8, cx + 6, cy + 8);
+    });
+    withFill(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 5.5);
+      ctx.quadraticCurveTo(cx - 5.5, cy + 0.5, cx - 2.8, cy - 1.2);
+      ctx.quadraticCurveTo(cx - 0.8, cy - 2.2, cx, cy - 0.6);
+      ctx.quadraticCurveTo(cx + 0.8, cy - 2.2, cx + 2.8, cy - 1.2);
+      ctx.quadraticCurveTo(cx + 5.5, cy + 0.5, cx, cy + 5.5);
+      ctx.closePath();
+      ctx.fill();
+    });
+  },
+  pharmacy: (ctx, cx, cy) => {
+    // 藥局：綠十字（以白色粗十字呈現，與醫院同語彙、圓形徽章區分）
+    withFill(ctx, () => {
+      ctx.fillRect(cx - 2.2, cy - 7, 4.4, 14);
+      ctx.fillRect(cx - 7, cy - 2.2, 14, 4.4);
+    });
+  },
+  library: (ctx, cx, cy) => {
+    // 圖書館：展開的書本
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 6.5);
+      ctx.quadraticCurveTo(cx - 4.5, cy - 8.5, cx - 8.5, cy - 6.5);
+      ctx.lineTo(cx - 8.5, cy + 6.5);
+      ctx.quadraticCurveTo(cx - 4.5, cy + 4.5, cx, cy + 6.5);
+      ctx.quadraticCurveTo(cx + 4.5, cy + 4.5, cx + 8.5, cy + 6.5);
+      ctx.lineTo(cx + 8.5, cy - 6.5);
+      ctx.quadraticCurveTo(cx + 4.5, cy - 8.5, cx, cy - 6.5);
+      ctx.closePath();
+      ctx.stroke();
+      line(ctx, cx, cy - 6.5, cx, cy + 6.5);
+      line(ctx, cx - 6, cy - 3.5, cx - 2.2, cy - 4.4);
+      line(ctx, cx + 2.2, cy - 4.4, cx + 6, cy - 3.5);
+    });
+  },
+  'post-office': (ctx, cx, cy) => {
+    // 郵局：信封
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.roundRect(cx - 8.5, cy - 6, 17, 12, 1.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 8.5, cy - 5);
+      ctx.lineTo(cx, cy + 1.5);
+      ctx.lineTo(cx + 8.5, cy - 5);
+      ctx.stroke();
+    });
+  },
+  'sports-centre': (ctx, cx, cy) => {
+    // 運動中心：球體（圓＋縫線弧）
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx - 11.5, cy, 8.5, -0.9, 0.9);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 11.5, cy, 8.5, Math.PI - 0.9, Math.PI + 0.9);
+      ctx.stroke();
+    });
+  },
+  'fitness-centre': (ctx, cx, cy) => {
+    // 健身房：啞鈴
+    withStroke(ctx, 2.2, () => {
+      line(ctx, cx - 4, cy, cx + 4, cy);
+    });
+    withFill(ctx, () => {
+      ctx.fillRect(cx - 8.6, cy - 4.5, 2.8, 9);
+      ctx.fillRect(cx - 5.2, cy - 6, 2.8, 12);
+      ctx.fillRect(cx + 2.4, cy - 6, 2.8, 12);
+      ctx.fillRect(cx + 5.8, cy - 4.5, 2.8, 9);
     });
   },
 };

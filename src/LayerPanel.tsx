@@ -40,6 +40,8 @@ export type LayerPanelProps = {
   disableEscapeClose?: boolean;
   /** 可選的「逐棟成交」內嵌篩選器插槽（供 4d 金額與房屋類型篩選置於逐棟成交區塊內）。 */
   pricePointsFilterSlot?: React.ReactNode;
+  /** 可選的「嫌惡設施」子類別顯示篩選插槽（純顯示，不影響評分）。 */
+  nimbyFilterSlot?: React.ReactNode;
   /** 各圖層即時載入狀態（loading＝列內 spinner、error＝失敗提示＋重試）；未傳入時不顯示。 */
   layerLoadStates?: Readonly<Record<string, LayerLoadStatus>>;
   onRetryLayer?: (layerId: string) => void;
@@ -107,6 +109,7 @@ export function LayerPanel({
   priceSummary,
   disableEscapeClose = false,
   pricePointsFilterSlot,
+  nimbyFilterSlot,
   layerLoadStates,
   onRetryLayer,
   onToggleLayer,
@@ -344,6 +347,8 @@ export function LayerPanel({
                           </label>
                         </div>
                       )}
+
+                      {interactive && layer.id === 'poi-nimby-facilities' && checked && nimbyFilterSlot}
 
                       {interactive && layer.id === 'price-points' && checked && (
                         <>
