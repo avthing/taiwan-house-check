@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TextDecoder } from 'node:util';
@@ -107,6 +107,48 @@ function makePoiId(layerId: string, name: string, lng: number, lat: number): str
     .update(`${layerId}|${name}|${lng.toFixed(5)}|${lat.toFixed(5)}`)
     .digest('hex')
     .slice(0, 14);
+}
+
+/**
+ * 底圖 pois 圖層 kind → 嫌惡設施子類別對照（2026-12-09 補齊盤點）：
+ * 變電所（kind substation 或 industrial 名稱含變電所）、殯葬（火化場／殯儀館／葬儀社／公墓）、
+ * 焚化／廢棄物、矯正機關（prison）、機場（aerodrome）。
+ * 高壓電塔、污水處理廠、垃圾掩埋場、瓦斯儲槽、納骨塔不在底圖 pois kind 內，改由 Geofabrik PBF 補充擷取。
+ */
+export function classifyNimbyKind(kind: string, name: string): { subcategory: string; iconKey: string } | null {
+  if (kind === 'substation' || (kind === 'industrial' && name.includes('變電所'))) {
+    return { subcategory: '變電所', iconKey: 'substation' };
+  }
+  if (
+    kind === 'crematorium' ||
+    kind === 'funeral_hall' ||
+    kind === 'funeral_directors' ||
+    kind === 'cemetery' ||
+    kind === 'grave_yard' ||
+    name.includes('殯儀館') ||
+    name.includes('火化場')
+  ) {
+    return { subcategory: '殯葬設施', iconKey: 'funeral' };
+  }
+  if (kind === 'waste_transfer_station' || kind === 'waste_disposal' || name.includes('焚化')) {
+    return { subcategory: '焚化／廢棄物場', iconKey: 'waste' };
+  }
+  if (kind === 'prison') {
+    return { subcategory: '矯正機關', iconKey: 'prison' };
+  }
+  if (kind === 'aerodrome') {
+    return { subcategory: '機場', iconKey: 'airport' };
+  }
+  return null;
+}
+
+async function fileExists(p: string): Promise<boolean> {
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 依座標格網去重（避免 MVT 相鄰圖磚邊界或重複標記產生重複點位）。 */
@@ -350,6 +392,8 @@ export type PoiLayerCityOptions = {
   addressLookupOptions?: AddressLookupOptions;
   /** 是否執行臺北地標抽查（新北傳 false）。 */
   landmarks?: boolean;
+  /** 嫌惡設施補充擷取檔名（位於 poiRawDir，Geofabrik PBF 擷取產物；缺檔時自動略過）。 */
+  nimbySupplementFile?: string;
 };
 
 export async function generateTaipeiPoiLayers(options: {
@@ -783,51 +827,67 @@ export async function generateTaipeiPoiLayers(options: {
     await writeLayer('poi-fuel', 'fuel.geojson', '台灣中油（資料集 6065、16834）與 OpenStreetMap', '2026-12-07', rawTotal, feats);
   }
 
-  // 8. 變電所、殯葬與廢棄物設施（OSM，ODbL-1.0）
+  // 8. 嫌惡設施（OSM，ODbL-1.0）：底圖 kind 抽取 + Geofabrik 全臺 PBF 補充擷取（電塔／變電所／污水廠／掩埋場／瓦斯槽／納骨塔）
   {
     const feats: PoiFeature[] = [];
     let rawCount = 0;
     for (const p of osmPois) {
-      let sub: string | null = null;
-      let iconKey: string | null = null;
-      if (p.kind === 'substation' || (p.kind === 'industrial' && p.name.includes('變電所'))) {
-        sub = '變電所';
-        iconKey = 'substation';
-      } else if (
-        p.kind === 'crematorium' ||
-        p.kind === 'funeral_hall' ||
-        p.kind === 'funeral_directors' ||
-        p.kind === 'cemetery' ||
-        p.kind === 'grave_yard' ||
-        p.name.includes('殯儀館') ||
-        p.name.includes('火化場')
-      ) {
-        sub = '殯葬設施';
-        iconKey = 'funeral';
-      } else if (
-        p.kind === 'waste_transfer_station' ||
-        p.kind === 'waste_disposal' ||
-        p.name.includes('焚化')
-      ) {
-        sub = '焚化／廢棄物場';
-        iconKey = 'waste';
-      }
-      if (!sub || !iconKey) continue;
+      const classified = classifyNimbyKind(p.kind, p.name);
+      if (!classified) continue;
       rawCount += 1;
       if (!inTaipei(p.lng, p.lat)) continue;
-      const name = sanitizeFacilityName(p.name, sub);
+      const name = sanitizeFacilityName(p.name, classified.subcategory);
       feats.push({
         type: 'Feature',
         properties: {
           id: makePoiId('poi-nimby-facilities', name, p.lng, p.lat),
           name,
-          subcategory: sub,
-          iconKey,
+          subcategory: classified.subcategory,
+          iconKey: classified.iconKey,
           source: osmSource,
           updatedAt: osmDate,
         },
         geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
       });
+    }
+    // 8b. 補充擷取（nimby-supplement.geojson）：底圖 pois 圖層未收錄的 OSM 標籤
+    //（power=tower／power=substation／man_made=wastewater_plant／landuse=landfill／瓦斯儲槽／納骨塔），
+    //由 Geofabrik 全臺 PBF 離線擷取後依城市 bbox 切分放入 poiRawDir；與底圖同子類別且 60m 內已有點位者不重複加入。
+    const supplementPath = path.join(options.poiRawDir, options.nimbySupplementFile ?? 'nimby-supplement.geojson');
+    if (await fileExists(supplementPath)) {
+      const supplement = JSON.parse(await readFile(supplementPath, 'utf8')) as {
+        features?: Array<{
+          properties?: { name?: string; subcategory?: string; iconKey?: string };
+          geometry?: { coordinates?: [number, number] };
+        }>;
+      };
+      const supplementSource = 'OpenStreetMap（ODbL-1.0，Geofabrik 全臺擷取）';
+      for (const sf of supplement.features ?? []) {
+        const coords = sf.geometry?.coordinates;
+        const sub = sf.properties?.subcategory ?? '';
+        const iconKey = sf.properties?.iconKey ?? '';
+        if (!coords || !sub || !iconKey) continue;
+        rawCount += 1;
+        const [lng, lat] = coords;
+        if (!inTaipei(lng, lat)) continue;
+        const tooClose = feats.some((e) => e.properties.subcategory === sub
+          && Math.abs(e.geometry.coordinates[0] - lng) < 0.0006
+          && Math.abs(e.geometry.coordinates[1] - lat) < 0.00055);
+        if (tooClose) continue;
+        const name = sanitizeFacilityName(sf.properties?.name ?? '', sub);
+        feats.push({
+          type: 'Feature',
+          properties: {
+            id: makePoiId('poi-nimby-facilities', name, lng, lat),
+            name,
+            subcategory: sub,
+            iconKey,
+            source: supplementSource,
+            updatedAt: '2026-12-09',
+          },
+          geometry: { type: 'Point', coordinates: [lng, lat] },
+        });
+      }
     }
     await writeLayer('poi-nimby-facilities', 'nimby-facilities.geojson', osmSource, osmDate, rawCount, dedupeBySpatialGrid(feats, 0.0003));
   }

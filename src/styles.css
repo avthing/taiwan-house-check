@@ -522,6 +522,13 @@ button:disabled {
   border: 1px solid transparent;
 }
 
+.legend-poi-icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
 .legend-swatch.is-dashed {
   height: 0;
   width: 1.1rem;

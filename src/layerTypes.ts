@@ -57,6 +57,8 @@ export type LegendSwatch = {
   dashed?: boolean;
   line?: boolean;
   border?: string;
+  /** POI 圖層專屬圖示 key（有值時圖例改顯示與地圖相同的圖示圖片）。 */
+  iconKey?: string;
 };
 
 export type LayerLegend = {
@@ -142,67 +144,74 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
       };
     case 'poi-mrt-exits':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 顯示方框圖示；點擊可看名稱與來源',
+        note: 'zoom ≥ 13 起顯示列車圖示；點擊可看名稱與來源',
         items: [
-          { label: '[M+] 捷運無障礙出口', color: '#0369a1' },
-          { label: '[M] 一般捷運出口', color: '#0284c7' },
+          { label: '捷運無障礙出口', color: '#0369a1', iconKey: 'mrt-accessible' },
+          { label: '一般捷運出口', color: '#0284c7', iconKey: 'mrt' },
         ],
       };
     case 'poi-youbike':
       return {
-        note: '僅提供靜態站點位置，不即時查餘車；zoom 13–15 圓點，zoom ≥ 15 圓形圖示',
+        note: '僅提供靜態站點位置，不即時查餘車；zoom ≥ 13 起顯示腳踏車圖示',
         items: [
-          { label: '[U] YouBike 2.0 站點', color: '#d97706' },
+          { label: 'YouBike 2.0 站點', color: '#d97706', iconKey: 'youbike' },
         ],
       };
     case 'poi-bus-stops':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 膠囊圖示（自動避讓）；點擊看站名',
+        note: 'zoom ≥ 13 起顯示巴士圖示（自動避讓）；點擊看站名',
         items: [
-          { label: '[公] 公車站牌（OSM）', color: '#0f766e' },
+          { label: '公車站牌（OSM）', color: '#0f766e', iconKey: 'bus' },
         ],
       };
     case 'poi-medical':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 方框／圓形圖示；點擊看院所名稱',
+        note: 'zoom ≥ 13 起顯示十字圖示；點擊看院所名稱',
         items: [
-          { label: '[+] 醫院（方框）', color: '#dc2626' },
-          { label: '[診] 診所（圓形）', color: '#e11d48' },
+          { label: '醫院', color: '#dc2626', iconKey: 'hospital' },
+          { label: '診所', color: '#e11d48', iconKey: 'clinic' },
         ],
       };
     case 'poi-stores':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 依業態顯示不同幾何圖示（自動避讓）',
+        note: 'zoom ≥ 13 起依業態顯示專屬圖示（自動避讓）',
         items: [
-          { label: '[超] 便利商店（方框）', color: '#ea580c' },
-          { label: '[市] 超市（菱形）', color: '#059669' },
-          { label: '[場] 傳統市場（六角）', color: '#92400e' },
+          { label: '便利商店', color: '#ea580c', iconKey: 'convenience' },
+          { label: '超市', color: '#059669', iconKey: 'supermarket' },
+          { label: '傳統市場', color: '#92400e', iconKey: 'market' },
         ],
       };
     case 'poi-parks':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 依類別顯示圖示；點擊看設施名稱與類別',
+        note: 'zoom ≥ 13 起依類別顯示專屬圖示；點擊看設施名稱與類別',
         items: [
-          { label: '[園] 公園（圓形）', color: '#16a34a' },
-          { label: '[綠] 綠地（菱形）', color: '#15803d' },
-          { label: '[廣] 廣場（方框）', color: '#0f766e' },
+          { label: '公園', color: '#16a34a', iconKey: 'park' },
+          { label: '綠地', color: '#15803d', iconKey: 'green-space' },
+          { label: '廣場', color: '#0f766e', iconKey: 'plaza' },
         ],
       };
     case 'poi-fuel':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 三角警示圖示；點擊看站名與來源',
+        note: 'zoom ≥ 13 起顯示加油機／氣瓶圖示；點擊看站名與來源',
         items: [
-          { label: '[油] 加油站（三角）', color: '#7c3aed' },
-          { label: '[氣] 加氣站（三角）', color: '#4338ca' },
+          { label: '加油站', color: '#7c3aed', iconKey: 'fuel' },
+          { label: '加氣站', color: '#4338ca', iconKey: 'lpg' },
         ],
       };
     case 'poi-nimby-facilities':
       return {
-        note: 'zoom 13–15 顯示圓點，zoom ≥ 15 菱形／八角警示圖示；僅含公開設施點位',
+        note: 'zoom ≥ 13 起依子類別顯示專屬圖示；機場與矯正機關僅呈現、不計入評分扣分；基地台與特種行業無公開座標資料，未收錄',
         items: [
-          { label: '[電] 變電所（菱形）', color: '#b45309' },
-          { label: '[殯] 殯葬設施（八角）', color: '#475569' },
-          { label: '[廢] 焚化／廢棄物場（八角）', color: '#991b1b' },
+          { label: '變電所', color: '#b45309', iconKey: 'substation' },
+          { label: '高壓電塔', color: '#ca8a04', iconKey: 'power-tower' },
+          { label: '殯葬設施', color: '#475569', iconKey: 'funeral' },
+          { label: '納骨塔', color: '#57534e', iconKey: 'columbarium' },
+          { label: '焚化／廢棄物場', color: '#991b1b', iconKey: 'waste' },
+          { label: '垃圾掩埋場', color: '#78350f', iconKey: 'landfill' },
+          { label: '污水處理廠', color: '#0e7490', iconKey: 'wastewater' },
+          { label: '瓦斯儲槽／整壓站', color: '#6d28d9', iconKey: 'gas-storage' },
+          { label: '矯正機關（不計分）', color: '#374151', iconKey: 'prison' },
+          { label: '機場（不計分）', color: '#075985', iconKey: 'airport' },
         ],
       };
     default:
@@ -246,7 +255,7 @@ export function getLayerDisplayName(layer: LayerEntry): string {
     'poi-stores': '超商、超市與市場',
     'poi-parks': '臺北市公園綠地',
     'poi-fuel': '加油站與加氣站',
-    'poi-nimby-facilities': '變電所、殯葬與廢棄物設施',
+    'poi-nimby-facilities': '嫌惡設施（變電所、電塔、殯葬、廢棄物、污水等）',
   };
   return fallback[layer.id] ?? layer.id;
 }

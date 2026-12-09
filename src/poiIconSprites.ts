@@ -24,7 +24,14 @@ export type PoiIconKey =
   | 'lpg'
   | 'substation'
   | 'funeral'
-  | 'waste';
+  | 'waste'
+  | 'power-tower'
+  | 'wastewater'
+  | 'landfill'
+  | 'columbarium'
+  | 'gas-storage'
+  | 'prison'
+  | 'airport';
 
 export type PoiIconDefinition = {
   key: PoiIconKey;
@@ -36,9 +43,9 @@ export type PoiIconDefinition = {
   fg: string;
 };
 
-/** 公共設施顯示門檻：zoom < 13 隱藏、13–15 彩色圓點、zoom ≥ 15 具形狀＋文字圖示。 */
+/** 公共設施顯示門檻：zoom < 13 隱藏、zoom ≥ 13 直接顯示各類別專屬圖示（2026-12-09 起取代 13–15 彩色圓點）。 */
 export const POI_MIN_ZOOM = 13;
-export const POI_ICON_MIN_ZOOM = 15;
+export const POI_ICON_MIN_ZOOM = 13;
 
 /** 較密集的 POI 圖層在 zoom ≥ 15 啟用自動避讓，避免蓋住逐棟成交價格。 */
 export const DENSE_POI_LAYER_IDS = new Set<string>([
@@ -69,6 +76,13 @@ export const POI_ICON_DEFS: readonly PoiIconDefinition[] = [
   { key: 'substation', label: '變電所', symbol: '電', shape: 'diamond', bg: '#b45309', border: '#ffffff', fg: '#ffffff' },
   { key: 'funeral', label: '殯葬設施', symbol: '殯', shape: 'octagon', bg: '#475569', border: '#ffffff', fg: '#ffffff' },
   { key: 'waste', label: '焚化／廢棄物場', symbol: '廢', shape: 'octagon', bg: '#991b1b', border: '#ffffff', fg: '#ffffff' },
+  { key: 'power-tower', label: '高壓電塔', symbol: '塔', shape: 'triangle', bg: '#ca8a04', border: '#ffffff', fg: '#ffffff' },
+  { key: 'wastewater', label: '污水處理廠', symbol: '水', shape: 'circle', bg: '#0e7490', border: '#ffffff', fg: '#ffffff' },
+  { key: 'landfill', label: '垃圾掩埋場', symbol: '埋', shape: 'octagon', bg: '#78350f', border: '#ffffff', fg: '#ffffff' },
+  { key: 'columbarium', label: '納骨塔', symbol: '納', shape: 'octagon', bg: '#57534e', border: '#ffffff', fg: '#ffffff' },
+  { key: 'gas-storage', label: '瓦斯儲槽／整壓站', symbol: '槽', shape: 'diamond', bg: '#6d28d9', border: '#ffffff', fg: '#ffffff' },
+  { key: 'prison', label: '矯正機關', symbol: '矯', shape: 'rounded-square', bg: '#374151', border: '#ffffff', fg: '#ffffff' },
+  { key: 'airport', label: '機場', symbol: '機', shape: 'circle', bg: '#075985', border: '#ffffff', fg: '#ffffff' },
 ] as const;
 
 export const POI_ICON_MAP: Record<string, PoiIconDefinition> = Object.fromEntries(
@@ -161,19 +175,373 @@ function traceShape(ctx: CanvasRenderingContext2D, shape: PoiIconShape, cx: numb
   }
 }
 
-/** 以 Canvas 2D 產生 2x 解析度（44×44px）的公共設施圖示。 */
-function renderPoiSpriteImageData(def: PoiIconDefinition): ImageData | null {
-  if (typeof document === 'undefined') return null;
-  const size = 44;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+/**
+ * 各類別專屬 pictogram（白色線圖／填色圖形，自繪 Canvas 向量路徑，等效 Maki 風格圖形）。
+ * 座標以圖示中心 (cx, cy) 為原點、約 ±10px 範圍內作畫（畫布 44×44）。
+ */
+type PictogramDrawer = (ctx: CanvasRenderingContext2D, cx: number, cy: number, def: PoiIconDefinition) => void;
 
+function withStroke(ctx: CanvasRenderingContext2D, width: number, draw: () => void) {
+  ctx.save();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  draw();
+  ctx.restore();
+}
+
+function withFill(ctx: CanvasRenderingContext2D, draw: () => void) {
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  draw();
+  ctx.restore();
+}
+
+function line(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+const drawTrain: PictogramDrawer = (ctx, cx, cy) => {
+  withStroke(ctx, 2.1, () => {
+    ctx.beginPath();
+    ctx.roundRect(cx - 7, cy - 10, 14, 17, 3);
+    ctx.stroke();
+    line(ctx, cx - 7, cy - 3.5, cx + 7, cy - 3.5);
+    line(ctx, cx, cy - 10, cx, cy - 3.5);
+    line(ctx, cx - 4.5, cy + 7, cx - 5.5, cy + 9.5);
+    line(ctx, cx + 4.5, cy + 7, cx + 5.5, cy + 9.5);
+  });
+  withFill(ctx, () => {
+    dot(ctx, cx - 3.8, cy + 2.2, 1.15);
+    dot(ctx, cx + 3.8, cy + 2.2, 1.15);
+  });
+};
+
+export const POI_PICTOGRAMS: Partial<Record<PoiIconKey, PictogramDrawer>> = {
+  mrt: drawTrain,
+  'mrt-accessible': (ctx, cx, cy, def) => {
+    drawTrain(ctx, cx, cy, def);
+    withStroke(ctx, 1.8, () => {
+      line(ctx, cx + 6.2, cy - 9.8, cx + 10.6, cy - 9.8);
+      line(ctx, cx + 8.4, cy - 12, cx + 8.4, cy - 7.6);
+    });
+  },
+  youbike: (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.arc(cx - 5.5, cy + 5, 3.3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 5.5, cy + 5, 3.3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 5.5, cy + 5);
+      ctx.lineTo(cx - 1, cy - 3.2);
+      ctx.lineTo(cx + 5.5, cy + 5);
+      ctx.lineTo(cx - 2.4, cy + 5);
+      ctx.lineTo(cx + 1.6, cy - 3.2);
+      ctx.stroke();
+      line(ctx, cx - 3, cy - 3.8, cx + 0.4, cy - 3.8);
+      line(ctx, cx + 1.6, cy - 3.2, cx + 3.4, cy - 4.8);
+    });
+  },
+  bus: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.roundRect(cx - 7.5, cy - 9.5, 15, 16.5, 2.5);
+      ctx.stroke();
+      line(ctx, cx - 7.5, cy - 3, cx + 7.5, cy - 3);
+      line(ctx, cx, cy - 9.5, cx, cy - 3);
+    });
+    withFill(ctx, () => {
+      dot(ctx, cx - 4.5, cy + 2.8, 1.1);
+      dot(ctx, cx + 4.5, cy + 2.8, 1.1);
+      dot(ctx, cx - 4.5, cy + 7.8, 1.4);
+      dot(ctx, cx + 4.5, cy + 7.8, 1.4);
+    });
+  },
+  hospital: (ctx, cx, cy) => {
+    withFill(ctx, () => {
+      ctx.fillRect(cx - 2.3, cy - 7.5, 4.6, 15);
+      ctx.fillRect(cx - 7.5, cy - 2.3, 15, 4.6);
+    });
+  },
+  clinic: (ctx, cx, cy) => {
+    withStroke(ctx, 3.4, () => {
+      line(ctx, cx, cy - 6.5, cx, cy + 6.5);
+      line(ctx, cx - 6.5, cy, cx + 6.5, cy);
+    });
+  },
+  convenience: (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 8.5, cy - 1.5);
+      ctx.lineTo(cx - 6.8, cy - 7);
+      ctx.lineTo(cx + 6.8, cy - 7);
+      ctx.lineTo(cx + 8.5, cy - 1.5);
+      ctx.stroke();
+      line(ctx, cx - 6.5, cy - 1.5, cx - 6.5, cy + 8);
+      line(ctx, cx + 6.5, cy - 1.5, cx + 6.5, cy + 8);
+      line(ctx, cx - 6.5, cy + 8, cx + 6.5, cy + 8);
+      ctx.beginPath();
+      ctx.strokeRect(cx - 1.9, cy + 1.5, 3.8, 6.5);
+    });
+  },
+  supermarket: (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 6.5);
+      ctx.lineTo(cx - 6.2, cy - 6.5);
+      ctx.lineTo(cx - 4.6, cy + 3.5);
+      ctx.lineTo(cx + 6.4, cy + 3.5);
+      ctx.lineTo(cx + 8.2, cy - 3.8);
+      ctx.lineTo(cx - 5.4, cy - 3.8);
+      ctx.stroke();
+      line(ctx, cx - 5.2, cy - 0.6, cx + 7.2, cy - 0.6);
+    });
+    withFill(ctx, () => {
+      dot(ctx, cx - 3, cy + 7, 1.35);
+      dot(ctx, cx + 5, cy + 7, 1.35);
+    });
+  },
+  market: (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 8.5, cy - 3.5);
+      ctx.lineTo(cx, cy - 9);
+      ctx.lineTo(cx + 8.5, cy - 3.5);
+      ctx.stroke();
+      line(ctx, cx - 6.5, cy - 3.5, cx - 6.5, cy + 8);
+      line(ctx, cx + 6.5, cy - 3.5, cx + 6.5, cy + 8);
+      line(ctx, cx - 7.5, cy + 2, cx + 7.5, cy + 2);
+      line(ctx, cx - 7.5, cy + 8, cx + 7.5, cy + 8);
+    });
+  },
+  park: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.arc(cx, cy - 3.5, 5.4, 0, Math.PI * 2);
+      ctx.stroke();
+      line(ctx, cx, cy + 1.5, cx, cy + 8);
+      line(ctx, cx - 6, cy + 8, cx + 6, cy + 8);
+    });
+  },
+  'green-space': (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 8);
+      ctx.bezierCurveTo(cx - 7.5, cy + 2, cx - 6.5, cy - 5, cx + 1, cy - 8.5);
+      ctx.bezierCurveTo(cx + 7.5, cy - 2, cx + 6.5, cy + 4, cx, cy + 8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 8);
+      ctx.quadraticCurveTo(cx + 0.6, cy, cx + 0.8, cy - 4);
+      ctx.stroke();
+    });
+  },
+  plaza: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      line(ctx, cx - 1.5, cy - 8, cx - 1.5, cy + 8);
+      ctx.beginPath();
+      ctx.moveTo(cx - 1.5, cy - 8);
+      ctx.lineTo(cx + 7, cy - 5.2);
+      ctx.lineTo(cx - 1.5, cy - 2.4);
+      ctx.closePath();
+      ctx.stroke();
+      line(ctx, cx - 6.5, cy + 8, cx + 5.5, cy + 8);
+    });
+  },
+  fuel: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.strokeRect(cx - 6.5, cy - 9, 10.5, 17);
+      ctx.strokeRect(cx - 4.2, cy - 6.3, 5.8, 4.6);
+      ctx.beginPath();
+      ctx.moveTo(cx + 4, cy - 3.5);
+      ctx.bezierCurveTo(cx + 8.2, cy - 2.5, cx + 8.2, cy + 1.5, cx + 6.9, cy + 4.5);
+      ctx.stroke();
+      line(ctx, cx - 8, cy + 8, cx + 5.5, cy + 8);
+    });
+  },
+  lpg: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.roundRect(cx - 4.6, cy - 5.5, 9.2, 14, 3.5);
+      ctx.stroke();
+      line(ctx, cx, cy - 5.5, cx, cy - 8.2);
+      line(ctx, cx - 2.6, cy - 8.2, cx + 2.6, cy - 8.2);
+      line(ctx, cx - 4.6, cy + 1, cx + 4.6, cy + 1);
+    });
+  },
+  substation: (ctx, cx, cy) => {
+    withFill(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx + 1.8, cy - 9.5);
+      ctx.lineTo(cx - 4.8, cy + 1);
+      ctx.lineTo(cx - 0.6, cy + 1);
+      ctx.lineTo(cx - 1.8, cy + 9.5);
+      ctx.lineTo(cx + 4.8, cy - 1.6);
+      ctx.lineTo(cx + 0.6, cy - 1.6);
+      ctx.closePath();
+      ctx.fill();
+    });
+  },
+  'power-tower': (ctx, cx, cy) => {
+    withStroke(ctx, 1.9, () => {
+      line(ctx, cx - 5.5, cy + 9, cx - 1.8, cy - 9);
+      line(ctx, cx + 5.5, cy + 9, cx + 1.8, cy - 9);
+      line(ctx, cx - 6.8, cy - 6, cx + 6.8, cy - 6);
+      line(ctx, cx - 4.7, cy + 4.2, cx + 4.7, cy + 4.2);
+      line(ctx, cx - 3.9, cy - 1, cx + 3.9, cy - 1);
+      line(ctx, cx - 3.9, cy - 1, cx + 4.7, cy + 4.2);
+      line(ctx, cx + 3.9, cy - 1, cx - 4.7, cy + 4.2);
+    });
+  },
+  funeral: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy + 8);
+      ctx.lineTo(cx - 6, cy - 2);
+      ctx.arc(cx, cy - 2, 6, Math.PI, 0);
+      ctx.lineTo(cx + 6, cy + 8);
+      ctx.stroke();
+      line(ctx, cx - 8, cy + 8, cx + 8, cy + 8);
+    });
+    withStroke(ctx, 1.7, () => {
+      line(ctx, cx, cy - 3.5, cx, cy + 2.5);
+      line(ctx, cx - 2.3, cy - 0.8, cx + 2.3, cy - 0.8);
+    });
+  },
+  waste: (ctx, cx, cy, def) => {
+    withFill(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 9.5);
+      ctx.bezierCurveTo(cx + 3.6, cy - 4.8, cx + 6.6, cy - 1.6, cx + 6.6, cy + 2.4);
+      ctx.arc(cx, cy + 2.4, 6.6, 0, Math.PI, false);
+      ctx.bezierCurveTo(cx - 6.6, cy - 1.6, cx - 3.6, cy - 4.8, cx, cy - 9.5);
+      ctx.fill();
+    });
+    ctx.save();
+    ctx.fillStyle = def.bg;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 1.5);
+    ctx.bezierCurveTo(cx + 2, cy + 0.8, cx + 2.8, cy + 2, cx + 2.8, cy + 3.8);
+    ctx.arc(cx, cy + 3.8, 2.8, 0, Math.PI, false);
+    ctx.bezierCurveTo(cx - 2.8, cy + 2, cx - 2, cy + 0.8, cx, cy - 1.5);
+    ctx.fill();
+    ctx.restore();
+  },
+  landfill: (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy - 3.5);
+      ctx.lineTo(cx + 6, cy - 3.5);
+      ctx.lineTo(cx + 4.4, cy + 8);
+      ctx.lineTo(cx - 4.4, cy + 8);
+      ctx.closePath();
+      ctx.stroke();
+      line(ctx, cx - 7.6, cy - 5.8, cx + 7.6, cy - 5.8);
+      line(ctx, cx - 2.2, cy - 8.2, cx + 2.2, cy - 8.2);
+    });
+    withStroke(ctx, 1.6, () => {
+      line(ctx, cx - 2, cy - 0.5, cx - 1.6, cy + 5);
+      line(ctx, cx + 2, cy - 0.5, cx + 1.6, cy + 5);
+    });
+  },
+  wastewater: (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 9.5);
+      ctx.bezierCurveTo(cx + 4.2, cy - 3.8, cx + 6.2, cy - 0.6, cx + 6.2, cy + 2.6);
+      ctx.arc(cx, cy + 2.6, 6.2, 0, Math.PI, false);
+      ctx.bezierCurveTo(cx - 6.2, cy - 0.6, cx - 4.2, cy - 3.8, cx, cy - 9.5);
+      ctx.stroke();
+    });
+    withStroke(ctx, 1.6, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 3.6, cy + 3.8);
+      ctx.quadraticCurveTo(cx - 1.8, cy + 2, cx, cy + 3.8);
+      ctx.quadraticCurveTo(cx + 1.8, cy + 5.6, cx + 3.6, cy + 3.8);
+      ctx.stroke();
+    });
+  },
+  columbarium: (ctx, cx, cy) => {
+    withStroke(ctx, 2, () => {
+      ctx.beginPath();
+      ctx.strokeRect(cx - 6, cy - 7.5, 12, 16);
+      ctx.beginPath();
+      ctx.moveTo(cx - 7.2, cy - 7.5);
+      ctx.lineTo(cx, cy - 11);
+      ctx.lineTo(cx + 7.2, cy - 7.5);
+      ctx.stroke();
+    });
+    withStroke(ctx, 1.5, () => {
+      line(ctx, cx - 6, cy - 2.2, cx + 6, cy - 2.2);
+      line(ctx, cx - 6, cy + 3.1, cx + 6, cy + 3.1);
+    });
+  },
+  'gas-storage': (ctx, cx, cy) => {
+    withStroke(ctx, 2.1, () => {
+      ctx.beginPath();
+      ctx.roundRect(cx - 8.5, cy - 3.5, 17, 8.5, 4);
+      ctx.stroke();
+      line(ctx, cx - 5, cy + 5, cx - 5, cy + 8.5);
+      line(ctx, cx + 5, cy + 5, cx + 5, cy + 8.5);
+      line(ctx, cx, cy - 3.5, cx, cy - 6.2);
+      line(ctx, cx - 2.2, cy - 6.2, cx + 2.2, cy - 6.2);
+    });
+  },
+  prison: (ctx, cx, cy) => {
+    withStroke(ctx, 2.2, () => {
+      ctx.beginPath();
+      ctx.strokeRect(cx - 7, cy - 8.5, 14, 17);
+    });
+    withStroke(ctx, 1.8, () => {
+      line(ctx, cx - 3.5, cy - 8.5, cx - 3.5, cy + 8.5);
+      line(ctx, cx, cy - 8.5, cx, cy + 8.5);
+      line(ctx, cx + 3.5, cy - 8.5, cx + 3.5, cy + 8.5);
+    });
+  },
+  airport: (ctx, cx, cy) => {
+    withFill(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 10);
+      ctx.lineTo(cx + 1.9, cy - 4.2);
+      ctx.lineTo(cx + 8.2, cy + 0.6);
+      ctx.lineTo(cx + 8.2, cy + 3.2);
+      ctx.lineTo(cx + 1.9, cy + 1.9);
+      ctx.lineTo(cx + 1.9, cy + 6);
+      ctx.lineTo(cx + 3.9, cy + 8.3);
+      ctx.lineTo(cx + 3.9, cy + 10);
+      ctx.lineTo(cx, cy + 9.1);
+      ctx.lineTo(cx - 3.9, cy + 10);
+      ctx.lineTo(cx - 3.9, cy + 8.3);
+      ctx.lineTo(cx - 1.9, cy + 6);
+      ctx.lineTo(cx - 1.9, cy + 1.9);
+      ctx.lineTo(cx - 8.2, cy + 3.2);
+      ctx.lineTo(cx - 8.2, cy + 0.6);
+      ctx.lineTo(cx - 1.9, cy - 4.2);
+      ctx.closePath();
+      ctx.fill();
+    });
+  },
+};
+
+/** 將單一 POI 圖示完整繪製到 Canvas（徽章形狀＋專屬 pictogram；無 pictogram 時退回文字符號）。 */
+export function drawPoiSprite(ctx: CanvasRenderingContext2D, def: PoiIconDefinition, size = 44) {
   const cx = size / 2;
   const cy = size / 2;
-  const r = 16;
+  const r = 16 * (size / 44);
 
   ctx.clearRect(0, 0, size, size);
 
@@ -194,6 +562,15 @@ function renderPoiSpriteImageData(def: PoiIconDefinition): ImageData | null {
   ctx.stroke();
   ctx.restore();
 
+  const pictogram = POI_PICTOGRAMS[def.key as PoiIconKey];
+  if (pictogram) {
+    ctx.save();
+    if (def.shape === 'triangle') ctx.translate(0, 3);
+    pictogram(ctx, cx, cy, def);
+    ctx.restore();
+    return;
+  }
+
   // 居中符號／文字（讓色弱使用者無須依賴顏色也能辨識）
   ctx.save();
   ctx.fillStyle = def.fg;
@@ -204,8 +581,39 @@ function renderPoiSpriteImageData(def: PoiIconDefinition): ImageData | null {
   const textY = def.shape === 'triangle' ? cy + 4 : cy + 0.5;
   ctx.fillText(def.symbol, cx, textY);
   ctx.restore();
+}
 
+/** 以 Canvas 2D 產生 2x 解析度（44×44px）的公共設施圖示。 */
+function renderPoiSpriteImageData(def: PoiIconDefinition): ImageData | null {
+  if (typeof document === 'undefined') return null;
+  const size = 44;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  drawPoiSprite(ctx, def, size);
   return ctx.getImageData(0, 0, size, size);
+}
+
+const poiIconDataUrlCache = new Map<string, string>();
+
+/** 供圖層面板圖例顯示與地圖相同的圖示圖片（data URL，含快取）。 */
+export function getPoiIconDataUrl(iconKey: string): string | null {
+  const def = POI_ICON_MAP[iconKey];
+  if (!def || typeof document === 'undefined') return null;
+  const cached = poiIconDataUrlCache.get(iconKey);
+  if (cached) return cached;
+  const size = 44;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  drawPoiSprite(ctx, def, size);
+  const url = canvas.toDataURL('image/png');
+  poiIconDataUrlCache.set(iconKey, url);
+  return url;
 }
 
 /** 預先註冊 POI WebGL 圖示至 MapLibre。 */

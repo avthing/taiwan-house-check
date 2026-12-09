@@ -56,9 +56,7 @@ import {
 import type { LngLat, PoiRadiusSummary } from './focusMode';
 import {
   DENSE_POI_LAYER_IDS,
-  POI_ICON_MIN_ZOOM,
   POI_MIN_ZOOM,
-  buildPoiDotColorExpression,
   isPoiLayerId,
   registerPoiIconsOnMap,
 } from './poiIconSprites';
@@ -1309,11 +1307,10 @@ export function TaipeiMap() {
         continue;
       }
 
-      // 4. 靜態公共設施點位 POI（zoom < 13 隱藏、13–15 圓點、zoom ≥ 15 形狀＋符號 WebGL 圖示）
+      // 4. 靜態公共設施點位 POI（zoom < 13 隱藏、zoom ≥ 13 各類別專屬 pictogram 圖示）
       if (isPoiLayerId(layer.id) && layer.serviceType === 'static' && layer.dataUrl) {
         const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
         const sourceId = `src-${layer.id}`;
-        const dotsId = `overlay-${layer.id}-dots`;
         const iconsId = `overlay-${layer.id}-icons`;
 
         const bindPoiEvents = (mapLayerId: string) => {
@@ -1383,30 +1380,15 @@ export function TaipeiMap() {
           registerPoiIconsOnMap(instance);
           loadedPoiUrlsRef.current.set(layer.id, fullUrl);
           instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
-          instance.addLayer({
-            id: dotsId,
-            type: 'circle',
-            source: sourceId,
-            minzoom: POI_MIN_ZOOM,
-            maxzoom: POI_ICON_MIN_ZOOM,
-            paint: {
-              'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 6, 14.9, 8.6],
-              'circle-color': buildPoiDotColorExpression() as unknown as maplibregl.ExpressionSpecification,
-              'circle-stroke-color': '#ffffff',
-              'circle-stroke-width': 2,
-              'circle-opacity': opacity,
-              'circle-stroke-opacity': opacity,
-            },
-          });
           const allowOverlap = !DENSE_POI_LAYER_IDS.has(layer.id);
           instance.addLayer({
             id: iconsId,
             type: 'symbol',
             source: sourceId,
-            minzoom: POI_ICON_MIN_ZOOM,
+            minzoom: POI_MIN_ZOOM,
             layout: {
               'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'iconKey'], 'park']],
-              'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 1.4, 17, 1.75],
+              'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1.0, 15, 1.4, 17, 1.75],
               'icon-allow-overlap': allowOverlap,
               'icon-ignore-placement': false,
               'icon-padding': 2,
@@ -1415,18 +1397,12 @@ export function TaipeiMap() {
               'icon-opacity': opacity,
             },
           });
-          bindPoiEvents(dotsId);
           bindPoiEvents(iconsId);
         } else if (instance.getSource(sourceId) && loadedPoiUrlsRef.current.get(layer.id) !== fullUrl) {
           loadedPoiUrlsRef.current.set(layer.id, fullUrl);
           (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
         }
 
-        if (instance.getLayer(dotsId)) {
-          instance.setLayoutProperty(dotsId, 'visibility', enabled ? 'visible' : 'none');
-          instance.setPaintProperty(dotsId, 'circle-opacity', opacity);
-          instance.setPaintProperty(dotsId, 'circle-stroke-opacity', opacity);
-        }
         if (instance.getLayer(iconsId)) {
           instance.setLayoutProperty(iconsId, 'visibility', enabled ? 'visible' : 'none');
           instance.setPaintProperty(iconsId, 'icon-opacity', opacity);
@@ -1443,7 +1419,7 @@ export function TaipeiMap() {
       else if (key === 'district-highlight') orderedIds.push('overlay-district-highlight-fill', 'overlay-district-highlight-line');
       else if (key === 'poi-layers') {
         for (const l of manifestLayers) {
-          if (isPoiLayerId(l.id)) orderedIds.push(`overlay-${l.id}-dots`, `overlay-${l.id}-icons`);
+          if (isPoiLayerId(l.id)) orderedIds.push(`overlay-${l.id}-icons`);
         }
       }
       else if (key === 'focus-circles') orderedIds.push('overlay-focus-circles-fill', 'overlay-focus-circles-line', 'overlay-focus-circles-label');

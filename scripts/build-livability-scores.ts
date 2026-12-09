@@ -193,6 +193,9 @@ async function loadPoiLayer(
   };
 }
 
+/** 僅圖層呈現、不計入嫌惡扣分的子類別（nimby-facilities-expansion spec 決策 1 方案 A）。 */
+export const NIMBY_DISPLAY_ONLY_SUBCATEGORIES = new Set(['機場', '矯正機關']);
+
 export type LivabilityBuildContext = {
   mrtGrid: PoiGrid;
   busGrid: PoiGrid;
@@ -245,7 +248,12 @@ export async function loadLivabilityContext(
     hospitalGrid: new PoiGrid(medical.points.filter((p) => p.subcategory === '醫院')),
     clinicGrid: new PoiGrid(medical.points.filter((p) => p.subcategory !== '醫院')),
     parkGrid: new PoiGrid(parks.points),
-    nimbyGrid: new PoiGrid([...fuel.points, ...nimbyFacilities.points]),
+    // 計分範圍依 nimby-facilities-expansion spec 決策 1 方案 A：高共識污染／安全／殯葬類計入扣分；
+    // 機場與矯正機關僅圖層呈現、不計入嫌惡扣分（2026-12-09 補齊時一併排除，避免分數無聲變動）。
+    nimbyGrid: new PoiGrid([
+      ...fuel.points,
+      ...nimbyFacilities.points.filter((p) => !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory)),
+    ]),
     floodIndexes,
     updatedAt: {
       transit: mrt.updatedAt,

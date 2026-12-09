@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeFacilityName } from '../scripts/build-poi-layers';
+import { classifyNimbyKind, sanitizeFacilityName } from '../scripts/build-poi-layers';
+import { NIMBY_DISPLAY_ONLY_SUBCATEGORIES } from '../scripts/build-livability-scores';
 import { getLayerDisplayName, getLayerLegend, resolvePanelGroup } from '../src/layerTypes';
 import type { LayerEntry } from '../src/layerTypes';
 import {
@@ -7,6 +8,7 @@ import {
   POI_ICON_DEFS,
   POI_ICON_MIN_ZOOM,
   POI_MIN_ZOOM,
+  POI_PICTOGRAMS,
   buildPoiDotColorExpression,
   getPoiSpriteId,
   isPoiLayerId,
@@ -29,10 +31,10 @@ describe('POI 公共設施圖層工具與圖例', () => {
     expect(sanitizeFacilityName(input, '公共設施')).toBe(expected);
   });
 
-  it('POI_ICON_DEFS 涵蓋全部 17 種不重複子類別且兼具形狀與符號標記', () => {
-    expect(POI_ICON_DEFS).toHaveLength(17);
+  it('POI_ICON_DEFS 涵蓋全部 24 種不重複子類別且兼具形狀與符號標記', () => {
+    expect(POI_ICON_DEFS).toHaveLength(24);
     const keys = new Set(POI_ICON_DEFS.map((d) => d.key));
-    expect(keys.size).toBe(17);
+    expect(keys.size).toBe(24);
     for (const def of POI_ICON_DEFS) {
       expect(def.symbol.length).toBeGreaterThan(0);
       expect(def.shape.length).toBeGreaterThan(0);
@@ -41,20 +43,56 @@ describe('POI 公共設施圖層工具與圖例', () => {
     const dotExpr = buildPoiDotColorExpression();
     expect(dotExpr[0]).toBe('match');
     expect(POI_MIN_ZOOM).toBe(13);
-    expect(POI_ICON_MIN_ZOOM).toBe(15);
+    expect(POI_ICON_MIN_ZOOM).toBe(13);
     expect(DENSE_POI_LAYER_IDS.has('poi-bus-stops')).toBe(true);
     expect(isPoiLayerId('poi-mrt-exits')).toBe(true);
     expect(isPoiLayerId('price-points')).toBe(false);
+  });
+
+  it('每個 POI 子類別皆有專屬 pictogram 且圖例帶 iconKey 同步顯示', () => {
+    for (const def of POI_ICON_DEFS) {
+      expect(POI_PICTOGRAMS[def.key], def.key).toBeTypeOf('function');
+    }
+    const poiLayerIds = [
+      'poi-mrt-exits', 'poi-youbike', 'poi-bus-stops', 'poi-medical',
+      'poi-stores', 'poi-parks', 'poi-fuel', 'poi-nimby-facilities',
+    ];
+    for (const id of poiLayerIds) {
+      const legend = getLayerLegend(id);
+      expect(legend, id).not.toBeNull();
+      for (const item of legend!.items) {
+        expect(item.iconKey, `${id}:${item.label}`).toBeTruthy();
+        expect(POI_PICTOGRAMS[item.iconKey as keyof typeof POI_PICTOGRAMS]).toBeTypeOf('function');
+      }
+    }
   });
 
   it('公園、綠地與廣場各有可區分的圖示及圖例', () => {
     const icons = POI_ICON_DEFS.filter((def) => ['park', 'green-space', 'plaza'].includes(def.key));
     const legend = getLayerLegend('poi-parks');
     expect(new Set(icons.map((def) => def.shape)).size).toBe(3);
-    expect(legend?.items.map((item) => item.label)).toEqual([
-      '[園] 公園（圓形）',
-      '[綠] 綠地（菱形）',
-      '[廣] 廣場（方框）',
+    expect(legend?.items.map((item) => item.label)).toEqual(['公園', '綠地', '廣場']);
+    expect(legend?.items.map((item) => item.iconKey)).toEqual(['park', 'green-space', 'plaza']);
+  });
+
+  it('嫌惡設施 kind 分類：補齊矯正機關與機場，其餘非嫌惡 kind 不收', () => {
+    expect(classifyNimbyKind('substation', '')).toEqual({ subcategory: '變電所', iconKey: 'substation' });
+    expect(classifyNimbyKind('industrial', '台電XX變電所')).toEqual({ subcategory: '變電所', iconKey: 'substation' });
+    expect(classifyNimbyKind('industrial', '東元電機')).toBeNull();
+    expect(classifyNimbyKind('cemetery', '')).toEqual({ subcategory: '殯葬設施', iconKey: 'funeral' });
+    expect(classifyNimbyKind('waste_disposal', '')).toEqual({ subcategory: '焚化／廢棄物場', iconKey: 'waste' });
+    expect(classifyNimbyKind('prison', '臺北看守所')).toEqual({ subcategory: '矯正機關', iconKey: 'prison' });
+    expect(classifyNimbyKind('aerodrome', '臺北松山機場')).toEqual({ subcategory: '機場', iconKey: 'airport' });
+    expect(classifyNimbyKind('bus_stop', '')).toBeNull();
+    expect(classifyNimbyKind('place_of_worship', '福德宮')).toBeNull();
+  });
+
+  it('嫌惡計分排除清單僅含僅呈現子類別（機場、矯正機關）', () => {
+    expect([...NIMBY_DISPLAY_ONLY_SUBCATEGORIES].sort()).toEqual(['機場', '矯正機關']);
+    const legend = getLayerLegend('poi-nimby-facilities');
+    expect(legend?.items.map((item) => item.iconKey)).toEqual([
+      'substation', 'power-tower', 'funeral', 'columbarium', 'waste',
+      'landfill', 'wastewater', 'gas-storage', 'prison', 'airport',
     ]);
   });
 

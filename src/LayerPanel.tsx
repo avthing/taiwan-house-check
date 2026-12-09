@@ -11,6 +11,7 @@ import {
 } from './layerTypes';
 import type { LayerEntry, PanelCategoryId } from './layerTypes';
 import { LIVABILITY_LOW_SCORE_EXPLANATIONS, LIVABILITY_SCORING_RULES } from './livabilityScore';
+import { getPoiIconDataUrl } from './poiIconSprites';
 
 export type DistrictPriceSummary = {
   period: string;
@@ -394,19 +395,26 @@ export function LayerPanel({
                             </div>
                           )}
                           <div className="legend-items">
-                            {legend.items.map((swatch) => (
-                              <span key={swatch.label} className="legend-item">
-                                <span
-                                  className={`legend-swatch${swatch.dashed ? ' is-dashed' : swatch.line ? ' is-line' : ''}`}
-                                  style={{
-                                    backgroundColor: swatch.dashed || swatch.line ? 'transparent' : swatch.color,
-                                    borderColor: swatch.dashed || swatch.line ? swatch.color : (swatch.border ?? swatch.color),
-                                  }}
-                                  aria-hidden="true"
-                                />
-                                <span>{swatch.label}</span>
-                              </span>
-                            ))}
+                            {legend.items.map((swatch) => {
+                              const iconUrl = swatch.iconKey ? getPoiIconDataUrl(swatch.iconKey) : null;
+                              return (
+                                <span key={swatch.label} className="legend-item">
+                                  {iconUrl ? (
+                                    <img className="legend-poi-icon" src={iconUrl} alt="" width={18} height={18} aria-hidden="true" />
+                                  ) : (
+                                    <span
+                                      className={`legend-swatch${swatch.dashed ? ' is-dashed' : swatch.line ? ' is-line' : ''}`}
+                                      style={{
+                                        backgroundColor: swatch.dashed || swatch.line ? 'transparent' : swatch.color,
+                                        borderColor: swatch.dashed || swatch.line ? swatch.color : (swatch.border ?? swatch.color),
+                                      }}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span>{swatch.label}</span>
+                                </span>
+                              );
+                            })}
                           </div>
                           {layer.id === 'price-points' && (
                             <>
