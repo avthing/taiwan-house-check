@@ -81,8 +81,18 @@ export function normalizeHouseNumber(rawNumber: string): string | null {
   return null;
 }
 
+/** 九市城市名前綴（查詢正規化時剝除；「台」寫法已先由 台→臺 統一，故只列「臺」版本）。 */
+export const TAIWAN_CITY_PREFIXES: readonly string[] = [
+  '臺北市', '新北市', '桃園市', '臺中市', '臺南市', '高雄市', '新竹市', '新竹縣', '基隆市',
+];
+
+/** 自路名索引推導行政區清單（長名優先，避免「北區」誤吃「北屯區」前綴）。 */
+export function deriveDistrictsFromRoads(roads: readonly RoadIndexEntry[]): string[] {
+  return [...new Set(roads.map((r) => r.d))].sort((a, b) => b.length - a.length);
+}
+
 /** 正規化地址查詢字串：去空白、轉半形、台→臺、統一「段」與「之」、拆出可選行政區與剩餘文字。 */
-export function normalizeAddressQuery(rawQuery: string): {
+export function normalizeAddressQuery(rawQuery: string, districts: readonly string[] = TAIPEI_DISTRICTS): {
   raw: string;
   normalized: string;
   district: string | null;
@@ -93,12 +103,19 @@ export function normalizeAddressQuery(rawQuery: string): {
     .replace(/台/g, '臺');
 
   text = normalizeSectionDigits(text);
-  // 去掉可選郵遞區號與臺北市前綴
-  text = text.replace(/^\d{3,6}/, '').replace(/^臺北市/, '');
+  // 去掉可選郵遞區號與任一九市城市名前綴（多城市化後不再寫死單一城市）
+  text = text.replace(/^\d{3,6}/, '');
+  for (const prefix of TAIWAN_CITY_PREFIXES) {
+    if (text.startsWith(prefix)) {
+      text = text.slice(prefix.length);
+      break;
+    }
+  }
 
   let district: string | null = null;
   let withoutPrefix = text;
-  for (const d of TAIPEI_DISTRICTS) {
+  const sortedDistricts = [...districts].sort((a, b) => b.length - a.length);
+  for (const d of sortedDistricts) {
     if (text.startsWith(d)) {
       district = d;
       withoutPrefix = text.slice(d.length);
@@ -155,8 +172,13 @@ export type SearchCandidate = {
 };
 
 /** 在路名索引中找出最相關的路段（純瀏覽器離線計算）。 */
-export function matchRoads(roads: readonly RoadIndexEntry[], rawQuery: string, limit = 8): RoadIndexEntry[] {
-  const q = normalizeAddressQuery(rawQuery);
+export function matchRoads(
+  roads: readonly RoadIndexEntry[],
+  rawQuery: string,
+  limit = 8,
+  districts?: readonly string[],
+): RoadIndexEntry[] {
+  const q = normalizeAddressQuery(rawQuery, districts ?? deriveDistrictsFromRoads(roads));
   if (q.withoutPrefix.length < 1 && !q.district) return [];
 
   const scored: { road: RoadIndexEntry; score: number }[] = [];
@@ -190,11 +212,14 @@ export function matchAddressCandidates(
   loadedShards: ReadonlyMap<string, AddressShardFile>,
   rawQuery: string,
   limit = 8,
+  options?: { cityName?: string; districts?: readonly string[] },
 ): SearchCandidate[] {
-  const q = normalizeAddressQuery(rawQuery);
+  const cityName = options?.cityName ?? '臺北市';
+  const districts = options?.districts ?? deriveDistrictsFromRoads(roads);
+  const q = normalizeAddressQuery(rawQuery, districts);
   if (q.withoutPrefix.length < 2 && !q.district) return [];
 
-  const matchedRoads = matchRoads(roads, rawQuery, 12);
+  const matchedRoads = matchRoads(roads, rawQuery, 12, districts);
   const candidates: SearchCandidate[] = [];
 
   for (const road of matchedRoads) {
@@ -216,7 +241,7 @@ export function matchAddressCandidates(
         if (score > 0) {
           candidates.push({
             kind: 'address',
-            label: `臺北市${road.d}${road.r}${suffix}`,
+            label: `${cityName}${road.d}${road.r}${suffix}`,
             district: road.d,
             roadId: road.id,
             shardId: road.s,
@@ -232,7 +257,7 @@ export function matchAddressCandidates(
     if (!rest || candidates.length < limit) {
       candidates.push({
         kind: 'road',
-        label: `臺北市${road.d}${road.r}`,
+        label: `${cityName}${road.d}${road.r}`,
         district: road.d,
         roadId: road.id,
         shardId: road.s,

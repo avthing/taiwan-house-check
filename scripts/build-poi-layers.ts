@@ -142,6 +142,134 @@ export function classifyNimbyKind(kind: string, name: string): { subcategory: st
   return null;
 }
 
+/** Geofabrik PBF 生活設施補充擷取的原始屬性（extract-amenities-osm.py 產出，未分類）。 */
+export type AmenityRawProps = {
+  name?: string;
+  kind?: string;
+  value?: string;
+  access?: string;
+  network?: string;
+  operator?: string;
+  station?: string;
+  ref?: string;
+};
+
+export type AmenityClassification = {
+  layerId: string;
+  subcategory: string;
+  iconKey: string;
+  displayName: string;
+};
+
+/** 停車場排除的 access 值（非公眾可停）；未標記者依 OSM 慣例視為公眾可停（判定理由見 dev-log）。 */
+export const PARKING_EXCLUDED_ACCESS: ReadonlySet<string> = new Set(['private', 'customers', 'no', 'permit', 'residents']);
+
+/** 停車場是否收錄：access 未標記或公開導向值收錄；private／customers／no／permit／residents 與含「私人」者排除。 */
+export function isPublicParking(access: string | undefined): boolean {
+  const a = (access ?? '').trim().toLowerCase();
+  if (!a) return true;
+  if (PARKING_EXCLUDED_ACCESS.has(a)) return false;
+  if (a.includes('私人')) return false;
+  return true;
+}
+
+/**
+ * 鐵路車站分類（白名單制）：先排除捷運／輕軌／林業／糖業／觀光台車／主題樂園等非台鐵高鐵系統，
+ * 再以 operator／network 判定高鐵或台鐵；兩者皆未標記者不收錄（實測未標記者皆為林鐵／糖鐵／觀光／預定站）。
+ */
+export function classifyRailStation(props: AmenityRawProps): 'thsr' | 'tra' | null {
+  if (props.station === 'subway' || props.station === 'light_rail') return null;
+  const text = `${props.network ?? ''} ${props.operator ?? ''}`;
+  if (/捷運|輕軌|林業|森林鐵路|糖|台車|纜車|主題樂園|skytrain/i.test(text)) return null;
+  if (text.includes('高鐵') || /high speed/i.test(text)) return 'thsr';
+  if (
+    text.includes('臺鐵') || text.includes('台鐵')
+    || text.includes('臺灣鐵路') || text.includes('台灣鐵路')
+    || text.includes('鐵路管理') || /\bTRA\b/i.test(text)
+  ) return 'tra';
+  return null;
+}
+
+/**
+ * TDX 捷運出入口顯示名稱：臺中捷運的 ExitName 已含站名（如「北屯總站出口1」）直接使用；
+ * 高雄捷運的 ExitName 為通用「出入口 N」，改組為「站名＋站出口N」（比照臺北 128428 命名慣例）。
+ */
+export function tdxExitDisplayName(stationName: string, exitName: string): string {
+  const station = stationName.trim();
+  const exit = exitName.trim();
+  if (station && exit.startsWith(station)) return exit;
+  const digits = exit.match(/\d+/)?.[0];
+  if (station && digits) return `${station}站出口${digits}`;
+  if (station) return `${station}站出入口`;
+  return exit || '捷運出入口';
+}
+
+/** 交流道顯示名稱：name＋ref（出口編號）；兩者皆缺回傳 null（不收錄）。 */
+export function formatInterchangeName(name: string | undefined, ref: string | undefined): string | null {
+  const n = (name ?? '').trim();
+  const r = (ref ?? '').trim();
+  if (!n && !r) return null;
+  if (n && r) return `${n}（出口${r}）`;
+  if (n) return n;
+  return `交流道（出口${r}）`;
+}
+
+/** 生活設施補充擷取分類：原始 OSM 標籤 → 圖層／子類別／圖示／顯示名稱；不收錄回傳 null。 */
+export function classifyAmenityFeature(props: AmenityRawProps): AmenityClassification | null {
+  const kind = props.kind ?? '';
+  const value = props.value ?? '';
+  const rawName = (props.name ?? '').trim();
+  const named = (fallback: string) => rawName || fallback;
+
+  if (kind === 'amenity' && value === 'police') {
+    return { layerId: 'poi-public-safety', subcategory: '警察局', iconKey: 'police', displayName: named('警察局') };
+  }
+  if (kind === 'amenity' && value === 'fire_station') {
+    return { layerId: 'poi-public-safety', subcategory: '消防局', iconKey: 'fire-station', displayName: named('消防局') };
+  }
+  if (kind === 'amenity' && value === 'parking') {
+    if (!isPublicParking(props.access)) return null;
+    return { layerId: 'poi-parking', subcategory: '停車場', iconKey: 'parking', displayName: named('停車場') };
+  }
+  if (kind === 'railway' && (value === 'station' || value === 'halt')) {
+    const rail = classifyRailStation(props);
+    if (rail === 'thsr') {
+      return { layerId: 'poi-rail-stations', subcategory: '高鐵站', iconKey: 'rail-thsr', displayName: named('高鐵站') };
+    }
+    if (rail === 'tra') {
+      return { layerId: 'poi-rail-stations', subcategory: '台鐵車站', iconKey: 'rail-tra', displayName: named('台鐵車站') };
+    }
+    return null;
+  }
+  if (kind === 'highway' && value === 'motorway_junction') {
+    const displayName = formatInterchangeName(props.name, props.ref);
+    if (!displayName) return null;
+    return { layerId: 'poi-interchanges', subcategory: '交流道', iconKey: 'interchange', displayName };
+  }
+  if (kind === 'amenity' && value === 'school') {
+    return { layerId: 'poi-schools', subcategory: '學校', iconKey: 'school', displayName: named('學校') };
+  }
+  if (kind === 'amenity' && value === 'kindergarten') {
+    return { layerId: 'poi-schools', subcategory: '幼兒園', iconKey: 'kindergarten', displayName: named('幼兒園') };
+  }
+  if (kind === 'amenity' && value === 'pharmacy') {
+    return { layerId: 'poi-pharmacy', subcategory: '藥局', iconKey: 'pharmacy', displayName: named('藥局') };
+  }
+  if (kind === 'amenity' && value === 'library') {
+    return { layerId: 'poi-library', subcategory: '圖書館', iconKey: 'library', displayName: named('圖書館') };
+  }
+  if (kind === 'amenity' && value === 'post_office') {
+    return { layerId: 'poi-post-office', subcategory: '郵局', iconKey: 'post-office', displayName: named('郵局') };
+  }
+  if (kind === 'leisure' && value === 'sports_centre') {
+    return { layerId: 'poi-sports', subcategory: '運動中心', iconKey: 'sports-centre', displayName: named('運動中心') };
+  }
+  if (kind === 'leisure' && value === 'fitness_centre') {
+    return { layerId: 'poi-sports', subcategory: '健身房', iconKey: 'fitness-centre', displayName: named('健身房') };
+  }
+  return null;
+}
+
 async function fileExists(p: string): Promise<boolean> {
   try {
     await access(p);
@@ -381,8 +509,10 @@ export type PoiLayerCityOptions = {
   parksFormat?: 'taipei' | 'ntpc-geocode' | 'osm' | 'geocode-osm-merge';
   parksFile?: string;
   parksSource?: string;
-  /** 捷運出口來源模式：taipei-csv（128428 Big5 CSV，預設）、taoyuan-xml（桃園捷運官方 XML，站位級精度）或 skip（不產出圖層）。 */
-  mrtMode?: 'taipei-csv' | 'taoyuan-xml' | 'skip';
+  /** 捷運出口來源模式：taipei-csv（128428 Big5 CSV，預設）、taoyuan-xml（桃園捷運官方 XML，站位級精度）、tdx-exit（TDX 官方出入口，臺中／高雄出入口級）或 skip（不產出圖層）。 */
+  mrtMode?: 'taipei-csv' | 'taoyuan-xml' | 'tdx-exit' | 'skip';
+  /** TDX 出入口轉置檔（tdx-exit 模式）：{stationName, exitName, elevator} + Point 座標，置於 poiRawDir。 */
+  tdxMetroExitsFile?: string;
   mrtFile?: string;
   /** 是否有門牌查詢表可用（無門牌檔城市傳 false，加氣站與公園地理編碼改以空查詢表回 0 命中，不讀檔）。 */
   addressLookupAvailable?: boolean;
@@ -394,6 +524,8 @@ export type PoiLayerCityOptions = {
   landmarks?: boolean;
   /** 嫌惡設施補充擷取檔名（位於 poiRawDir，Geofabrik PBF 擷取產物；缺檔時自動略過）。 */
   nimbySupplementFile?: string;
+  /** 生活設施補充擷取檔名（位於 poiRawDir，Geofabrik PBF 擷取產物；缺檔時自動略過）。 */
+  amenitiesSupplementFile?: string;
 };
 
 export async function generateTaipeiPoiLayers(options: {
@@ -499,6 +631,48 @@ export async function generateTaipeiPoiLayers(options: {
       });
     }
     await writeLayer('poi-mrt-exits', 'mrt-exits.geojson', '桃園大眾捷運股份有限公司（站出口開放資料 XML，2018 年版）', '2018-12-04', blocks.length, dedupeBySpatialGrid(feats, 0.00015));
+  } else if (mrtMode === 'tdx-exit') {
+    // TDX 官方出入口（臺中／高雄出入口級，2026-12-09）：交通部 TDX metro-station-exit 端點撈取後
+    // 轉置為 tdx-metro-exits.geojson（{stationName, exitName, elevator, source} + Point）。
+    // 營運商範圍資料（非全臺檔案），不做城市多邊形裁切；Elevator=true 標無障礙出口（比照臺北慣例）。
+    const tdxPath = path.join(options.poiRawDir, options.tdxMetroExitsFile ?? 'tdx-metro-exits.geojson');
+    const feats: PoiFeature[] = [];
+    let rawCount = 0;
+    let layerSource = '交通部運輸資料流通服務（TDX）';
+    if (await fileExists(tdxPath)) {
+      const parsed = JSON.parse(await readFile(tdxPath, 'utf8')) as {
+        features?: Array<{
+          properties?: { stationName?: string; exitName?: string; elevator?: boolean; source?: string };
+          geometry?: { coordinates?: [number, number] };
+        }>;
+      };
+      for (const sf of parsed.features ?? []) {
+        rawCount += 1;
+        const props = sf.properties ?? {};
+        const coords = sf.geometry?.coordinates;
+        if (!coords) continue;
+        const [lng, lat] = coords;
+        if (!inTaipei(lng, lat)) continue;
+        if (props.source) layerSource = props.source;
+        const accessible = props.elevator === true;
+        const name = sanitizeFacilityName(tdxExitDisplayName(props.stationName ?? '', props.exitName ?? ''), '捷運出入口');
+        feats.push({
+          type: 'Feature',
+          properties: {
+            id: makePoiId('poi-mrt-exits', name, lng, lat),
+            name,
+            subcategory: accessible ? '捷運無障礙出口' : '捷運出口',
+            iconKey: accessible ? 'mrt-accessible' : 'mrt',
+            source: layerSource,
+            updatedAt: '2026-12-09',
+          },
+          geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+        });
+      }
+    }
+    if (feats.length > 0) {
+      await writeLayer('poi-mrt-exits', 'mrt-exits.geojson', layerSource, '2026-12-09', rawCount, feats);
+    }
   } else if (mrtMode === 'taipei-csv') {
     const rawBuf = await readFile(path.join(options.poiRawDir, options.mrtFile ?? 'mrt-exits-128428.csv'));
     const text = new TextDecoder('big5').decode(rawBuf);
@@ -891,6 +1065,65 @@ export async function generateTaipeiPoiLayers(options: {
       }
     }
     await writeLayer('poi-nimby-facilities', 'nimby-facilities.geojson', osmSource, osmDate, rawCount, dedupeBySpatialGrid(feats, 0.0003));
+  }
+
+  // 9. 生活設施補充（amenities-supplement.geojson，Geofabrik PBF 擷取，2026-12-09）：
+  // 警察／消防、停車場、台鐵／高鐵站、交流道、學校／幼兒園、藥局、圖書館、郵局、運動中心／健身房。
+  // 全部只呈現不計分（台鐵站另供無捷運城市交通備援加分量測，見 build-livability-scores）。
+  {
+    const amenitiesPath = path.join(options.poiRawDir, options.amenitiesSupplementFile ?? 'amenities-supplement.geojson');
+    if (await fileExists(amenitiesPath)) {
+      const supplement = JSON.parse(await readFile(amenitiesPath, 'utf8')) as {
+        features?: Array<{ properties?: AmenityRawProps; geometry?: { coordinates?: [number, number] } }>;
+      };
+      const supplementSource = 'OpenStreetMap（ODbL-1.0，Geofabrik 全臺擷取）';
+      const byLayer = new Map<string, PoiFeature[]>();
+      const rawByLayer = new Map<string, number>();
+      for (const sf of supplement.features ?? []) {
+        const coords = sf.geometry?.coordinates;
+        if (!coords) continue;
+        const classified = classifyAmenityFeature(sf.properties ?? {});
+        if (!classified) continue;
+        rawByLayer.set(classified.layerId, (rawByLayer.get(classified.layerId) ?? 0) + 1);
+        const [lng, lat] = coords;
+        if (!inTaipei(lng, lat)) continue;
+        const name = sanitizeFacilityName(classified.displayName, classified.subcategory);
+        const list = byLayer.get(classified.layerId) ?? [];
+        list.push({
+          type: 'Feature',
+          properties: {
+            id: makePoiId(classified.layerId, name, lng, lat),
+            name,
+            subcategory: classified.subcategory,
+            iconKey: classified.iconKey,
+            source: supplementSource,
+            updatedAt: '2026-12-09',
+          },
+          geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+        });
+        byLayer.set(classified.layerId, list);
+      }
+      const AMENITY_LAYER_FILES: ReadonlyArray<readonly [string, string]> = [
+        ['poi-public-safety', 'public-safety.geojson'],
+        ['poi-parking', 'parking.geojson'],
+        ['poi-rail-stations', 'rail-stations.geojson'],
+        ['poi-interchanges', 'interchanges.geojson'],
+        ['poi-schools', 'schools.geojson'],
+        ['poi-pharmacy', 'pharmacy.geojson'],
+        ['poi-library', 'library.geojson'],
+        ['poi-post-office', 'post-office.geojson'],
+        ['poi-sports', 'sports.geojson'],
+      ];
+      for (const [layerId, filename] of AMENITY_LAYER_FILES) {
+        const feats = byLayer.get(layerId) ?? [];
+        if (feats.length === 0) continue;
+        // 停車場同名（多為未命名 fallback）密集分布，改以座標格網去重避免同格多點重疊
+        const deduped = layerId === 'poi-parking'
+          ? dedupeBySpatialGrid(feats, 0.0003, false)
+          : dedupeBySpatialGrid(feats, 0.0003);
+        await writeLayer(layerId, filename, supplementSource, '2026-12-09', rawByLayer.get(layerId) ?? 0, deduped);
+      }
+    }
   }
 
   // 抽查 4 個已知臺北市地標座標吻合度（新北不執行）

@@ -74,4 +74,37 @@ describe('門牌地址正規化、座標轉換與離線比對（3.4）', () => {
       label: '臺北市信義區市府路',
     });
   });
+
+  it('多城市回歸：臺中五權路候選標籤為臺中市（不得寫死臺北市），九市前綴皆可剝除', () => {
+    const taichungRoads: RoadIndexEntry[] = [
+      { id: 't0001', d: '北區', r: '五權路', k: '五權路', s: 's01', lng: 120.679, lat: 24.152, n: 100 },
+      { id: 't0002', d: '北屯區', r: '北屯路', k: '北屯路', s: 's02', lng: 120.695, lat: 24.175, n: 50 },
+    ];
+    const shards = new Map<string, AddressShardFile>([
+      ['s01', { t0001: [['100號', 120.6795, 24.1525]] }],
+    ]);
+
+    // Barry 回報案例：臺中搜尋五權路，候選必須是「臺中市北區五權路」
+    const roadOnly = matchAddressCandidates(taichungRoads, new Map(), '五權路', 8, { cityName: '臺中市' });
+    expect(roadOnly[0]).toMatchObject({ kind: 'road', label: '臺中市北區五權路' });
+    expect(roadOnly.every((c) => !c.label.includes('臺北市'))).toBe(true);
+
+    // 帶城市＋區前綴的完整查詢也能命中門牌，且區名「北區」不誤吃「北屯區」
+    const withPrefix = matchAddressCandidates(taichungRoads, shards, '臺中市北區五權路100號', 8, { cityName: '臺中市' });
+    expect(withPrefix[0]).toMatchObject({ kind: 'address', label: '臺中市北區五權路100號' });
+
+    // 九市城市名前綴（含「台」異體）皆可剝除
+    const tcDistricts = ['北區', '北屯區'];
+    expect(normalizeAddressQuery('台中市北區五權路', tcDistricts)).toMatchObject({ district: '北區', withoutPrefix: '五權路' });
+    expect(normalizeAddressQuery('新竹縣竹北市光明六路', ['竹北市'])).toMatchObject({ district: '竹北市', withoutPrefix: '光明六路' });
+    expect(normalizeAddressQuery('基隆市仁愛區愛三路', ['仁愛區'])).toMatchObject({ district: '仁愛區', withoutPrefix: '愛三路' });
+    expect(normalizeAddressQuery('高雄市左營區博愛二路', ['左營區'])).toMatchObject({ district: '左營區', withoutPrefix: '博愛二路' });
+
+    // 臺北查詢維持正確（預設 cityName 與臺北行政區推導）
+    const taipeiRoads: RoadIndexEntry[] = [
+      { id: 'r0001', d: '信義區', r: '市府路', k: '市府路', s: 's01', lng: 121.564, lat: 25.0375, n: 2 },
+    ];
+    const tp = matchAddressCandidates(taipeiRoads, new Map(), '市府路');
+    expect(tp[0]).toMatchObject({ label: '臺北市信義區市府路' });
+  });
 });

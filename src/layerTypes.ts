@@ -198,6 +198,73 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
           { label: '加氣站', color: '#4338ca', iconKey: 'lpg' },
         ],
       };
+    case 'poi-public-safety':
+      return {
+        note: 'zoom ≥ 13 起顯示盾牌／火焰圖示；點擊看名稱與來源（僅呈現，不計分）',
+        items: [
+          { label: '警察局', color: '#1e40af', iconKey: 'police' },
+          { label: '消防局', color: '#b91c1c', iconKey: 'fire-station' },
+        ],
+      };
+    case 'poi-parking':
+      return {
+        note: 'zoom ≥ 13 起顯示 P 圖示；僅收錄公眾可停之停車場（OSM access=private／customers／no 等已排除）',
+        items: [
+          { label: '停車場', color: '#2563eb', iconKey: 'parking' },
+        ],
+      };
+    case 'poi-rail-stations':
+      return {
+        note: 'zoom ≥ 13 起顯示列車圖示；臺北車站等共站以台鐵／高鐵各一點位呈現（僅呈現，不計分）',
+        items: [
+          { label: '台鐵車站', color: '#1e3a8a', iconKey: 'rail-tra' },
+          { label: '高鐵站', color: '#c2410c', iconKey: 'rail-thsr' },
+        ],
+      };
+    case 'poi-interchanges':
+      return {
+        note: 'zoom ≥ 13 起顯示交流道圖示；名稱含出口編號（OSM ref）；僅收錄有名稱或編號之交流道節點',
+        items: [
+          { label: '交流道', color: '#0369a1', iconKey: 'interchange' },
+        ],
+      };
+    case 'poi-schools':
+      return {
+        note: 'zoom ≥ 13 起顯示校舍圖示；點擊看名稱（僅呈現，不計分）',
+        items: [
+          { label: '學校', color: '#6d28d9', iconKey: 'school' },
+          { label: '幼兒園', color: '#db2777', iconKey: 'kindergarten' },
+        ],
+      };
+    case 'poi-pharmacy':
+      return {
+        note: 'zoom ≥ 13 起顯示綠十字圖示；點擊看藥局名稱（僅呈現，不計分）',
+        items: [
+          { label: '藥局', color: '#059669', iconKey: 'pharmacy' },
+        ],
+      };
+    case 'poi-library':
+      return {
+        note: 'zoom ≥ 13 起顯示書本圖示；點擊看圖書館名稱（僅呈現，不計分）',
+        items: [
+          { label: '圖書館', color: '#92400e', iconKey: 'library' },
+        ],
+      };
+    case 'poi-post-office':
+      return {
+        note: 'zoom ≥ 13 起顯示信封圖示；點擊看郵局名稱（僅呈現，不計分）',
+        items: [
+          { label: '郵局', color: '#15803d', iconKey: 'post-office' },
+        ],
+      };
+    case 'poi-sports':
+      return {
+        note: 'zoom ≥ 13 起顯示球體／啞鈴圖示；點擊看名稱（僅呈現，不計分）',
+        items: [
+          { label: '運動中心', color: '#0891b2', iconKey: 'sports-centre' },
+          { label: '健身房', color: '#7c2d12', iconKey: 'fitness-centre' },
+        ],
+      };
     case 'poi-nimby-facilities':
       return {
         note: 'zoom ≥ 13 起依子類別顯示專屬圖示；機場與矯正機關僅呈現、不計入評分扣分；寺廟／宮廟一律顯示，是否列入嫌惡計分由設定頁決定（預設不列入）；基地台與特種行業無公開座標資料，未收錄',
@@ -257,6 +324,15 @@ export function getLayerDisplayName(layer: LayerEntry): string {
     'poi-parks': '臺北市公園綠地',
     'poi-fuel': '加油站與加氣站',
     'poi-nimby-facilities': '嫌惡設施（變電所、電塔、殯葬、廢棄物、污水等）',
+    'poi-public-safety': '警察局與消防局',
+    'poi-parking': '停車場',
+    'poi-rail-stations': '火車站與高鐵站',
+    'poi-interchanges': '交流道',
+    'poi-schools': '學校與幼兒園',
+    'poi-pharmacy': '藥局',
+    'poi-library': '圖書館',
+    'poi-post-office': '郵局',
+    'poi-sports': '運動中心與健身房',
   };
   return fallback[layer.id] ?? layer.id;
 }

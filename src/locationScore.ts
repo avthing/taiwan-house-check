@@ -20,6 +20,7 @@ import type {
 import {
   buildLivabilityScore,
   computeLivabilityTotal,
+  railStationBonus,
 } from './livabilityScore';
 import type {
   BuildingLivabilityScore,
@@ -38,6 +39,7 @@ const POI_LAYER_INPUT_KEYS = {
   'poi-parks': 'parks',
   'poi-fuel': 'fuel',
   'poi-nimby-facilities': 'nimbyFacilities',
+  'poi-rail-stations': 'railStations',
 } as const;
 
 type PoiInputKey = (typeof POI_LAYER_INPUT_KEYS)[keyof typeof POI_LAYER_INPUT_KEYS];
@@ -95,6 +97,7 @@ export type LocationMeasureCollection = {
 export async function collectLocationMeasureInput(
   layers: readonly LayerEntry[],
   fetchJson: JsonFetcher,
+  transitScoring: 'mrt-exit' | 'mrt-tdx-exit' | 'bus-primary' = 'mrt-exit',
 ): Promise<LocationMeasureCollection> {
   const poiData = {} as Record<PoiInputKey, PoiLayerData>;
   await Promise.all(
@@ -144,6 +147,8 @@ export async function collectLocationMeasureInput(
       parks: poiData.parks ?? EMPTY_POI_LAYER,
       fuel: poiData.fuel ?? EMPTY_POI_LAYER,
       nimbyFacilities: poiData.nimbyFacilities ?? EMPTY_POI_LAYER,
+      railStations: poiData.railStations ?? EMPTY_POI_LAYER,
+      transitMode: transitScoring,
       floodScenarios,
       includeFlood: floodAvailable,
       hazardUpdatedAt,
@@ -171,6 +176,10 @@ export function createLocationScorer(collection: LocationMeasureCollection): Loc
       score.measurements.transit.busBonus = score.measurements.transit.busDistanceM !== null
         ? (score.measurements.transit.busDistanceM <= 100 ? 10 : score.measurements.transit.busDistanceM <= 300 ? 5 : 0)
         : 0;
+      if (score.measurements.transit.busPrimary) {
+        score.measurements.transit.busBonus = 0;
+        score.measurements.transit.railBonus = railStationBonus(score.measurements.transit.railDistanceM ?? null);
+      }
       const nimbyItem = score.items.find((i) => i.key === 'nimby');
       // points 為 0 時直接給 0（避免 -0 與建置端 JSON 序列化後的 0 在嚴格比較下不一致）
       score.measurements.nimby.deduction = nimbyItem?.points ? -nimbyItem.points : 0;

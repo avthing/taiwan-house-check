@@ -5,6 +5,7 @@ import {
   buildLivabilityScore,
   nimbyGroupDistances,
   nimbyGroupedDeductionWithTemple,
+  railStationBonus,
 } from '../src/livabilityScore.ts';
 import type {
   BuildingLivabilityScore,
@@ -19,6 +20,7 @@ import type {
   FloodScenarioGeoJson,
   LocationMeasurer,
   PoiLayerData,
+  TransitMeasureMode,
 } from '../src/locationMeasure.ts';
 import { TAIPEI_FLOOD_SCENARIOS } from './convert-flood-kml.ts';
 
@@ -79,6 +81,8 @@ export async function loadLivabilityContext(
     tolerateMissingPoiLayers?: boolean;
     /** 淹水情境檔清單（僅需 outputFilename）；未指定時用臺北 KML 情境組，第三代城市傳 WRA_GEN3_FLOOD_SCENARIOS。 */
     floodScenarios?: readonly { outputFilename: string }[];
+    /** 交通量測模式（臺中／高雄 mrt-tdx-exit TDX 出入口級；無捷運城市 bus-primary 公車備援；未指定為出口級）。 */
+    transitMode?: TransitMeasureMode;
   } = {},
 ): Promise<LivabilityBuildContext> {
   const poiDir = path.join(releaseDataDir, 'poi');
@@ -92,6 +96,10 @@ export async function loadLivabilityContext(
     loadPoiLayer(poiDir, 'fuel.geojson', tolerateMissing),
     loadPoiLayer(poiDir, 'nimby-facilities.geojson', tolerateMissing),
   ]);
+  // 台鐵站點位僅供公車備援模式加分；缺檔視為空集合（加分歸零，不影響主分）
+  const railStations = options.transitMode === 'bus-primary'
+    ? await loadPoiLayer(poiDir, 'rail-stations.geojson', true)
+    : undefined;
 
   const includeFlood = options.includeFlood ?? true;
   const floodScenarios: { scenarioKey: string; geojson: FloodScenarioGeoJson }[] = [];
@@ -111,6 +119,8 @@ export async function loadLivabilityContext(
     parks,
     fuel,
     nimbyFacilities,
+    railStations,
+    transitMode: options.transitMode,
     floodScenarios,
     includeFlood,
     hazardUpdatedAt: options.hazardUpdatedAt === undefined ? '2023-12-31' : options.hazardUpdatedAt,
@@ -199,12 +209,15 @@ export async function generateLivabilityScores(options: {
    * 使 district-score.geojson 的合併 feature 能帶分數（各區分數仍保留於 districtScores）。
    */
   mergedDistrictLabel?: string;
+  /** 交通量測模式（臺中／高雄 mrt-tdx-exit；無捷運城市 bus-primary；未指定為出口級）。 */
+  transitMode?: TransitMeasureMode;
 }): Promise<LivabilityGenerationSummary> {
   const ctx = await loadLivabilityContext(options.releaseDataDir, {
     includeFlood: options.includeFlood,
     tolerateMissingPoiLayers: options.tolerateMissingPoiLayers,
     floodScenarios: options.floodScenarios,
     hazardUpdatedAt: options.hazardUpdatedAt,
+    transitMode: options.transitMode,
   });
 
   const indexRaw = JSON.parse(await readFile(path.join(options.pricePointsDir, 'index.json'), 'utf8')) as {
@@ -245,6 +258,11 @@ export async function generateLivabilityScores(options: {
       measurements.transit.busBonus = transitItem && measurements.transit.busDistanceM !== null
         ? (measurements.transit.busDistanceM <= 100 ? 10 : measurements.transit.busDistanceM <= 300 ? 5 : 0)
         : 0;
+      // 公車備援模式：台鐵加分同樣回填（busBonus 在此模式不適用，歸零以免誤讀）
+      if (measurements.transit.busPrimary) {
+        measurements.transit.busBonus = 0;
+        measurements.transit.railBonus = railStationBonus(measurements.transit.railDistanceM ?? null);
+      }
       const nimbyItem = score.items.find((i) => i.key === 'nimby');
       measurements.nimby.deduction = nimbyItem?.points !== null && nimbyItem?.points !== undefined ? -nimbyItem.points : 0;
       feature.properties.livability = score;

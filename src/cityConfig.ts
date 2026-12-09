@@ -3,11 +3,16 @@
  * 管線腳本與前端共用此設定，避免縣市專屬常數散落在各處寫死。
  */
 
+/** 交通評分量測模式：mrt-exit 出口級；mrt-tdx-exit TDX 出入口級（臺中／高雄）；bus-primary 公車備援（無捷運城市）。 */
+export type CityTransitScoring = 'mrt-exit' | 'mrt-tdx-exit' | 'bus-primary';
+
 export type CityConfig = {
   /** 城市識別（URL 參數與切換器使用）。 */
   id: string;
   /** 城市顯示名稱（如「臺北市」）。 */
   name: string;
+  /** 交通評分量測模式（2026-12-09 站位＋公車備援修復拍板；建置端與前端即時評分共用）。 */
+  transitScoring: CityTransitScoring;
   /** 縣市代碼前五碼（內政部縣市代碼，如臺北市 63000、新北市 65000）。 */
   countyCode: string;
   /** 對應的 release 識別（dist/data/<releaseId>）。 */
@@ -23,6 +28,7 @@ export type CityConfig = {
 export const CITY_CONFIGS: readonly CityConfig[] = [
   {
     id: 'taipei',
+    transitScoring: 'mrt-exit',
     name: '臺北市',
     countyCode: '63000',
     releaseId: 'taipei-20261206',
@@ -32,6 +38,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'newtaipei',
+    transitScoring: 'mrt-exit',
     name: '新北市',
     countyCode: '65000',
     releaseId: 'newtaipei-20261206',
@@ -41,6 +48,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'taoyuan',
+    transitScoring: 'mrt-exit',
     name: '桃園市',
     countyCode: '68000',
     releaseId: 'taoyuan-20261206',
@@ -50,6 +58,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'taichung',
+    transitScoring: 'mrt-tdx-exit',
     name: '臺中市',
     countyCode: '66000',
     releaseId: 'taichung-20261206',
@@ -59,6 +68,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'tainan',
+    transitScoring: 'bus-primary',
     name: '臺南市',
     countyCode: '67000',
     releaseId: 'tainan-20261206',
@@ -68,6 +78,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'kaohsiung',
+    transitScoring: 'mrt-tdx-exit',
     name: '高雄市',
     countyCode: '64000',
     releaseId: 'kaohsiung-20261206',
@@ -77,6 +88,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'hsinchucity',
+    transitScoring: 'bus-primary',
     name: '新竹市',
     countyCode: '10018',
     releaseId: 'hsinchucity-20261206',
@@ -86,6 +98,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'hsinchucounty',
+    transitScoring: 'bus-primary',
     name: '新竹縣',
     countyCode: '10004',
     releaseId: 'hsinchucounty-20261206',
@@ -95,6 +108,7 @@ export const CITY_CONFIGS: readonly CityConfig[] = [
   },
   {
     id: 'keelung',
+    transitScoring: 'bus-primary',
     name: '基隆市',
     countyCode: '10017',
     releaseId: 'keelung-20261206',

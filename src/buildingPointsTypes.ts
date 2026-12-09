@@ -36,6 +36,8 @@ export type BuildingPointProperties = {
   buildingCategory: BuildingCategory;
   totalFloors: number | null;
   hasElevator: boolean | null;
+  /** 實價登錄「有無管理組織」：任一筆交易為「有」即 true；全為「無」為 false；欄位缺失為 null。 */
+  hasManagementOrg?: boolean | null;
   builtYearMonth: string | null;
   ageYears: number | null;
   ageTier: AgeTier;

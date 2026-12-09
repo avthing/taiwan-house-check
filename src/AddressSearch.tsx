@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  deriveDistrictsFromRoads,
   matchAddressCandidates,
   matchRoads,
   normalizeAddressQuery,
@@ -13,9 +14,11 @@ import type {
 export type AddressSearchProps = {
   roadsIndexUrl: string | null;
   onSelectCandidate: (candidate: SearchCandidate) => void;
+  /** 目前城市顯示名稱（如「臺中市」）；候選標籤與所有使用者可見字串皆以此組裝，不再寫死單一城市。 */
+  cityName?: string;
 };
 
-export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearchProps) {
+export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '臺北市' }: AddressSearchProps) {
   const [query, setQuery] = useState('');
   const [roadsData, setRoadsData] = useState<RoadsIndexFile | null>(null);
   const [indexError, setIndexError] = useState<string | null>(null);
@@ -25,6 +28,12 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
   const [activeIndex, setActiveIndex] = useState(-1);
   const [noResult, setNoResult] = useState(false);
   const [loadingShard, setLoadingShard] = useState(false);
+
+  // 行政區清單自目前城市的路名索引推導（供查詢正規化剝除區名前綴）
+  const districts = useMemo(
+    () => (roadsData ? deriveDistrictsFromRoads(roadsData.roads) : []),
+    [roadsData],
+  );
 
   const shardsCacheRef = useRef<Map<string, AddressShardFile>>(new Map());
   const inflightShardsRef = useRef<Set<string>>(new Set());
@@ -93,14 +102,14 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
 
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const q = normalizeAddressQuery(trimmed);
+      const q = normalizeAddressQuery(trimmed, districts);
       if (q.withoutPrefix.length < 2 && !q.district) {
         setCandidates([]);
         setNoResult(false);
         return;
       }
 
-      const matchedRoads = matchRoads(roadsData.roads, trimmed, 6);
+      const matchedRoads = matchRoads(roadsData.roads, trimmed, 6, districts);
       const shardBaseUrl = roadsIndexUrl ? roadsIndexUrl.replace(/roads\.json$/, 'shards/') : null;
 
       // 當使用者輸入已包含路名後段（如門牌號或巷弄），才載入最相關路段的單一分片
@@ -134,7 +143,7 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
       }
 
       if (cancelled) return;
-      const results = matchAddressCandidates(roadsData.roads, shardsCacheRef.current, trimmed, 8);
+      const results = matchAddressCandidates(roadsData.roads, shardsCacheRef.current, trimmed, 8, { cityName, districts });
       setCandidates(results);
       setNoResult(results.length === 0);
       setOpen(true);
@@ -145,7 +154,7 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, roadsData, roadsIndexUrl]);
+  }, [query, roadsData, roadsIndexUrl, districts, cityName]);
 
   function selectItem(candidate: SearchCandidate) {
     suppressNextSearchRef.current = true;
@@ -175,7 +184,7 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
   }
 
   return (
-    <div ref={containerRef} className="address-search" role="search" aria-label="臺北市地址搜尋">
+    <div ref={containerRef} className="address-search" role="search" aria-label={`${cityName}地址搜尋`}>
       <div className="address-search-input-wrap">
         <svg className="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="11" cy="11" r="7" />
@@ -186,8 +195,8 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
           className="address-search-input"
           value={query}
           disabled={!roadsIndexUrl || Boolean(indexError)}
-          placeholder={loadingIndex ? '載入臺北市門牌索引中…' : '搜尋臺北市地址或路名（例：市府路1號）'}
-          aria-label="搜尋臺北市地址或路名"
+          placeholder={loadingIndex ? `載入${cityName}門牌索引中…` : `搜尋${cityName}地址或路名（例：市府路1號）`}
+          aria-label={`搜尋${cityName}地址或路名`}
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls="address-search-listbox"
@@ -242,7 +251,7 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate }: AddressSearc
           )}
           {noResult && !loadingShard && (
             <div className="search-empty-row" role="status">
-              查無此地址（目前僅收錄臺北市門牌）
+              查無此地址（目前僅收錄{cityName}門牌）
             </div>
           )}
         </div>

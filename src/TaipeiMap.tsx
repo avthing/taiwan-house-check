@@ -78,6 +78,7 @@ import {
 } from './poiIconSprites';
 import { PriceFilterControls } from './PriceFilterControls';
 import {
+  createDefaultPriceFilter,
   filterBuildingFeatures,
   isPriceFilterActive,
   loadPriceFilterFromStorage,
@@ -85,6 +86,22 @@ import {
   savePriceFilterToStorage,
 } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
+import { NimbyFilterControls } from './NimbyFilterControls';
+import {
+  buildNimbyMapFilter,
+  loadNimbyDisplayFilterFromStorage,
+  saveNimbyDisplayFilterToStorage,
+} from './nimbyDisplayFilter';
+import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
+import { SearchFilterPanel } from './SearchFilterPanel';
+import {
+  applyBuildingSearchFilter,
+  createDefaultSearchFilter,
+  isSearchFilterActive,
+  loadSearchFilterFromStorage,
+  saveSearchFilterToStorage,
+} from './searchFilter';
+import type { BuildingSearchFilterState } from './searchFilter';
 
 const taipeiCenter = DEFAULT_MAP_CENTER satisfies LngLatLike;
 const taipeiZoom = DEFAULT_MAP_ZOOM;
@@ -253,6 +270,9 @@ export function TaipeiMap() {
   const [showPriceFill, setShowPriceFill] = useState(false);
   const [priceDisplayMode, setPriceDisplayMode] = useState<PriceDisplayMode>('unit');
   const [priceFilter, setPriceFilter] = useState<PriceFilterState>(loadPriceFilterFromStorage);
+  const [nimbyDisplayFilter, setNimbyDisplayFilter] = useState<NimbyDisplayFilterState>(loadNimbyDisplayFilterFromStorage);
+  const [searchFilter, setSearchFilter] = useState<BuildingSearchFilterState>(loadSearchFilterFromStorage);
+  const [searchPanelOpen, setSearchPanelOpen] = useState(false);
   const [allDistrictsVersion, setAllDistrictsVersion] = useState(0);
   const [loadingAllDistricts, setLoadingAllDistricts] = useState(false);
   const [opacities, setOpacities] = useState<Record<string, number>>({});
@@ -295,6 +315,8 @@ export function TaipeiMap() {
   priceDisplayModeRef.current = priceDisplayMode;
   const priceFilterRef = useRef(priceFilter);
   priceFilterRef.current = priceFilter;
+  const searchFilterRef = useRef(searchFilter);
+  searchFilterRef.current = searchFilter;
   locationModeArmedRef.current = locationModeArmed;
   const pricePointsEnabled = enabledLayerIds.has('price-points');
   const pricePointsEnabledRef = useRef(pricePointsEnabled);
@@ -334,6 +356,7 @@ export function TaipeiMap() {
   const pricePointsIndexUrl = pricePointsLayer?.dataUrl ?? null;
 
   function handleDrawerOpenChange(next: boolean) {
+    if (next) setSearchPanelOpen(false);
     setDrawerOpen(next);
     try {
       window.localStorage.setItem(DRAWER_STORAGE_KEY, String(next));
@@ -601,12 +624,13 @@ export function TaipeiMap() {
 
   // 有篩選條件啟用，或抽屜開啟「行政區」需顯示各房屋類型總棟數時，載入全部 12 區分檔
   const filterActive = isPriceFilterActive(priceFilter);
+  const searchFilterActive = isSearchFilterActive(searchFilter);
   useEffect(() => {
     if (!pricePointsIndex) return;
-    if (filterActive || (drawerOpen && activeCategory === 'district' && pricePointsEnabled)) {
+    if (filterActive || searchFilterActive || (drawerOpen && activeCategory === 'district' && pricePointsEnabled)) {
       void ensureAllDistrictsLoaded();
     }
-  }, [pricePointsIndex, filterActive, drawerOpen, activeCategory, pricePointsEnabled, ensureAllDistrictsLoaded]);
+  }, [pricePointsIndex, filterActive, searchFilterActive, drawerOpen, activeCategory, pricePointsEnabled, ensureAllDistrictsLoaded]);
 
   // 依據已載入資料計算全臺北市（或已載入區）的篩選統計、各型態棟數與篩選後區均價卡片
   const allLoadedFeatures = useMemo(() => {
@@ -621,9 +645,17 @@ export function TaipeiMap() {
   const globalFilterSummary = useMemo(() => {
     const t0 = performance.now();
     const res = filterBuildingFeatures(allLoadedFeatures, priceFilter);
+    // 搜尋面板篩選疊加於金額／類型篩選之上（AND）；房屋類型總棟數維持以篩選前母體計
+    const searched = applyBuildingSearchFilter(res.filteredFeatures, searchFilter, { includeTempleNimby });
     const recomputeMs = Math.round((performance.now() - t0) * 100) / 100;
-    return { ...res, recomputeMs };
-  }, [allLoadedFeatures, priceFilter]);
+    return {
+      ...res,
+      filteredFeatures: searched.filteredFeatures,
+      matchedBuildingCount: searched.matchedBuildingCount,
+      matchedTransactionCount: searched.matchedTransactionCount,
+      recomputeMs,
+    };
+  }, [allLoadedFeatures, priceFilter, searchFilter, includeTempleNimby]);
 
   const displayedDistrictCards = useMemo(() => {
     if (!filterActive) return districtCards;
@@ -649,6 +681,22 @@ export function TaipeiMap() {
   function handlePriceFilterChange(next: PriceFilterState) {
     setPriceFilter(next);
     savePriceFilterToStorage(next);
+  }
+
+  function handleNimbyDisplayFilterChange(next: NimbyDisplayFilterState) {
+    setNimbyDisplayFilter(next);
+    saveNimbyDisplayFilterToStorage(next);
+  }
+
+  function handleSearchFilterChange(next: BuildingSearchFilterState) {
+    setSearchFilter(next);
+    saveSearchFilterToStorage(next);
+  }
+
+  /** 「清除全部篩選」：搜尋面板篩選與圖層面板金額／類型篩選一併回到預設。 */
+  function handleClearAllFilters() {
+    handleSearchFilterChange(createDefaultSearchFilter());
+    handlePriceFilterChange(createDefaultPriceFilter());
   }
 
   /** 靜態 JSON 按需抓取（附 promise 快取；失敗時移出快取以便重試）。 */
@@ -816,9 +864,12 @@ export function TaipeiMap() {
       }
     }
 
-    // 即時套用 4d 金額與房屋類型篩選並量測重算耗時
+    // 即時套用 4d 金額與房屋類型篩選並量測重算耗時；搜尋面板篩選疊加於其上（AND）
     const filterT0 = performance.now();
-    const { filteredFeatures } = filterBuildingFeatures(rawInIntersecting, priceFilterRef.current);
+    const priceFiltered = filterBuildingFeatures(rawInIntersecting, priceFilterRef.current).filteredFeatures;
+    const { filteredFeatures } = applyBuildingSearchFilter(priceFiltered, searchFilterRef.current, {
+      includeTempleNimby: includeTempleNimbyRef.current,
+    });
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
     for (const f of filteredFeatures) {
@@ -1702,6 +1753,16 @@ export function TaipeiMap() {
     }
   }, [hoveredDistrict, mapReadyTick]);
 
+  // 嫌惡設施子類別顯示篩選：把可見子類別組成的 filter 套到設施 symbol 圖層（純顯示，絕不影響評分）
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !mapLoadedRef.current || typeof instance.setFilter !== 'function') return;
+    const iconsLayerId = 'overlay-poi-nimby-facilities-icons';
+    if (!instance.getLayer(iconsLayerId)) return;
+    const filter = buildNimbyMapFilter(nimbyDisplayFilter);
+    instance.setFilter(iconsLayerId, filter as unknown as maplibregl.FilterSpecification);
+  }, [nimbyDisplayFilter, mapReadyTick, enabledLayerIds, manifestLayers, cityId]);
+
   // 掛載／更新 12 張行政區均價互動卡片（MapLibre Marker）
   useEffect(() => {
     const instance = map.current;
@@ -1758,7 +1819,7 @@ export function TaipeiMap() {
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
     void syncPricePointsViewport();
-  }, [pricePointsEnabled, pricePointsIndex, priceFilter, mapReadyTick, syncPricePointsViewport]);
+  }, [pricePointsEnabled, pricePointsIndex, priceFilter, searchFilter, includeTempleNimby, mapReadyTick, syncPricePointsViewport]);
 
   // 專注模式：選取建物時畫 500／1000／1500m 距離圈並把建物圖層篩到只剩該棟；
   // 取消選取（關閉面板或 Esc）時清掉圈圈並還原全部建物，狀態不留半套。
@@ -1894,7 +1955,7 @@ export function TaipeiMap() {
         let scorerEntry = locationScorerPromiseRef.current;
         if (!scorerEntry || scorerEntry.cityId !== cityId) {
           const promise = (async () => {
-            const collection = await collectLocationMeasureInput(layersSnapshot, fetchJsonCached);
+            const collection = await collectLocationMeasureInput(layersSnapshot, fetchJsonCached, getCityConfig(cityId).transitScoring);
             return createLocationScorer(collection);
           })();
           scorerEntry = { cityId, promise };
@@ -2149,6 +2210,13 @@ export function TaipeiMap() {
               onChange={handlePriceFilterChange}
             />
           )}
+          nimbyFilterSlot={(
+            <NimbyFilterControls
+              filter={nimbyDisplayFilter}
+              tabIndex={drawerOpen ? undefined : -1}
+              onChange={handleNimbyDisplayFilterChange}
+            />
+          )}
           layerLoadStates={layerLoadStates}
           onRetryLayer={handleRetryLayer}
           onToggleLayer={handleToggleLayer}
@@ -2157,6 +2225,47 @@ export function TaipeiMap() {
           onJumpToFaultSensitiveDemo={handleJumpToFaultSensitiveDemo}
           onOpacityChange={handleOpacityChange}
           onScenarioChange={handleScenarioChange}
+        />
+
+        <button
+          type="button"
+          className={`search-panel-toggle-btn${searchPanelOpen ? ' is-active' : ''}`}
+          aria-label="開啟搜尋與篩選"
+          aria-expanded={searchPanelOpen}
+          title="搜尋與篩選"
+          onClick={() => {
+            if (!searchPanelOpen) handleDrawerOpenChange(false);
+            setSearchPanelOpen((prev) => !prev);
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+          </svg>
+        </button>
+
+        <SearchFilterPanel
+          open={searchPanelOpen}
+          cityName={activeCity.name}
+          pricePointsAvailable={Boolean(pricePointsIndex)}
+          addressSearchSlot={(
+            <AddressSearch
+              roadsIndexUrl={roadsIndexUrl}
+              cityName={activeCity.name}
+              onSelectCandidate={(candidate) => {
+                handleSelectAddressCandidate(candidate);
+                setSearchPanelOpen(false);
+              }}
+            />
+          )}
+          filter={searchFilter}
+          matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
+          totalBuildingCount={allLoadedFeatures.length}
+          loadingAllDistricts={loadingAllDistricts}
+          onFilterChange={handleSearchFilterChange}
+          onClearAll={handleClearAllFilters}
+          clearDisabled={!searchFilterActive && !filterActive}
+          onClose={() => setSearchPanelOpen(false)}
         />
 
         {loadingLayerNames.length > 0 && (
@@ -2190,10 +2299,6 @@ export function TaipeiMap() {
               ))}
             </select>
           </div>
-          <AddressSearch
-            roadsIndexUrl={roadsIndexUrl}
-            onSelectCandidate={handleSelectAddressCandidate}
-          />
           <button
             type="button"
             className="settings-gear-btn"
