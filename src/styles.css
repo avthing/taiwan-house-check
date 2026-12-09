@@ -338,6 +338,164 @@ button:disabled {
   font-weight: 600;
 }
 
+/* 圖層載入指示：發光環 spinner（與城市切換 Three.js overlay 同一青綠視覺語言） */
+.layer-spinner {
+  display: inline-block;
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  border: 2px solid rgba(20, 184, 166, 0.25);
+  border-top-color: #0d9488;
+  box-shadow: 0 0 6px rgba(20, 184, 166, 0.55), inset 0 0 4px rgba(20, 184, 166, 0.35);
+  animation: layer-spin 0.8s linear infinite;
+}
+
+.layer-spinner-lg {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-width: 3px;
+}
+
+@keyframes layer-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.layer-load-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #0f766e;
+  white-space: nowrap;
+}
+
+.layer-load-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #f0c6c6;
+  border-radius: 0.375rem;
+  background: #fdf1f1;
+  font-size: 0.78rem;
+  color: var(--danger);
+}
+
+.layer-retry-btn {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* 地圖上的全域圖層載入指示（不擋操作） */
+.map-layer-loading {
+  position: absolute;
+  top: 4.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(88vw, 34rem);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 16px rgba(13, 148, 136, 0.22);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0f766e;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 城市切換全畫面載入 overlay（Three.js 線框城市） */
+.city-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(228, 239, 237, 0.55);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+.city-loading-overlay.is-error {
+  pointer-events: auto;
+}
+
+.city-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 1.1rem 1.6rem 1rem;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+  border-radius: 0.9rem;
+  background: rgba(10, 35, 40, 0.88);
+  box-shadow: 0 10px 34px rgba(13, 148, 136, 0.35), 0 0 22px rgba(56, 189, 248, 0.25);
+  text-align: center;
+}
+
+.city-loading-canvas-host {
+  width: 300px;
+  height: 190px;
+}
+
+.city-loading-canvas {
+  display: block;
+}
+
+.city-loading-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #f0fdfa;
+}
+
+.city-loading-text {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #99f6e4;
+}
+
+.city-loading-retry-btn {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #2dd4bf;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: #5eead4;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.city-loading-retry-btn:hover {
+  background: rgba(45, 212, 191, 0.15);
+}
+
 .layer-sub-toggle {
   margin-top: 0.4rem;
   padding-left: 1.35rem;
