@@ -42,6 +42,7 @@ import type {
   PriceDisplayMode,
 } from './buildingPointsTypes';
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from './cityConfig';
+import { CityLoadingOverlay } from './CityLoadingOverlay';
 import { createDistrictMarkerElement } from './DistrictPriceCard';
 import {
   DEFAULT_MAP_CENTER,
@@ -56,6 +57,8 @@ import {
 import type { DistrictCardData } from './districtCardConfig';
 import { LayerPanel } from './LayerPanel';
 import type { DistrictPriceSummary } from './LayerPanel';
+import { loadingLayerIds, reduceLayerLoadSignal, sourceIdForLayerId } from './layerLoading';
+import type { LayerLoadStateMap } from './layerLoading';
 import { getLayerDisplayName, isPanelCategoryId } from './layerTypes';
 import type { LayerEntry, LayerManifest, PanelCategoryId } from './layerTypes';
 import {
@@ -225,6 +228,16 @@ export function TaipeiMap() {
 
   const [cityId, setCityId] = useState<string>(DEFAULT_CITY_ID);
   const cityRef = useRef<string>(DEFAULT_CITY_ID);
+  /** 各疊圖圖層的即時載入狀態（loading／error），由 MapLibre sourcedata 事件驅動。 */
+  const [layerLoadStates, setLayerLoadStates] = useState<LayerLoadStateMap>({});
+  /** 圖層載入失敗後使用者按「重試」時遞增，觸發 overlay 同步 effect 重新加入 source。 */
+  const [layerRetryTick, setLayerRetryTick] = useState(0);
+  /** 地圖實例是否已觸發 load（城市切換指示的完成條件之一）。 */
+  const [mapLoaded, setMapLoaded] = useState(false);
+  /** 使用者已觸發城市切換、但新城市尚未可操作的期間為 true，顯示切換載入指示。 */
+  const [citySwitchPending, setCitySwitchPending] = useState(false);
+  /** 城市 manifest 載入失敗後按「重新載入」時遞增，觸發 manifest effect 重跑。 */
+  const [manifestReloadTick, setManifestReloadTick] = useState(0);
   const [camera, setCamera] = useState({ lng: taipeiCenter[0], lat: taipeiCenter[1], zoom: taipeiZoom });
   const [mapFailed, setMapFailed] = useState(false);
   const [mapReadyTick, setMapReadyTick] = useState(0);
@@ -288,6 +301,21 @@ export function TaipeiMap() {
   const scoreModeEnabledRef = useRef(scoreModeEnabled);
   scoreModeEnabledRef.current = scoreModeEnabled;
 
+  /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
+  const trackedLayerIds = useMemo(
+    () => new Set(manifestLayers.filter((layer) => layer.id !== 'basemap').map((layer) => layer.id)),
+    [manifestLayers],
+  );
+  const trackedLayerIdsRef = useRef(trackedLayerIds);
+  trackedLayerIdsRef.current = trackedLayerIds;
+
+  const markLayerLoading = useCallback((layerId: string) => {
+    setLayerLoadStates((prev) => reduceLayerLoadSignal(prev, { type: 'markLoading', layerId }));
+  }, []);
+  const clearLayerLoad = useCallback((layerId: string) => {
+    setLayerLoadStates((prev) => reduceLayerLoadSignal(prev, { type: 'clear', layerId }));
+  }, []);
+
   const addressSearchLayer = manifestLayers.find(
     (layer) => layer.id === 'address-search' && layer.status === 'available' && typeof layer.dataUrl === 'string',
   );
@@ -346,6 +374,7 @@ export function TaipeiMap() {
     loadedFloodUrlRef.current = null;
     loadedPriceUrlRef.current = null;
     loadedBoundaryUrlRef.current = null;
+    setLayerLoadStates({});
     const layersUrl = cityId === DEFAULT_CITY_ID ? '/api/layers' : `/api/layers?city=${encodeURIComponent(cityId)}`;
     fetch(layersUrl, { signal: controller.signal })
       .then(async (response) => {
@@ -397,13 +426,27 @@ export function TaipeiMap() {
         if (!controller.signal.aborted) setManifestLoading(false);
       });
     return () => controller.abort();
-  }, [cityId]);
+  }, [cityId, manifestReloadTick]);
 
   function handleCityChange(nextCityId: string) {
     if (nextCityId === cityId) return;
     cityRef.current = nextCityId;
+    setCitySwitchPending(true);
     setCityId(nextCityId);
   }
+
+  function handleRetryCityLoad() {
+    setReleaseUnavailable(false);
+    setManifestReloadTick((tick) => tick + 1);
+  }
+
+  // 城市切換完成條件：新城市 manifest 已回來、地圖已 load、且 manifest 沒失敗，
+  // 三者齊備才收起切換指示；失敗時保留指示並改顯示錯誤卡（見 JSX）。
+  useEffect(() => {
+    if (citySwitchPending && !manifestLoading && mapLoaded && !releaseUnavailable) {
+      setCitySwitchPending(false);
+    }
+  }, [citySwitchPending, manifestLoading, mapLoaded, releaseUnavailable]);
 
   // 載入實價區級彙總 JSON 以產生 12 張互動卡片資料與摘要
   const priceLayerDataUrl = manifestLayers.find(
@@ -1171,6 +1214,7 @@ export function TaipeiMap() {
 
     map.current = instance;
     mapLoadedRef.current = false;
+    setMapLoaded(false);
     clusterEventsBoundRef.current = false;
     iconEventsBoundRef.current = false;
     hoveredIconFeatureIdRef.current = null;
@@ -1203,10 +1247,47 @@ export function TaipeiMap() {
         buildingMarkersRef.current.clear();
       }
     });
+    // 圖層載入狀態：以 sourcedata 事件的 isSourceLoaded 欄位為準（該 source 的
+    // GeoJSON／目前視窗所需 raster 圖磚全部載完才為 true）；tile errored 或帶
+    // sourceId 的 error 事件則把該圖層標為失敗，讓指示停下並顯示重試。
+    instance.on('sourcedata', (e) => {
+      setLayerLoadStates((prev) => reduceLayerLoadSignal(prev, {
+        type: 'sourcedata',
+        event: {
+          sourceId: e.sourceId,
+          isSourceLoaded: e.isSourceLoaded,
+          tile: e.tile ? { state: e.tile.state } : undefined,
+        },
+        knownLayerIds: trackedLayerIdsRef.current,
+      }));
+    });
+    instance.on('error', (e) => {
+      const sourceId = (e as { sourceId?: string }).sourceId;
+      if (!sourceId) return;
+      setLayerLoadStates((prev) => reduceLayerLoadSignal(prev, {
+        type: 'mapError',
+        event: { sourceId },
+        knownLayerIds: trackedLayerIdsRef.current,
+      }));
+    });
+    // 保底同步：地圖 idle 時若某圖層的 source 已報告載入完成，清掉殘留的 loading。
+    instance.on('idle', () => {
+      if (typeof instance.isSourceLoaded !== 'function') return;
+      setLayerLoadStates((prev) => {
+        let next = prev;
+        for (const layerId of Object.keys(prev)) {
+          if (prev[layerId] === 'loading' && instance.isSourceLoaded(sourceIdForLayerId(layerId))) {
+            next = reduceLayerLoadSignal(next, { type: 'clear', layerId });
+          }
+        }
+        return next;
+      });
+    });
     instance.on('load', () => {
       registerBuildingIconsOnMap(instance);
       registerPoiIconsOnMap(instance);
       mapLoadedRef.current = true;
+      setMapLoaded(true);
       setMapReadyTick((tick) => tick + 1);
     });
 
@@ -1237,6 +1318,14 @@ export function TaipeiMap() {
   useEffect(() => {
     const instance = map.current;
     if (!instance || !mapLoadedRef.current || typeof instance.getLayer !== 'function') return;
+
+    // 以 MapLibre 自己的 isSourceLoaded() 對帳載入狀態（事件漏接時的保底）：
+    // source 尚未載完→標 loading，已載完→清除。真正的完成訊號仍以 sourcedata 為主。
+    const syncLoadFromSource = (layerId: string) => {
+      if (typeof instance.isSourceLoaded !== 'function') return;
+      if (instance.isSourceLoaded(sourceIdForLayerId(layerId))) clearLayerLoad(layerId);
+      else markLayerLoading(layerId);
+    };
 
     const boundaryLayer = manifestLayers.find((l) => l.id === 'district-boundary');
     const boundaryUrl = boundaryLayer?.dataUrl ?? priceLayerDataUrl;
@@ -1281,7 +1370,12 @@ export function TaipeiMap() {
       } else if (loadedBoundaryUrlRef.current !== fullBoundaryUrl) {
         loadedBoundaryUrlRef.current = fullBoundaryUrl;
         (instance.getSource('src-district-boundary') as GeoJSONSource).setData(fullBoundaryUrl);
+        if (boundaryEnabled) markLayerLoading('district-boundary');
+      } else if (boundaryEnabled) {
+        syncLoadFromSource('district-boundary');
       }
+
+      if (!boundaryEnabled) clearLayerLoad('district-boundary');
 
       if (instance.getLayer('overlay-district-boundary-line')) {
         instance.setLayoutProperty('overlay-district-boundary-line', 'visibility', boundaryEnabled ? 'visible' : 'none');
@@ -1309,7 +1403,13 @@ export function TaipeiMap() {
             source: sourceId,
             paint: { 'raster-opacity': opacity },
           });
+          // WMS 圖磚載入較慢（土壤液化尤甚）：加入當下先標 loading，
+          // 真正完成由 sourcedata 的 isSourceLoaded 欄位清除。
+          markLayerLoading(layer.id);
+        } else if (enabled) {
+          syncLoadFromSource(layer.id);
         }
+        if (!enabled) clearLayerLoad(layer.id);
         if (instance.getLayer(mapLayerId)) {
           instance.setLayoutProperty(mapLayerId, 'visibility', enabled ? 'visible' : 'none');
           instance.setPaintProperty(mapLayerId, 'raster-opacity', opacity);
@@ -1331,6 +1431,7 @@ export function TaipeiMap() {
           if (!instance.getSource(sourceId) && enabled) {
             loadedFloodUrlRef.current = fullUrl;
             instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+            markLayerLoading(layer.id);
             instance.addLayer({
               id: fillId,
               type: 'fill',
@@ -1361,8 +1462,13 @@ export function TaipeiMap() {
           } else if (instance.getSource(sourceId) && loadedFloodUrlRef.current !== fullUrl) {
             loadedFloodUrlRef.current = fullUrl;
             (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+            if (enabled) markLayerLoading(layer.id);
+          } else if (enabled) {
+            syncLoadFromSource(layer.id);
           }
         }
+
+        if (!enabled) clearLayerLoad(layer.id);
 
         if (instance.getLayer(fillId)) {
           instance.setLayoutProperty(fillId, 'visibility', enabled ? 'visible' : 'none');
@@ -1385,6 +1491,7 @@ export function TaipeiMap() {
         if (!instance.getSource(sourceId) && fillVisible) {
           loadedPriceUrlRef.current = fullUrl;
           instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+          markLayerLoading(layer.id);
           instance.addLayer({
             id: fillId,
             type: 'fill',
@@ -1410,7 +1517,12 @@ export function TaipeiMap() {
         } else if (instance.getSource(sourceId) && loadedPriceUrlRef.current !== fullUrl) {
           loadedPriceUrlRef.current = fullUrl;
           (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+          if (fillVisible) markLayerLoading(layer.id);
+        } else if (fillVisible) {
+          syncLoadFromSource(layer.id);
         }
+
+        if (!fillVisible) clearLayerLoad(layer.id);
 
         if (instance.getLayer(fillId)) {
           instance.setLayoutProperty(fillId, 'visibility', fillVisible ? 'visible' : 'none');
@@ -1493,6 +1605,7 @@ export function TaipeiMap() {
           registerPoiIconsOnMap(instance);
           loadedPoiUrlsRef.current.set(layer.id, fullUrl);
           instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+          markLayerLoading(layer.id);
           const allowOverlap = !DENSE_POI_LAYER_IDS.has(layer.id);
           instance.addLayer({
             id: iconsId,
@@ -1514,7 +1627,12 @@ export function TaipeiMap() {
         } else if (instance.getSource(sourceId) && loadedPoiUrlsRef.current.get(layer.id) !== fullUrl) {
           loadedPoiUrlsRef.current.set(layer.id, fullUrl);
           (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+          if (enabled) markLayerLoading(layer.id);
+        } else if (enabled) {
+          syncLoadFromSource(layer.id);
         }
+
+        if (!enabled) clearLayerLoad(layer.id);
 
         if (instance.getLayer(iconsId)) {
           instance.setLayoutProperty(iconsId, 'visibility', enabled ? 'visible' : 'none');
@@ -1543,7 +1661,7 @@ export function TaipeiMap() {
     for (const mapLayerId of orderedIds) {
       if (instance.getLayer(mapLayerId)) instance.moveLayer(mapLayerId);
     }
-  }, [manifestLayers, enabledLayerIds, showPriceFill, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick]);
+  }, [manifestLayers, enabledLayerIds, showPriceFill, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick, layerRetryTick, markLayerLoading, clearLayerLoad]);
 
   // 滑鼠移到行政區卡片時，以 filter 高亮該區輪廓（不重畫整張地圖）
   useEffect(() => {
@@ -1870,12 +1988,46 @@ export function TaipeiMap() {
   }
 
   function handleToggleLayer(layerId: string) {
+    if (enabledLayerIds.has(layerId)) clearLayerLoad(layerId);
     setEnabledLayerIds((prev) => {
       const next = new Set(prev);
       if (next.has(layerId)) next.delete(layerId);
       else next.add(layerId);
       return next;
     });
+  }
+
+  /** 圖層載入失敗後重試：移除該圖層的 source／map layer 並重置已載 URL 紀錄，
+   * 讓 overlay 同步 effect 以全新 source 重新載入（狀態回到 loading）。 */
+  function handleRetryLayer(layerId: string) {
+    clearLayerLoad(layerId);
+    const instance = map.current;
+    if (instance && typeof instance.getLayer === 'function') {
+      const candidateLayerIds = [
+        `overlay-${layerId}`,
+        `overlay-${layerId}-icons`,
+        `overlay-${layerId}-fill`,
+        `overlay-${layerId}-line`,
+      ];
+      if (layerId === 'district-boundary') {
+        candidateLayerIds.push('overlay-district-boundary-line', 'overlay-district-highlight-fill', 'overlay-district-highlight-line');
+      }
+      if (layerId === 'flood-potential') {
+        candidateLayerIds.push('overlay-flood-potential-fill', 'overlay-flood-potential-line');
+      }
+      for (const mapLayerId of candidateLayerIds) {
+        if (instance.getLayer(mapLayerId)) instance.removeLayer(mapLayerId);
+      }
+      const sourceId = sourceIdForLayerId(layerId);
+      if (typeof instance.getSource === 'function' && instance.getSource(sourceId)) {
+        instance.removeSource(sourceId);
+      }
+    }
+    if (layerId === 'flood-potential') loadedFloodUrlRef.current = null;
+    if (layerId === 'district-price') loadedPriceUrlRef.current = null;
+    if (layerId === 'district-boundary') loadedBoundaryUrlRef.current = null;
+    loadedPoiUrlsRef.current.delete(layerId);
+    setLayerRetryTick((tick) => tick + 1);
   }
 
   function handleOpacityChange(layerId: string, opacity: number) {
@@ -1919,6 +2071,12 @@ export function TaipeiMap() {
   }
 
   const activeCity = getCityConfig(cityId);
+  const loadingLayerNames = loadingLayerIds(layerLoadStates)
+    .filter((id) => enabledLayerIds.has(id))
+    .map((id) => {
+      const layer = manifestLayers.find((l) => l.id === id);
+      return layer ? getLayerDisplayName(layer) : id;
+    });
   const mapStatus = mapFailed
     ? '目前無法啟動地圖，請確認瀏覽器支援 WebGL。'
     : manifestBasemapUrl
@@ -1965,6 +2123,8 @@ export function TaipeiMap() {
               onChange={handlePriceFilterChange}
             />
           )}
+          layerLoadStates={layerLoadStates}
+          onRetryLayer={handleRetryLayer}
           onToggleLayer={handleToggleLayer}
           onTogglePriceFill={() => setShowPriceFill((prev) => !prev)}
           onPriceDisplayModeChange={setPriceDisplayMode}
@@ -1972,6 +2132,21 @@ export function TaipeiMap() {
           onOpacityChange={handleOpacityChange}
           onScenarioChange={handleScenarioChange}
         />
+
+        {loadingLayerNames.length > 0 && (
+          <div className="map-layer-loading" role="status" aria-live="polite">
+            <span className="layer-spinner" aria-hidden="true" />
+            <span>圖層載入中：{loadingLayerNames.join('、')}</span>
+          </div>
+        )}
+
+        {citySwitchPending && (
+          <CityLoadingOverlay
+            cityName={activeCity.name}
+            error={releaseUnavailable}
+            onRetry={handleRetryCityLoad}
+          />
+        )}
 
         <div className={`map-top-bar${drawerOpen ? ' has-drawer-open' : ''}`}>
           <h1 className="floating-brand">台灣買房環境查詢地圖</h1>

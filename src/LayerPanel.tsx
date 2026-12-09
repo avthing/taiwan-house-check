@@ -10,6 +10,7 @@ import {
   statusLabel,
 } from './layerTypes';
 import type { LayerEntry, PanelCategoryId } from './layerTypes';
+import type { LayerLoadStatus } from './layerLoading';
 import { LIVABILITY_LOW_SCORE_EXPLANATIONS, LIVABILITY_SCORING_RULES } from './livabilityScore';
 import { getPoiIconDataUrl } from './poiIconSprites';
 
@@ -39,6 +40,9 @@ export type LayerPanelProps = {
   disableEscapeClose?: boolean;
   /** 可選的「逐棟成交」內嵌篩選器插槽（供 4d 金額與房屋類型篩選置於逐棟成交區塊內）。 */
   pricePointsFilterSlot?: React.ReactNode;
+  /** 各圖層即時載入狀態（loading＝列內 spinner、error＝失敗提示＋重試）；未傳入時不顯示。 */
+  layerLoadStates?: Readonly<Record<string, LayerLoadStatus>>;
+  onRetryLayer?: (layerId: string) => void;
   onToggleLayer: (layerId: string) => void;
   onTogglePriceFill: () => void;
   onPriceDisplayModeChange?: (mode: PriceDisplayMode) => void;
@@ -103,6 +107,8 @@ export function LayerPanel({
   priceSummary,
   disableEscapeClose = false,
   pricePointsFilterSlot,
+  layerLoadStates,
+  onRetryLayer,
   onToggleLayer,
   onTogglePriceFill,
   onPriceDisplayModeChange,
@@ -246,6 +252,7 @@ export function LayerPanel({
                 {activeItems.map((layer) => {
                   const interactive = isLayerInteractive(layer);
                   const checked = enabledLayerIds.has(layer.id);
+                  const loadStatus = checked ? layerLoadStates?.[layer.id] : undefined;
                   const infoOpen = Boolean(expandedInfoIds[layer.id]);
                   const legend = getLayerLegend(layer.id);
                   const opacity = opacities[layer.id] ?? 0.7;
@@ -263,6 +270,12 @@ export function LayerPanel({
                             onChange={() => onToggleLayer(layer.id)}
                           />
                           <span className="layer-name">{getLayerDisplayName(layer)}</span>
+                          {loadStatus === 'loading' && (
+                            <span className="layer-load-status" role="status">
+                              <span className="layer-spinner" aria-hidden="true" />
+                              載入中…
+                            </span>
+                          )}
                         </label>
                         <button
                           type="button"
@@ -275,6 +288,20 @@ export function LayerPanel({
                           說明
                         </button>
                       </div>
+
+                      {loadStatus === 'error' && (
+                        <p className="layer-load-error" role="alert">
+                          <span>圖層載入失敗，請檢查網路後重試。</span>
+                          <button
+                            type="button"
+                            className="layer-retry-btn"
+                            tabIndex={focusTabIndex}
+                            onClick={() => onRetryLayer?.(layer.id)}
+                          >
+                            重試
+                          </button>
+                        </p>
+                      )}
 
                       {!interactive && (
                         <p className="layer-unavailable-note">

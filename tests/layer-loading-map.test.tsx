@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { TaipeiMap } from '../src/TaipeiMap';
+
+const map = vi.hoisted(() => ({
+  addControl: vi.fn(),
+  addSource: vi.fn(),
+  addLayer: vi.fn(),
+  getLayer: vi.fn(),
+  getSource: vi.fn(),
+  getCenter: vi.fn(),
+  getZoom: vi.fn(),
+  isSourceLoaded: vi.fn(() => false),
+  jumpTo: vi.fn(),
+  flyTo: vi.fn(),
+  on: vi.fn(),
+  moveLayer: vi.fn(),
+  queryRenderedFeatures: vi.fn(),
+  remove: vi.fn(),
+  removeLayer: vi.fn(),
+  removeSource: vi.fn(),
+  setLayoutProperty: vi.fn(),
+  setPaintProperty: vi.fn(),
+  setFilter: vi.fn(),
+}));
+
+const popup = vi.hoisted(() => ({
+  setLngLat: vi.fn().mockReturnThis(),
+  setDOMContent: vi.fn().mockReturnThis(),
+  addTo: vi.fn().mockReturnThis(),
+  remove: vi.fn(),
+}));
+
+vi.mock('maplibre-gl', () => ({
+  Map: vi.fn(function () { return map; }),
+  Marker: undefined,
+  NavigationControl: vi.fn(function () {}),
+  Popup: vi.fn(function () { return popup; }),
+  addProtocol: vi.fn(),
+  removeProtocol: vi.fn(),
+}));
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(() => root.unmount());
+  host.remove();
+  vi.clearAllMocks();
+  map.getLayer.mockReset();
+  map.getSource.mockReset();
+  map.isSourceLoaded.mockReset();
+  map.isSourceLoaded.mockReturnValue(false);
+  vi.unstubAllGlobals();
+});
+
+function handlerFor(type: string) {
+  const call = [...map.on.mock.calls].reverse().find(([t]) => t === type);
+  if (!call) throw new Error(`找不到 ${type} handler`);
+  return call[1] as (e: unknown) => void;
+}
+
+async function fireMapLoad() {
+  const onLoad = handlerFor('load');
+  await act(async () => { onLoad(undefined); });
+}
+
+async function changeCity(value: string) {
+  const citySelect = host.querySelector<HTMLSelectElement>('select[aria-label="切換城市"]')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+    setter.call(citySelect, value);
+    citySelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+const liquefactionManifest = {
+  schemaVersion: 1,
+  releaseId: 'taipei-20261206',
+  layers: [{
+    id: 'soil-liquefaction',
+    title: '初級土壤液化潛勢',
+    group: 'geology',
+    dataUrl: '/api/wms/gsmma?LAYERS=WMS/Geomap_Envi_Soil_liquefatcion_2021',
+    status: 'available',
+    reason: null,
+    usageNotice: '初級土壤液化潛勢資料不可用於個案設計。',
+    coverage: { area: '臺北市', includedCategories: ['高潛勢'], excludedCategories: [], notes: null },
+    importedAt: '2026-12-07T00:00:00+08:00',
+    serviceType: 'wms',
+    sources: [],
+  }],
+};
+
+it('勾選土壤液化後出現載入指示，sourcedata isSourceLoaded=true 後自動消失', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(liquefactionManifest)));
+
+  await act(async () => { root.render(<TaipeiMap />); });
+  await fireMapLoad();
+
+  const hazardBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="hazard"]')!;
+  await act(async () => { hazardBtn.click(); });
+
+  const checkbox = host.querySelector<HTMLInputElement>('#layer-drawer input[type="checkbox"]')!;
+  await act(async () => { checkbox.click(); });
+
+  // source 已加入、指示出現（面板列 spinner + 地圖全域 pill）
+  expect(map.addSource).toHaveBeenCalledWith('src-soil-liquefaction', expect.objectContaining({ type: 'raster' }));
+  expect(host.querySelector('.map-layer-loading')?.textContent).toContain('圖層載入中');
+  expect(host.querySelector('.map-layer-loading')?.textContent).toContain('初級土壤液化潛勢');
+  expect(host.querySelector('.layer-load-status')?.textContent).toContain('載入中');
+
+  // 圖磚尚未全部載完：isSourceLoaded=false → 指示維持
+  const onSourceData = handlerFor('sourcedata');
+  await act(async () => { onSourceData({ sourceId: 'src-soil-liquefaction', isSourceLoaded: false }); });
+  expect(host.querySelector('.map-layer-loading')).toBeTruthy();
+
+  // 全部載完：isSourceLoaded=true → 指示自動消失
+  await act(async () => { onSourceData({ sourceId: 'src-soil-liquefaction', isSourceLoaded: true }); });
+  expect(host.querySelector('.map-layer-loading')).toBeNull();
+  expect(host.querySelector('.layer-load-status')).toBeNull();
+});
+
+it('城市切換時出現全畫面載入 overlay，新城市 manifest 與地圖 load 完成後自動消失', async () => {
+  const fetchSpy = vi.fn(async (url: string) => {
+    if (String(url).includes('city=newtaipei')) {
+      return Response.json({ schemaVersion: 1, releaseId: 'newtaipei-20261206', layers: [] });
+    }
+    return Response.json({ schemaVersion: 1, releaseId: 'taipei-20261206', layers: [] });
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+
+  await act(async () => { root.render(<TaipeiMap />); });
+  expect(host.querySelector('.city-loading-overlay')).toBeNull();
+
+  await changeCity('newtaipei');
+  const overlay = host.querySelector('.city-loading-overlay');
+  expect(overlay).toBeTruthy();
+  expect(overlay?.textContent).toContain('正在切換到新北市');
+
+  // manifest 已回來但地圖尚未 load → 指示維持（不提早消失）
+  expect(host.querySelector('.city-loading-overlay')).toBeTruthy();
+
+  await fireMapLoad();
+  expect(host.querySelector('.city-loading-overlay')).toBeNull();
+});
+
+it('城市切換時 manifest 載入失敗，overlay 改顯示失敗卡，按重新載入成功後消失', async () => {
+  let newTaipeiAttempts = 0;
+  const fetchSpy = vi.fn(async (url: string) => {
+    if (String(url).includes('city=newtaipei')) {
+      newTaipeiAttempts += 1;
+      if (newTaipeiAttempts === 1) return new Response(null, { status: 503 });
+      return Response.json({ schemaVersion: 1, releaseId: 'newtaipei-20261206', layers: [] });
+    }
+    return Response.json({ schemaVersion: 1, releaseId: 'taipei-20261206', layers: [] });
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+
+  await act(async () => { root.render(<TaipeiMap />); });
+  await changeCity('newtaipei');
+
+  const overlay = host.querySelector('.city-loading-overlay.is-error');
+  expect(overlay).toBeTruthy();
+  expect(overlay?.textContent).toContain('切換到新北市失敗');
+
+  await fireMapLoad();
+  // 失敗狀態不因地圖 load 就消失，必須重試成功
+  expect(host.querySelector('.city-loading-overlay.is-error')).toBeTruthy();
+
+  const retryBtn = host.querySelector<HTMLButtonElement>('.city-loading-retry-btn')!;
+  await act(async () => { retryBtn.click(); });
+  expect(newTaipeiAttempts).toBe(2);
+  expect(host.querySelector('.city-loading-overlay')).toBeNull();
+});
