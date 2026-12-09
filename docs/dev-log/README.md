@@ -14,9 +14,11 @@
 - 已完成並驗證：多層疊圖、區均價卡片、離線地址搜尋、逐棟成交、縮放分層、金額與房屋類型篩選、五分類抽屜、8 個生活機能與嫌惡設施點位圖層（資料盤點見 `docs/research/poi-survey.md`）。
 - 已完成並驗證（2026-12-08）：建物生活機能評分（`livability-categories-score` 任務 3.1–3.3）。權重與門檻經 Barry 確認並以全市 6,724 棟分布校正，決策紀錄見該 change 的 design.md；10 棟獨立驗證全數一致，紀錄見 `2026-12-08/livability-verification.md`。逐棟分數僅在本機版，公開版只有 12 行政區平均分。
 - 已完成並驗證（2026-12-08）：多城市第一期——新北市 release `newtaipei-20261206`（底圖、29 區界與均價、門牌搜尋、8 類 POI、逐棟成交、區平均分、前端城市切換），紀錄見 `2026-12-08/multi-city-rollout-ntpc-phase1.md`。已知缺口：新北淹水 SHP 未取得（圖層 unavailable）、公園地理編碼率 24.4%、新北本機版總量 139MB 超過閘門預設 100MB 上限（公開複本 97.3MB 通過）。
-- 已完成並驗證（2026-12-09，分支 `feat/building-focus-mode`，未合併）：建物專注模式（點建物只顯示該棟、其他圖層不動）、500／1000／1500m geodesic 距離圈、明細面板圈內設施清單、設施圖示全面放大（POI 圓點 ≈1.58×、POI 圖示 ≈1.65×、叢集徽章 ≈1.25×），紀錄見 `2026-12-09/building-focus-mode.md`。真實資料視覺驗證待合併回主 repo 後補做。
+- 已完成並驗證（2026-12-09，分支 `feat/building-focus-mode`）：建物專注模式（點建物只顯示該棟、其他圖層不動）、500／1000／1500m geodesic 距離圈、明細面板圈內設施清單、設施圖示全面放大（POI 圓點 ≈1.58×、POI 圖示 ≈1.65×、叢集徽章 ≈1.25×），紀錄見 `2026-12-09/building-focus-mode.md`。
+- 已完成並驗證（2026-12-09，分支 `feat/seven-cities`）：多城市第二批七市實作（桃園、臺中、臺南、高雄、新竹市、新竹縣、基隆），九市登記於 `src/cityConfig.ts` 與 `release.json`，七市公開包位於 repo 外 `~/workspace/city-bundles/` 待 Barry 上傳 GitHub Release，紀錄見 `2026-12-09/multi-city-rollout-seven-cities.md`。
+- 已合併並驗證（2026-12-09，分支 `feat/combined-delivery`）：七市＋專注模式兩包合併（零文字衝突），typecheck 通過、219/219 測試全過、九市 Worker 冒煙通過，合併版已部署至預覽站 `taiwan-house-check-preview`（僅雙北資料），紀錄見 `2026-12-09/merge-combined-delivery.md`。待 Barry 上傳七市 Release 並將本分支合入 main。
 - 進行中：無。
-- 未開始：多城市後續城市（桃園、台中、台南、高雄、新竹市、新竹縣）。
+- 未開始：無（多城市九市實作已全數完成，待上傳 Release 與合入 main）。
 - 延後：上線、CI 部署、免費額度驗證（見 `scaffold-and-cicd` 備註）。
 
 ## 派工方式
