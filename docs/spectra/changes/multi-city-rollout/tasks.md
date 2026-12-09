@@ -12,4 +12,5 @@
 
 ## 3. 後續城市（每城各自盤點後再細拆）
 
-- [ ] 3.1 桃園、台中、台南、高雄、新竹市、新竹縣各完成資料盤點報告；驗證：六份報告各含上述欄位，決定每城的降級策略。（Requirement: Per-city data survey） [after: 2.3]
+- [x] 3.1 桃園、台中、台南、高雄、新竹市、新竹縣各完成資料盤點報告；驗證：六份報告各含上述欄位，決定每城的降級策略。（Requirement: Per-city data survey） [after: 2.3]——六市＋基隆共七份報告（`data-incoming/<city>/PARITY-REPORT.md`），2026-12-08 完成。
+- [x] 3.2 七市（桃園、臺中、臺南、高雄、新竹市、新竹縣、基隆）比照新北模式完成實作與公開包；驗證：typecheck 與 209 項測試全過、逐城公開閘門通過、Worker 冒煙逐市通過、臺北＋新北回歸不受影響。（Requirement: Rollout order and acceptance） [after: 3.1]——分支 `feat/seven-cities`（未 push），公開包於 `~/workspace/city-bundles/`，紀錄見 `docs/dev-log/2026-12-09/multi-city-rollout-seven-cities.md`；缺口（淹水 SHP、四市門牌檔、TDX 決策、基隆門牌替代方案）仍待後續處理。

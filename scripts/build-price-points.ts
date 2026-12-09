@@ -68,6 +68,64 @@ export const DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
   '萬華區': 'wanhua',
 };
 
+/** 臺南市 37 區英文檔名對照。 */
+export const TAINAN_DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
+  '中西區': 'zhongxi',
+  '東區': 'dongqu',
+  '南區': 'nanqu',
+  '北區': 'beiqu',
+  '安平區': 'anping',
+  '安南區': 'annan',
+  '永康區': 'yongkang',
+  '仁德區': 'rende',
+  '歸仁區': 'guiren',
+  '關廟區': 'guanmiao',
+  '龍崎區': 'longqi',
+  '新化區': 'xinhua',
+  '左鎮區': 'zuozhen',
+  '玉井區': 'yujing',
+  '楠西區': 'nanxi',
+  '南化區': 'nanhua',
+  '善化區': 'shanhua',
+  '新市區': 'xinshi',
+  '安定區': 'anding',
+  '山上區': 'shanshang',
+  '大內區': 'danei',
+  '官田區': 'guantian',
+  '麻豆區': 'madou',
+  '佳里區': 'jiali',
+  '北門區': 'beimen',
+  '學甲區': 'xuejia',
+  '西港區': 'xigang',
+  '七股區': 'qigu',
+  '將軍區': 'jiangjun',
+  '鹽水區': 'yanshui',
+  '新營區': 'xinying',
+  '柳營區': 'liuying',
+  '後壁區': 'houbi',
+  '東山區': 'dongshan',
+  '白河區': 'baihe',
+  '六甲區': 'liujia',
+  '下營區': 'xiaying',
+};
+
+/** 桃園市 13 區英文檔名對照。 */
+export const TAOYUAN_DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
+  '桃園區': 'taoyuan',
+  '中壢區': 'zhongli',
+  '八德區': 'bade',
+  '平鎮區': 'pingzhen',
+  '楊梅區': 'yangmei',
+  '蘆竹區': 'luzhu',
+  '龜山區': 'guishan',
+  '大園區': 'dayuan',
+  '大溪區': 'daxi',
+  '龍潭區': 'longtan',
+  '新屋區': 'xinwu',
+  '觀音區': 'guanyin',
+  '復興區': 'fuxing',
+};
+
 /** 新北市 29 區英文檔名對照。 */
 export const NEWTAIPEI_DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
   '板橋區': 'banqiao',

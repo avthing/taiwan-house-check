@@ -165,11 +165,23 @@ function pointInIndexedPolygon(lng: number, lat: number, index: FloodPolygonInde
   return false;
 }
 
-async function loadPoiLayer(poiDir: string, filename: string): Promise<PoiLayerData> {
-  const raw = JSON.parse(await readFile(path.join(poiDir, filename), 'utf8')) as {
+async function loadPoiLayer(
+  poiDir: string,
+  filename: string,
+  tolerateMissing = false,
+): Promise<PoiLayerData> {
+  let raw: {
     metadata?: { updatedAt?: string };
     features: { properties: { name: string; subcategory: string }; geometry: { coordinates: [number, number] } }[];
   };
+  try {
+    raw = JSON.parse(await readFile(path.join(poiDir, filename), 'utf8')) as typeof raw;
+  } catch (err) {
+    if (tolerateMissing && (err as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { points: [], updatedAt: null };
+    }
+    throw err;
+  }
   return {
     points: raw.features.map((f) => ({
       name: f.properties.name,
@@ -202,17 +214,18 @@ export type LivabilityBuildContext = {
 
 export async function loadLivabilityContext(
   releaseDataDir: string,
-  options: { includeFlood?: boolean; hazardUpdatedAt?: string | null } = {},
+  options: { includeFlood?: boolean; hazardUpdatedAt?: string | null; tolerateMissingPoiLayers?: boolean } = {},
 ): Promise<LivabilityBuildContext> {
   const poiDir = path.join(releaseDataDir, 'poi');
+  const tolerateMissing = options.tolerateMissingPoiLayers ?? false;
   const [mrt, bus, stores, medical, parks, fuel, nimbyFacilities] = await Promise.all([
-    loadPoiLayer(poiDir, 'mrt-exits.geojson'),
-    loadPoiLayer(poiDir, 'bus-stops.geojson'),
-    loadPoiLayer(poiDir, 'stores.geojson'),
-    loadPoiLayer(poiDir, 'medical.geojson'),
-    loadPoiLayer(poiDir, 'parks.geojson'),
-    loadPoiLayer(poiDir, 'fuel.geojson'),
-    loadPoiLayer(poiDir, 'nimby-facilities.geojson'),
+    loadPoiLayer(poiDir, 'mrt-exits.geojson', tolerateMissing),
+    loadPoiLayer(poiDir, 'bus-stops.geojson', tolerateMissing),
+    loadPoiLayer(poiDir, 'stores.geojson', tolerateMissing),
+    loadPoiLayer(poiDir, 'medical.geojson', tolerateMissing),
+    loadPoiLayer(poiDir, 'parks.geojson', tolerateMissing),
+    loadPoiLayer(poiDir, 'fuel.geojson', tolerateMissing),
+    loadPoiLayer(poiDir, 'nimby-facilities.geojson', tolerateMissing),
   ]);
 
   const includeFlood = options.includeFlood ?? true;
@@ -387,8 +400,13 @@ export async function generateLivabilityScores(options: {
   boundariesFilename?: string;
   /** 是否納入淹水情境扣分（新北淹水原始檔未取得時為 false，扣分恆為 0）。 */
   includeFlood?: boolean;
+  /** 是否容忍個別 POI 圖層缺檔（無捷運城市缺 mrt-exits.geojson 時以空集合計分，該面向自動重新正規化）。 */
+  tolerateMissingPoiLayers?: boolean;
 }): Promise<LivabilityGenerationSummary> {
-  const ctx = await loadLivabilityContext(options.releaseDataDir, { includeFlood: options.includeFlood });
+  const ctx = await loadLivabilityContext(options.releaseDataDir, {
+    includeFlood: options.includeFlood,
+    tolerateMissingPoiLayers: options.tolerateMissingPoiLayers,
+  });
 
   const indexRaw = JSON.parse(await readFile(path.join(options.pricePointsDir, 'index.json'), 'utf8')) as {
     districts: { district: string; slug: string }[];

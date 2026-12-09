@@ -290,6 +290,13 @@ it('頂欄提供城市切換下拉選單，選擇新北市後改向 /api/layers?
   expect([...citySelect!.options].map((o) => [o.value, o.textContent])).toEqual([
     ['taipei', '臺北市'],
     ['newtaipei', '新北市'],
+    ['taoyuan', '桃園市'],
+    ['taichung', '臺中市'],
+    ['tainan', '臺南市'],
+    ['kaohsiung', '高雄市'],
+    ['hsinchucity', '新竹市'],
+    ['hsinchucounty', '新竹縣'],
+    ['keelung', '基隆市'],
   ]);
 
   await act(async () => {

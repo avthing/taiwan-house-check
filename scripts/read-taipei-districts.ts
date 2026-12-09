@@ -252,6 +252,20 @@ function parseShpPolygons(buf: Buffer): PolygonCoords[][] {
 export const TAIPEI_COUNTY_NAMES: readonly string[] = ['臺北市', '台北市'];
 /** 新北市 COUNTYNAME 寫法。 */
 export const NEWTAIPEI_COUNTY_NAMES: readonly string[] = ['新北市'];
+/** 桃園市 COUNTYNAME 寫法。 */
+export const TAOYUAN_COUNTY_NAMES: readonly string[] = ['桃園市'];
+/** 臺中市 COUNTYNAME 寫法。 */
+export const TAICHUNG_COUNTY_NAMES: readonly string[] = ['臺中市'];
+/** 臺南市 COUNTYNAME 寫法。 */
+export const TAINAN_COUNTY_NAMES: readonly string[] = ['臺南市'];
+/** 高雄市 COUNTYNAME 寫法。 */
+export const KAOHSIUNG_COUNTY_NAMES: readonly string[] = ['高雄市'];
+/** 新竹市 COUNTYNAME 寫法。 */
+export const HSINCHU_CITY_COUNTY_NAMES: readonly string[] = ['新竹市'];
+/** 新竹縣 COUNTYNAME 寫法。 */
+export const HSINCHU_COUNTY_COUNTY_NAMES: readonly string[] = ['新竹縣'];
+/** 基隆市 COUNTYNAME 寫法。 */
+export const KEELUNG_COUNTY_NAMES: readonly string[] = ['基隆市'];
 
 /** 從國土測繪中心鄉鎮市區界線 SHP+DBF 讀出指定縣市行政區 MultiPolygon、區內部點與 bbox（預設臺北市）。 */
 export async function readTaipeiDistrictBoundaries(

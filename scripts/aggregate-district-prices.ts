@@ -146,6 +146,49 @@ export const NEWTAIPEI_DISTRICTS = [
   '三芝區', '石門區', '八里區', '平溪區', '雙溪區', '貢寮區', '金山區', '萬里區', '烏來區',
 ] as const;
 
+/** 桃園市 13 行政區。 */
+export const TAOYUAN_DISTRICTS = [
+  '桃園區', '中壢區', '八德區', '平鎮區', '楊梅區', '蘆竹區', '龜山區', '大園區', '大溪區', '龍潭區',
+  '新屋區', '觀音區', '復興區',
+] as const;
+
+/** 臺中市 29 行政區。 */
+export const TAICHUNG_DISTRICTS = [
+  '中區', '東區', '南區', '西區', '北區', '北屯區', '西屯區', '南屯區', '太平區', '大里區',
+  '霧峰區', '烏日區', '豐原區', '后里區', '石岡區', '東勢區', '新社區', '和平區', '神岡區', '大雅區',
+  '潭子區', '大肚區', '沙鹿區', '龍井區', '梧棲區', '清水區', '大甲區', '外埔區', '大安區',
+] as const;
+
+/** 臺南市 37 行政區。 */
+export const TAINAN_DISTRICTS = [
+  '中西區', '東區', '南區', '北區', '安平區', '安南區', '永康區', '仁德區', '歸仁區', '關廟區',
+  '龍崎區', '新化區', '左鎮區', '玉井區', '楠西區', '南化區', '善化區', '新市區', '安定區', '山上區',
+  '大內區', '官田區', '麻豆區', '佳里區', '北門區', '學甲區', '西港區', '七股區', '將軍區', '鹽水區',
+  '新營區', '柳營區', '後壁區', '東山區', '白河區', '六甲區', '下營區',
+] as const;
+
+/** 高雄市 38 行政區。 */
+export const KAOHSIUNG_DISTRICTS = [
+  '新興區', '前金區', '苓雅區', '鹽埕區', '鼓山區', '旗津區', '前鎮區', '三民區', '左營區', '楠梓區',
+  '小港區', '鳳山區', '林園區', '大寮區', '大樹區', '大社區', '仁武區', '鳥松區', '岡山區', '橋頭區',
+  '燕巢區', '田寮區', '阿蓮區', '路竹區', '湖內區', '茄萣區', '永安區', '彌陀區', '梓官區', '旗山區',
+  '美濃區', '六龜區', '甲仙區', '杉林區', '內門區', '茂林區', '桃源區', '那瑪夏區',
+] as const;
+
+/** 新竹市 3 行政區（實價檔不分區，彙總另以全市一筆處理，見 generateSeasonalDistrictPriceFiles 的 mergedBoundaryName）。 */
+export const HSINCHU_CITY_DISTRICTS = ['東區', '北區', '香山區'] as const;
+
+/** 新竹縣 13 鄉鎮市。 */
+export const HSINCHU_COUNTY_DISTRICTS = [
+  '竹北市', '湖口鄉', '新豐鄉', '新埔鎮', '關西鎮', '竹東鎮', '寶山鄉', '芎林鄉', '橫山鄉', '北埔鄉',
+  '峨眉鄉', '尖石鄉', '五峰鄉',
+] as const;
+
+/** 基隆市 7 行政區。 */
+export const KEELUNG_DISTRICTS = [
+  '仁愛區', '信義區', '中正區', '中山區', '安樂區', '暖暖區', '七堵區',
+] as const;
+
 /** 彙總單一或多個季別 CSV（可選擇日期窗口過濾窗口外交易並跨檔去重；districts 預設臺北市 12 區）。 */
 export function aggregateTaipeiDistrictPrices(
   csvInputs: string | readonly string[],
@@ -328,6 +371,34 @@ export function combineCurrentAndPriorPrices(
 }
 
 /** 輸出純行政區界靜態 GeoJSON（獨立圖層使用，含區內部點與 bbox）。 */
+/** 將多個行政區界合併為單一 MultiPolygon feature（新竹市實價不分區：僅輸出全市一筆）。 */
+export function mergeDistrictBoundaries(
+  boundaries: readonly DistrictBoundary[],
+  name: string,
+): DistrictBoundary {
+  if (boundaries.length === 0) {
+    throw new Error(`mergeDistrictBoundaries: 無可合併的行政區界（${name}）`);
+  }
+  const coordinates: DistrictBoundary['geometry']['coordinates'] = [];
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  for (const b of boundaries) {
+    coordinates.push(...b.geometry.coordinates);
+    minLng = Math.min(minLng, b.bbox[0]);
+    minLat = Math.min(minLat, b.bbox[1]);
+    maxLng = Math.max(maxLng, b.bbox[2]);
+    maxLat = Math.max(maxLat, b.bbox[3]);
+  }
+  return {
+    district: name,
+    labelPoint: [(minLng + maxLng) / 2, (minLat + maxLat) / 2],
+    bbox: [minLng, minLat, maxLng, maxLat],
+    geometry: { type: 'MultiPolygon', coordinates },
+  };
+}
+
 export function buildDistrictBoundariesGeoJson(boundaries: readonly DistrictBoundary[]) {
   return {
     type: 'FeatureCollection' as const,
@@ -412,6 +483,11 @@ export async function generateSeasonalDistrictPriceFiles(options: {
   districts?: readonly string[];
   /** 區界 DBF 的 COUNTYNAME 篩選（預設臺北市）。 */
   countyNames?: readonly string[];
+  /**
+   * 將全縣市區界合併為單一 feature 並以此名稱輸出（新竹市實價不分區專用）：
+   * 彙總的 districts 應傳入 [mergedBoundaryName]，使 CSV 的全市列直接對應此 feature。
+   */
+  mergedBoundaryName?: string;
 }) {
   const currentWin = options.currentWindow ?? DEFAULT_CURRENT_WINDOW;
   const priorWin = options.priorWindow ?? DEFAULT_PRIOR_WINDOW;
@@ -419,7 +495,10 @@ export async function generateSeasonalDistrictPriceFiles(options: {
   const seasonSubdir = options.seasonSubdir ?? '';
   const districtList = options.districts ?? TAIPEI_DISTRICTS;
 
-  const boundaries = await readTaipeiDistrictBoundaries(options.shpPath, options.dbfPath, options.countyNames);
+  const rawBoundaries = await readTaipeiDistrictBoundaries(options.shpPath, options.dbfPath, options.countyNames);
+  const boundaries: DistrictBoundary[] = options.mergedBoundaryName
+    ? [mergeDistrictBoundaries(rawBoundaries, options.mergedBoundaryName)]
+    : rawBoundaries;
   const currentCsvs = await Promise.all(
     currentWin.seasons.map((s) => readFile(path.join(options.moiBaseDir, s, seasonSubdir, csvFilename), 'utf8')),
   );

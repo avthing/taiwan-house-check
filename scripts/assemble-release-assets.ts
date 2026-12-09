@@ -10,19 +10,59 @@ import type { ShardEntry, ShardManifest } from '../worker/shard-manifest.ts';
 import {
   DEFAULT_CURRENT_WINDOW,
   DEFAULT_PRIOR_WINDOW,
+  parseCsvRecords,
+  HSINCHU_CITY_DISTRICTS,
+  HSINCHU_COUNTY_DISTRICTS,
+  KAOHSIUNG_DISTRICTS,
+  KEELUNG_DISTRICTS,
   NEWTAIPEI_DISTRICTS,
+  TAICHUNG_DISTRICTS,
+  TAINAN_DISTRICTS,
+  TAOYUAN_DISTRICTS,
   generateSeasonalDistrictPriceFiles,
 } from './aggregate-district-prices.ts';
 import {
   NEWTAIPEI_ADDRESS_HEADER_NAMES,
   NEWTAIPEI_BBOX as NEWTAIPEI_ADDRESS_BBOX,
   NEWTAIPEI_DISTRICT_CODE_MAP,
+  TAINAN_ADDRESS_HEADER_NAMES,
+  TAINAN_BBOX as TAINAN_ADDRESS_BBOX,
+  TAINAN_DISTRICT_CODE_MAP,
+  TAOYUAN_BBOX as TAOYUAN_ADDRESS_BBOX,
+  TAOYUAN_DISTRICT_CODE_MAP,
   buildTaipeiAddressIndex,
 } from './build-address-index.ts';
+import type { AddressBbox, AddressIndexOptions } from './build-address-index.ts';
 import { generateLivabilityScores } from './build-livability-scores.ts';
-import { NEWTAIPEI_BBOX as NEWTAIPEI_POI_BBOX, generateTaipeiPoiLayers } from './build-poi-layers.ts';
-import { NEWTAIPEI_DISTRICT_SLUG_MAP, generateLocalPricePoints } from './build-price-points.ts';
-import { NEWTAIPEI_COUNTY_NAMES } from './read-taipei-districts.ts';
+import {
+  HSINCHU_CITY_BBOX,
+  HSINCHU_COUNTY_BBOX,
+  KAOHSIUNG_BBOX,
+  KEELUNG_BBOX,
+  NEWTAIPEI_BBOX as NEWTAIPEI_POI_BBOX,
+  TAICHUNG_BBOX,
+  TAINAN_BBOX as TAINAN_POI_BBOX,
+  TAOYUAN_BBOX as TAOYUAN_POI_BBOX,
+  generateTaipeiPoiLayers,
+} from './build-poi-layers.ts';
+import type { PoiCityBbox } from './build-poi-layers.ts';
+import {
+  NEWTAIPEI_DISTRICT_SLUG_MAP,
+  TAINAN_DISTRICT_SLUG_MAP,
+  TAOYUAN_DISTRICT_SLUG_MAP,
+  generateLocalPricePoints,
+} from './build-price-points.ts';
+import {
+  HSINCHU_CITY_COUNTY_NAMES,
+  HSINCHU_COUNTY_COUNTY_NAMES,
+  KAOHSIUNG_COUNTY_NAMES,
+  KEELUNG_COUNTY_NAMES,
+  NEWTAIPEI_COUNTY_NAMES,
+  TAICHUNG_COUNTY_NAMES,
+  TAINAN_COUNTY_NAMES,
+  TAOYUAN_COUNTY_NAMES,
+} from './read-taipei-districts.ts';
+import { getCityConfig } from '../src/cityConfig.ts';
 import { checkStaticAssetsDirectory } from './check-assets.ts';
 import { TAIPEI_FLOOD_SCENARIOS, convertFloodKmlDirectory } from './convert-flood-kml.ts';
 import { resolveCityPublicBundleMaxBytes, validatePublicOutputDirectory } from './public-output-gate.ts';
@@ -982,6 +1022,1295 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   if (!verification.ok) process.exitCode = 1;
 }
 
+// ---------------------------------------------------------------------------
+// 七市通用組裝（multi-city-rollout 第二批：桃園、臺中、臺南、高雄、新竹市、新竹縣、基隆）
+// 比照 assembleNewTaipei 的管線與 manifest 結構，差異全部收斂在 GenericCityDescriptor：
+// 有門牌檔的城市（臺南、桃園）才產門牌搜尋、逐棟成交與評分；其餘城市照新北模式標 unavailable。
+// ---------------------------------------------------------------------------
+
+type ManifestSource = {
+  sourceName: string | null;
+  sourceUrl: string | null;
+  licenseId: string | null;
+  licenseUrl: string | null;
+  sourceUpdatedAt: string | null;
+  sourceVersion: string | null;
+};
+
+type GenericCityDescriptor = {
+  cityId: string;
+  districts: readonly string[];
+  countyNames: readonly string[];
+  /** 18703 季檔內的縣市 CSV 檔名（如臺南 d_lvr_land_a.csv）。 */
+  csvFilename: string;
+  poiBbox: PoiCityBbox;
+  /** 新竹市專用：實價不分區，區界合併為單一 feature 的名稱。 */
+  mergedBoundaryName?: string;
+  boundaryAreaLabel: string;
+  address?: {
+    csvPath: string;
+    districtCodeMap: Readonly<Record<string, string>>;
+    bbox: AddressBbox;
+    headerNames?: AddressIndexOptions['headerNames'];
+    sourceLabel: string;
+    source: ManifestSource;
+    indexVersion: string;
+    spotCheck: { district: string; normRoad: string; suffix: string; cityName: string } | null;
+    slugMap: Readonly<Record<string, string>>;
+  };
+  /** 無門牌檔城市在 address-search 圖層標示的預定來源名稱（僅描述，不宣稱已取得）。 */
+  addressUnavailableSourceName: string;
+  /** YouBike 圖層來源；null 表示系統未開辦（基隆）。 */
+  youbikeSource: ManifestSource | null;
+  mrt:
+    | { mode: 'taoyuan-xml'; source: ManifestSource }
+    | {
+      mode: 'skip';
+      reasonCode: string;
+      reasonMessage: string;
+      usageNotice: string;
+      area: string;
+      included: string[];
+      excluded: string[];
+      notes: string | null;
+    };
+  parks: {
+    format: 'osm' | 'geocode-osm-merge';
+    staging: 'tainan-csv' | 'taoyuan-csv' | null;
+    file: string | null;
+    sourceLabel: string;
+    sources: ManifestSource[];
+    usageNotice: string;
+    area: string;
+    included: string[];
+    excluded: string[];
+  };
+  wms: {
+    fault: {
+      status: 'available' | 'degraded';
+      reason: { code: string; message: string } | null;
+      usageNotice: string;
+      area: string;
+      notes: string;
+    };
+    sensitive: {
+      status: 'available' | 'degraded';
+      reason: { code: string; message: string } | null;
+      area: string;
+      notes: string;
+    };
+    liquefaction: { area: string; notes: string };
+  };
+};
+
+const GENERIC_IMPORTED_AT = '2026-12-09T00:00:00+08:00';
+
+const genericSource7441: ManifestSource = {
+  sourceName: '內政部國土測繪中心 鄉鎮市區界線（資料集 7441）',
+  sourceUrl: 'https://data.gov.tw/dataset/7441',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2025-03-18',
+  sourceVersion: '1140318',
+};
+
+const genericSource18703: ManifestSource = {
+  sourceName: '內政部不動產交易實價查詢服務網（歷史季別批次開放下載，資料集 18703）',
+  sourceUrl: 'https://data.gov.tw/dataset/18703',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2026-12-07',
+  sourceVersion: `${DEFAULT_CURRENT_WINDOW.seasons.join(',')} / ${DEFAULT_PRIOR_WINDOW.seasons.join(',')}`,
+};
+
+const genericSourceOsm: ManifestSource = {
+  sourceName: 'OpenStreetMap contributors / Protomaps',
+  sourceUrl: 'https://www.openstreetmap.org/copyright',
+  licenseId: 'ODbL-1.0',
+  licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+  sourceUpdatedAt: '2026-12-06',
+  sourceVersion: '20261206',
+};
+
+const genericSourceCpc: ManifestSource = {
+  sourceName: '台灣中油股份有限公司（資料集 6065、16834）',
+  sourceUrl: 'https://data.gov.tw/dataset/6065',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2026-12-07',
+  sourceVersion: '2026-12-07',
+};
+
+const genericSourceYoubikeFeed: ManifestSource = {
+  sourceName: '微笑單車股份有限公司（YouBike 官方統一站點 feed，依縣市切分）',
+  sourceUrl: 'https://www.youbike.com.tw/',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2026-12-08',
+  sourceVersion: '2026-12-08',
+};
+
+const genericSourceFlood: ManifestSource = {
+  sourceName: '經濟部水利署 淹水潛勢圖資（資料集 25766）',
+  sourceUrl: 'https://data.gov.tw/dataset/25766',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: null,
+  sourceVersion: '第三代',
+};
+
+const genericSourceFault: ManifestSource = {
+  sourceName: '經濟部地質調查及礦業管理中心（資料集 5976 / WMS）',
+  sourceUrl: 'https://data.gov.tw/dataset/5976',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2021-01-01',
+  sourceVersion: '2021',
+};
+
+const genericSourceSensitive: ManifestSource = {
+  sourceName: '經濟部地質調查及礦業管理中心（WMS）',
+  sourceUrl: 'https://geomap.gsmma.gov.tw/mapguide/mapagent/mapagent.fcgi?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: null,
+  sourceVersion: 'WMS 1.3.0',
+};
+
+const genericSourceLiquefaction: ManifestSource = {
+  sourceName: '經濟部地質調查及礦業管理中心（資料集 28708 / WMS）',
+  sourceUrl: 'https://data.gov.tw/dataset/28708',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2021-01-01',
+  sourceVersion: '2021',
+};
+
+/** 臺南公園官方 CSV（公園名稱／所在轄區／座落位置）轉為地理編碼用的 {name, area, address} JSON。 */
+async function stageTainanParks(stagingDir: string): Promise<void> {
+  const text = await readFile(path.resolve('data-incoming/tainan/parks/tainan-parks-2023.csv'), 'utf8');
+  const rows = parseCsvRecords(text.replace(/^\uFEFF/, ''));
+  const header = rows[0] ?? [];
+  const iName = header.indexOf('公園名稱');
+  const iArea = header.indexOf('所在轄區');
+  const iAddr = header.indexOf('座落位置');
+  const parks = rows.slice(1)
+    .filter((r) => (r[iName] ?? '').trim())
+    .map((r) => ({
+      name: (r[iName] ?? '').trim(),
+      area: (r[iArea] ?? '').trim(),
+      address: (r[iAddr] ?? '').trim(),
+    }));
+  await writeFile(path.join(stagingDir, 'tainan-parks.json'), JSON.stringify(parks), 'utf8');
+}
+
+/** 桃園公園官方 CSV（埤塘 10 筆＋特色 45 筆；區域／公園名稱／地址）轉為地理編碼用的 {name, area, address} JSON。 */
+async function stageTaoyuanParks(stagingDir: string): Promise<void> {
+  const parks: Array<{ name: string; area: string; address: string }> = [];
+  for (const filename of ['taoyuan-parks-pond.csv', 'taoyuan-parks-featured.csv']) {
+    const text = await readFile(path.resolve(`data-incoming/taoyuan/parks/${filename}`), 'utf8');
+    const rows = parseCsvRecords(text.replace(/^\uFEFF/, ''));
+    const header = rows[0] ?? [];
+    const iName = header.indexOf('公園名稱');
+    const iArea = header.indexOf('區域');
+    const iAddr = header.indexOf('地址');
+    for (const r of rows.slice(1)) {
+      const name = (r[iName] ?? '').trim();
+      if (!name) continue;
+      parks.push({ name, area: (r[iArea] ?? '').trim(), address: (r[iAddr] ?? '').trim() });
+    }
+  }
+  await writeFile(path.join(stagingDir, 'taoyuan-parks.json'), JSON.stringify(parks), 'utf8');
+}
+
+const GENERIC_CITY_DESCRIPTORS: Record<string, GenericCityDescriptor> = {
+  taoyuan: {
+    cityId: 'taoyuan',
+    districts: TAOYUAN_DISTRICTS,
+    countyNames: TAOYUAN_COUNTY_NAMES,
+    csvFilename: 'h_lvr_land_a.csv',
+    poiBbox: TAOYUAN_POI_BBOX,
+    boundaryAreaLabel: '桃園市 13 行政區',
+    address: {
+      csvPath: 'data-incoming/taoyuan/address/taoyuan-address-11510.csv',
+      districtCodeMap: TAOYUAN_DISTRICT_CODE_MAP,
+      bbox: TAOYUAN_ADDRESS_BBOX,
+      sourceLabel: '桃園市政府民政局 桃園市門牌位置資料（115 年 10 月月快照）',
+      source: {
+        sourceName: '桃園市政府民政局 桃園市門牌位置資料',
+        sourceUrl: 'https://data.gov.tw/dataset/28619',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: '2026-12-08',
+        sourceVersion: '20261209',
+      },
+      indexVersion: '20261209',
+      spotCheck: { district: '桃園區', normRoad: '縣府路', suffix: '1號', cityName: '桃園市' },
+      slugMap: TAOYUAN_DISTRICT_SLUG_MAP,
+    },
+    addressUnavailableSourceName: '桃園市政府民政局 桃園市門牌位置資料',
+    youbikeSource: genericSourceYoubikeFeed,
+    mrt: {
+      mode: 'taoyuan-xml',
+      source: {
+        sourceName: '桃園大眾捷運股份有限公司（站出口開放資料 XML，2018 年版）',
+        sourceUrl: 'https://www.tymetro.com.tw/',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: '2018-12-04',
+        sourceVersion: '2018-12-04',
+      },
+    },
+    parks: {
+      format: 'geocode-osm-merge',
+      staging: 'taoyuan-csv',
+      file: 'taoyuan-parks.json',
+      sourceLabel: '桃園市政府（埤塘與特色公園清單）與 OpenStreetMap',
+      sources: [
+        {
+          sourceName: '桃園市政府（埤塘公園與特色公園清單，市府開放資料）',
+          sourceUrl: 'https://data.tycg.gov.tw/',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: '2026-12-08',
+          sourceVersion: '2026-12-08',
+        },
+        genericSourceOsm,
+      ],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以桃園市政府公告為準。桃園市官方僅公布 55 筆精選公園清單，本圖層以 OpenStreetMap 公園點位為主、官方清單地理編碼定位後同名去重補入。',
+      area: '桃園市全區公園（OSM 為主，官方精選清單補入）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話', '官方清單中無法以門牌定位之路口型地址'],
+    },
+    wms: {
+      fault: {
+        status: 'available',
+        reason: null,
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+        area: '全臺（桃園市涵蓋湖口斷層）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋桃園市，實測桃園範圍斷層圖面覆蓋率約 1.26%（湖口斷層）。',
+      },
+      sensitive: {
+        status: 'degraded',
+        reason: { code: 'taoyuan-no-designated-zone', message: '官方已公告活動斷層地質敏感區目前未涵蓋桃園市範圍（實測覆蓋率 0%），圖面呈透明無圖斑屬正常，不代表當地無活動斷層。' },
+        area: '全臺已公告活動斷層地質敏感區（目前未涵蓋桃園市）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault）。',
+      },
+      liquefaction: {
+        area: '桃園市（初級土壤液化潛勢涵蓋範圍）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+  taichung: {
+    cityId: 'taichung',
+    districts: TAICHUNG_DISTRICTS,
+    countyNames: TAICHUNG_COUNTY_NAMES,
+    csvFilename: 'b_lvr_land_a.csv',
+    poiBbox: TAICHUNG_BBOX,
+    boundaryAreaLabel: '臺中市 29 行政區',
+    addressUnavailableSourceName: '臺中市政府民政局 門牌位置資料（臺中市政府開放資料平臺）',
+    youbikeSource: genericSourceYoubikeFeed,
+    mrt: {
+      mode: 'skip',
+      reasonCode: 'mrt-exits-tdx-pending',
+      reasonMessage: '臺中捷運出入口官方座標僅能經運輸資料流通服務（TDX）取得，金鑰申請決策未定，暫不提供此圖層。',
+      usageNotice: '臺中捷運綠線已通車營運，但出入口官方座標尚未取得（待 TDX 決策），本圖層暫不提供，不代表當地無捷運服務。',
+      area: '臺中市範圍內之臺中捷運出入口（待 TDX 資料到位）',
+      included: [],
+      excluded: ['臺中捷運出入口（官方座標未取得）', '即時列車時刻'],
+      notes: '備料盤點（2026-12-08）確認 data.gov.tw 128428 雙北捷運檔案不含臺中捷運；官方座標僅 TDX 付費／金鑰管道。',
+    },
+    parks: {
+      format: 'osm',
+      staging: null,
+      file: null,
+      sourceLabel: 'OpenStreetMap / Protomaps（ODbL-1.0）',
+      sources: [genericSourceOsm],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以臺中市政府公告為準。臺中市公園官方清單（市府開放資料平臺）本次無法連線取得，本圖層改以 OpenStreetMap 公園點位為準，覆蓋不完整，缺漏處不代表不存在。',
+      area: '臺中市全區公園（OSM 抽取）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話'],
+    },
+    wms: {
+      fault: {
+        status: 'available',
+        reason: null,
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+        area: '全臺（臺中市涵蓋車籠埔斷層等）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋臺中市。',
+      },
+      sensitive: {
+        status: 'available',
+        reason: null,
+        area: '全臺已公告活動斷層地質敏感區（臺中市含車籠埔斷層已公告敏感區）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault），實測臺中範圍覆蓋率約 4.74%（車籠埔斷層已公告）。',
+      },
+      liquefaction: {
+        area: '臺中市（初級土壤液化潛勢涵蓋範圍）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+  tainan: {
+    cityId: 'tainan',
+    districts: TAINAN_DISTRICTS,
+    countyNames: TAINAN_COUNTY_NAMES,
+    csvFilename: 'd_lvr_land_a.csv',
+    poiBbox: TAINAN_POI_BBOX,
+    boundaryAreaLabel: '臺南市 37 行政區',
+    address: {
+      csvPath: 'data-incoming/tainan/address/tainan-address-114.csv',
+      districtCodeMap: TAINAN_DISTRICT_CODE_MAP,
+      bbox: TAINAN_ADDRESS_BBOX,
+      headerNames: TAINAN_ADDRESS_HEADER_NAMES,
+      sourceLabel: '臺南市政府民政局 臺南市門牌位置資料（114 年）',
+      source: {
+        sourceName: '臺南市政府民政局 臺南市門牌位置資料',
+        sourceUrl: 'https://data.gov.tw/dataset/151937',
+        licenseId: 'OGDL-Taiwan-1.0',
+        licenseUrl: 'https://data.gov.tw/license',
+        sourceUpdatedAt: '2026-12-08',
+        sourceVersion: '20261209',
+      },
+      indexVersion: '20261209',
+      spotCheck: { district: '安平區', normRoad: '永華路2段', suffix: '6號', cityName: '臺南市' },
+      slugMap: TAINAN_DISTRICT_SLUG_MAP,
+    },
+    addressUnavailableSourceName: '臺南市政府民政局 臺南市門牌位置資料',
+    youbikeSource: genericSourceYoubikeFeed,
+    mrt: {
+      mode: 'skip',
+      reasonCode: 'no-metro-system',
+      reasonMessage: '臺南市目前無營運中之捷運系統，本圖層不適用。',
+      usageNotice: '臺南市目前無營運中之捷運系統，本圖層不適用；交通面向評分改以公車站牌為主。',
+      area: '臺南市（無捷運系統，不適用）',
+      included: [],
+      excluded: ['捷運出入口（無捷運系統）'],
+      notes: '臺南捷運尚在規劃階段，未通車營運。',
+    },
+    parks: {
+      format: 'geocode-osm-merge',
+      staging: 'tainan-csv',
+      file: 'tainan-parks.json',
+      sourceLabel: '臺南市政府（公園清單）與 OpenStreetMap',
+      sources: [
+        {
+          sourceName: '臺南市政府（臺南市公園清單，2023 年）',
+          sourceUrl: 'https://data.gov.tw/dataset/151937',
+          licenseId: 'OGDL-Taiwan-1.0',
+          licenseUrl: 'https://data.gov.tw/license',
+          sourceUpdatedAt: '2023-01-01',
+          sourceVersion: '2023',
+        },
+        genericSourceOsm,
+      ],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以臺南市政府公告為準。官方清單多數僅有路口型位置描述（約 15% 含門牌號），本圖層以可門牌定位者地理編碼收錄，並與 OpenStreetMap 公園點位同名去重合併。',
+      area: '臺南市全區公園（官方清單地理編碼＋OSM 合併）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話', '無法以門牌定位之路口型位置描述'],
+    },
+    wms: {
+      fault: {
+        status: 'available',
+        reason: null,
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+        area: '全臺（臺南市涵蓋新化斷層等）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋臺南市，實測臺南範圍斷層圖面覆蓋率約 1.38%。',
+      },
+      sensitive: {
+        status: 'available',
+        reason: null,
+        area: '全臺已公告活動斷層地質敏感區',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault），實測臺南範圍覆蓋率約 0.04%。',
+      },
+      liquefaction: {
+        area: '臺南市（初級土壤液化潛勢涵蓋範圍，實測覆蓋率約 89.66%）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+  kaohsiung: {
+    cityId: 'kaohsiung',
+    districts: KAOHSIUNG_DISTRICTS,
+    countyNames: KAOHSIUNG_COUNTY_NAMES,
+    csvFilename: 'e_lvr_land_a.csv',
+    poiBbox: KAOHSIUNG_BBOX,
+    boundaryAreaLabel: '高雄市 38 行政區',
+    addressUnavailableSourceName: '高雄市政府 高雄市門牌位置資料（data.kcg.gov.tw，資料集 177859）',
+    youbikeSource: genericSourceYoubikeFeed,
+    mrt: {
+      mode: 'skip',
+      reasonCode: 'mrt-exits-tdx-pending',
+      reasonMessage: '高雄捷運與輕軌出入口官方座標僅能經運輸資料流通服務（TDX）取得，金鑰申請決策未定，暫不提供此圖層。',
+      usageNotice: '高雄捷運與環狀輕軌已通車營運，但出入口官方座標尚未取得（待 TDX 決策），本圖層暫不提供，不代表當地無捷運與輕軌服務。',
+      area: '高雄市範圍內之高雄捷運與輕軌出入口（待 TDX 資料到位）',
+      included: [],
+      excluded: ['高雄捷運出入口（官方座標未取得）', '環狀輕軌出入口（官方座標未取得）', '即時列車時刻'],
+      notes: '備料盤點（2026-12-08）確認 data.gov.tw 128428 雙北捷運檔案於高雄範圍收錄 0 筆；官方座標僅 TDX 管道。',
+    },
+    parks: {
+      format: 'osm',
+      staging: null,
+      file: null,
+      sourceLabel: 'OpenStreetMap / Protomaps（ODbL-1.0）',
+      sources: [genericSourceOsm],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以高雄市政府公告為準。高雄市公園官方清單（data.kcg.gov.tw）本次無法連線取得，本圖層改以 OpenStreetMap 公園點位為準，覆蓋不完整，缺漏處不代表不存在。',
+      area: '高雄市全區公園（OSM 抽取）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話'],
+    },
+    wms: {
+      fault: {
+        status: 'available',
+        reason: null,
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+        area: '全臺（高雄市涵蓋旗山斷層等）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋高雄市。',
+      },
+      sensitive: {
+        status: 'available',
+        reason: null,
+        area: '全臺已公告活動斷層地質敏感區',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault），實測高雄範圍覆蓋率約 0.13%。',
+      },
+      liquefaction: {
+        area: '高雄市（初級土壤液化潛勢涵蓋範圍）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+  hsinchucity: {
+    cityId: 'hsinchucity',
+    districts: HSINCHU_CITY_DISTRICTS,
+    countyNames: HSINCHU_CITY_COUNTY_NAMES,
+    csvFilename: 'o_lvr_land_a.csv',
+    poiBbox: HSINCHU_CITY_BBOX,
+    mergedBoundaryName: '新竹市',
+    boundaryAreaLabel: '新竹市全市（實價不分區，合併為單一範圍）',
+    addressUnavailableSourceName: '新竹市政府 新竹市門牌位置資料（新竹市政府開放資料平臺）',
+    youbikeSource: genericSourceYoubikeFeed,
+    mrt: {
+      mode: 'skip',
+      reasonCode: 'no-metro-system',
+      reasonMessage: '新竹市目前無營運中之捷運系統，本圖層不適用。',
+      usageNotice: '新竹市目前無營運中之捷運系統，本圖層不適用。',
+      area: '新竹市（無捷運系統，不適用）',
+      included: [],
+      excluded: ['捷運出入口（無捷運系統）'],
+      notes: '新竹輕軌尚在規劃階段，未通車營運。',
+    },
+    parks: {
+      format: 'osm',
+      staging: null,
+      file: null,
+      sourceLabel: 'OpenStreetMap / Protomaps（ODbL-1.0）',
+      sources: [genericSourceOsm],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以新竹市政府公告為準。新竹市官方僅有約 70 筆無座標之公園認養清單，本圖層以 OpenStreetMap 公園點位為準，覆蓋不完整，缺漏處不代表不存在。',
+      area: '新竹市全區公園（OSM 抽取）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話'],
+    },
+    wms: {
+      fault: {
+        status: 'available',
+        reason: null,
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+        area: '全臺（新竹市涵蓋新竹斷層等）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋新竹市。',
+      },
+      sensitive: {
+        status: 'available',
+        reason: null,
+        area: '全臺已公告活動斷層地質敏感區',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault）。',
+      },
+      liquefaction: {
+        area: '新竹市（初級土壤液化潛勢涵蓋範圍）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+  hsinchucounty: {
+    cityId: 'hsinchucounty',
+    districts: HSINCHU_COUNTY_DISTRICTS,
+    countyNames: HSINCHU_COUNTY_COUNTY_NAMES,
+    csvFilename: 'j_lvr_land_a.csv',
+    poiBbox: HSINCHU_COUNTY_BBOX,
+    boundaryAreaLabel: '新竹縣 13 鄉鎮市',
+    addressUnavailableSourceName: '新竹縣政府民政處 新竹縣門牌位置資料（新竹縣政府開放資料）',
+    youbikeSource: genericSourceYoubikeFeed,
+    mrt: {
+      mode: 'skip',
+      reasonCode: 'no-metro-system',
+      reasonMessage: '新竹縣目前無營運中之捷運系統，本圖層不適用。',
+      usageNotice: '新竹縣目前無營運中之捷運系統，本圖層不適用。',
+      area: '新竹縣（無捷運系統，不適用）',
+      included: [],
+      excluded: ['捷運出入口（無捷運系統）'],
+      notes: '新竹輕軌尚在規劃階段，未通車營運。',
+    },
+    parks: {
+      format: 'osm',
+      staging: null,
+      file: null,
+      sourceLabel: 'OpenStreetMap / Protomaps（ODbL-1.0）',
+      sources: [genericSourceOsm],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以新竹縣政府公告為準。新竹縣無含座標之官方公園清單，本圖層以 OpenStreetMap 公園點位為準，覆蓋不完整，缺漏處不代表不存在。',
+      area: '新竹縣全區公園（OSM 抽取）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話'],
+    },
+    wms: {
+      fault: {
+        status: 'available',
+        reason: null,
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
+        area: '全臺（新竹縣涵蓋湖口斷層、新竹斷層等）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021），服務範圍 117–123°E、21–27°N 涵蓋新竹縣。',
+      },
+      sensitive: {
+        status: 'available',
+        reason: null,
+        area: '全臺已公告活動斷層地質敏感區',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault）。',
+      },
+      liquefaction: {
+        area: '新竹縣（初級土壤液化潛勢涵蓋範圍）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+  keelung: {
+    cityId: 'keelung',
+    districts: KEELUNG_DISTRICTS,
+    countyNames: KEELUNG_COUNTY_NAMES,
+    csvFilename: 'c_lvr_land_a.csv',
+    poiBbox: KEELUNG_BBOX,
+    boundaryAreaLabel: '基隆市 7 行政區',
+    addressUnavailableSourceName: '基隆市政府（無官方門牌 bulk 開放資料，僅逐筆查詢介面）',
+    youbikeSource: null,
+    mrt: {
+      mode: 'skip',
+      reasonCode: 'no-metro-system',
+      reasonMessage: '基隆市目前無營運中之捷運系統，本圖層不適用。',
+      usageNotice: '基隆市目前無營運中之捷運系統，本圖層不適用。',
+      area: '基隆市（無捷運系統，不適用）',
+      included: [],
+      excluded: ['捷運出入口（無捷運系統）'],
+      notes: '基隆捷運尚在規劃階段，未通車營運。',
+    },
+    parks: {
+      format: 'osm',
+      staging: null,
+      file: null,
+      sourceLabel: 'OpenStreetMap / Protomaps（ODbL-1.0）',
+      sources: [genericSourceOsm],
+      usageNotice: '公園點位僅供綠地親近性參考，實際開放範圍與設施請以基隆市政府公告為準。基隆市無官方公園清單開放資料，本圖層以 OpenStreetMap 公園點位為準，覆蓋不完整，缺漏處不代表不存在。',
+      area: '基隆市全區公園（OSM 抽取）',
+      included: ['公園'],
+      excluded: ['公園多邊形邊界', '管理聯絡電話'],
+    },
+    wms: {
+      fault: {
+        status: 'degraded',
+        reason: { code: 'keelung-kanjiao-fault-not-mapped', message: '本圖層未涵蓋崁腳斷層於基隆境內段落（WMS 圖面於基隆境內為空白），不代表當地無活動斷層。' },
+        usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。特別注意：本圖層未涵蓋崁腳斷層於基隆境內段落，不代表當地無活動斷層；基隆境內圖面空白屬圖資未描繪，不得解讀為無斷層。',
+        area: '全臺（基隆市境內段落未描繪，見備註）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/25K_Geomap_fault_2021）。實測（2026-12-08）基隆境內三個測試框斷層圖面覆蓋率皆為 0%，崁腳斷層北段僅於鄰近新北市萬里區測試框出現約 0.11%；本圖層未涵蓋崁腳斷層於基隆境內段落，不代表當地無活動斷層。',
+      },
+      sensitive: {
+        status: 'available',
+        reason: null,
+        area: '全臺已公告活動斷層地質敏感區',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Sensitive_area_fault）。',
+      },
+      liquefaction: {
+        area: '基隆市（初級土壤液化潛勢涵蓋範圍，實測覆蓋率約 5.92%）',
+        notes: '由經濟部地調所公開 WMS 1.3.0 即時疊圖（圖層代碼 WMS/Geomap_Envi_Soil_liquefatcion_2021）。',
+      },
+    },
+  },
+};
+
+/** 七市通用組裝主流程（比照 assembleNewTaipei；公開模式額外量測總量並以實測 ×1.2 訂閘門額度）。 */
+async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRootDir: string, isPublicMode: boolean) {
+  const city = getCityConfig(descriptor.cityId);
+  const cityName = city.name;
+  const releaseId = city.releaseId;
+  const releaseDataDir = path.join(outputRootDir, 'data', releaseId);
+  const logicalFilename = `${descriptor.cityId}.pmtiles`;
+  const districtsFilename = `${descriptor.cityId}-districts.geojson`;
+  const basemapSourcePath = path.resolve(`data/cache/multi-city-rollout/${releaseId}-z15.pmtiles`);
+  const townShpPath = path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.shp');
+  const townDbfPath = path.resolve('data/raw/boundaries/7441/extracted/TOWN_MOI_1140318.dbf');
+  const moiBaseDir = path.resolve('data-incoming/18703');
+  const incomingDirByCity: Record<string, string> = {
+    hsinchucity: 'hsinchu-city',
+    hsinchucounty: 'hsinchu-county',
+  };
+  const incomingDir = incomingDirByCity[descriptor.cityId] ?? descriptor.cityId;
+
+  const hasCurrentSeasons = (await Promise.all(
+    DEFAULT_CURRENT_WINDOW.seasons.map((s) => pathExists(path.join(moiBaseDir, s, 'extracted', descriptor.csvFilename))),
+  )).every(Boolean);
+  const hasBoundaries = (await pathExists(townShpPath)) && (await pathExists(townDbfPath));
+
+  const addressCfg = descriptor.address;
+  const addressCsvPath = addressCfg ? path.resolve(addressCfg.csvPath) : '';
+  const lookupOptions = addressCfg
+    ? {
+      districtCodeMap: addressCfg.districtCodeMap,
+      bbox: addressCfg.bbox,
+      cityName,
+      headerNames: addressCfg.headerNames,
+    }
+    : undefined;
+
+  if (isPublicMode) {
+    await rm(releaseDataDir, { recursive: true, force: true });
+  }
+
+  // 底圖分片（目標單片約 16MB，嚴格小於 26,214,400 bytes 上限）
+  const basemapStat = await stat(basemapSourcePath);
+  const shardCount = Math.max(1, Math.ceil(basemapStat.size / 16_000_000));
+  const split = await splitFileIntoShards({
+    sourcePath: basemapSourcePath,
+    outputRootDir,
+    releaseId,
+    logicalFilename,
+    shardCount,
+  });
+
+  // 1. 行政區界與區均價（18703 對應縣市檔，近 4 季 vs 去年同期，算法與臺北／新北相同）
+  const priceSummary = hasCurrentSeasons && hasBoundaries
+    ? await generateSeasonalDistrictPriceFiles({
+      moiBaseDir,
+      shpPath: townShpPath,
+      dbfPath: townDbfPath,
+      boundariesOutputPath: path.join(releaseDataDir, districtsFilename),
+      priceOutputPath: path.join(releaseDataDir, 'district-price.geojson'),
+      csvFilename: descriptor.csvFilename,
+      seasonSubdir: 'extracted',
+      districts: descriptor.mergedBoundaryName ? [descriptor.mergedBoundaryName] : descriptor.districts,
+      countyNames: descriptor.countyNames,
+      mergedBoundaryName: descriptor.mergedBoundaryName,
+    })
+    : null;
+
+  // 2. 門牌離線搜尋索引（僅有門牌實檔的城市）
+  const hasAddressRaw = addressCfg ? await pathExists(addressCsvPath) : false;
+  const addressStats = addressCfg && hasAddressRaw
+    ? await buildTaipeiAddressIndex(addressCsvPath, path.join(releaseDataDir, 'search'), addressCfg.indexVersion, {
+      districtCodeMap: addressCfg.districtCodeMap,
+      bbox: addressCfg.bbox,
+      sourceLabel: addressCfg.sourceLabel,
+      headerNames: addressCfg.headerNames,
+      spotCheck: addressCfg.spotCheck,
+    })
+    : null;
+
+  // 3. 逐棟成交點位（僅有門牌可地理編碼的城市；不以區中心點冒充）
+  const pricePointsDir = path.join(releaseDataDir, 'price-points');
+  await rm(path.join(releaseDataDir, 'local-only'), { recursive: true, force: true });
+  const pricePointsSummary = addressCfg && hasAddressRaw && hasCurrentSeasons && lookupOptions
+    ? await generateLocalPricePoints({
+      moiBaseDir,
+      addressCsvPath,
+      outputDir: pricePointsDir,
+      releaseId,
+      urlSubdir: 'price-points',
+      csvFilename: descriptor.csvFilename,
+      seasonSubdir: 'extracted',
+      lookupOptions,
+      districts: descriptor.districts,
+      slugMap: addressCfg.slugMap,
+      cityName,
+    })
+    : null;
+
+  // 4. POI 圖層（YouBike／加油站用已備妥官方資料；公車／醫療／商店／嫌惡自該市底圖 OSM 抽取）
+  const poiStagingDir = path.resolve(`data/cache/multi-city-rollout/${descriptor.cityId}-poi-raw`);
+  await mkdir(poiStagingDir, { recursive: true });
+  if (descriptor.youbikeSource) {
+    await copyFile(
+      path.resolve(`data-incoming/${incomingDir}/youbike/youbike-${incomingDir}.json`),
+      path.join(poiStagingDir, 'youbike-feed.json'),
+    );
+  } else {
+    await writeFile(path.join(poiStagingDir, 'youbike-feed.json'), '[]', 'utf8');
+  }
+  await copyFile(path.resolve('data-incoming/ntpc/gas/cpc-gas-6065.xml'), path.join(poiStagingDir, 'cpc-gas-6065.xml'));
+  await copyFile(path.resolve('data-incoming/ntpc/gas/cpc-lpg-16834.json'), path.join(poiStagingDir, 'cpc-lpg-16834.json'));
+  if (descriptor.mrt.mode === 'taoyuan-xml') {
+    await copyFile(
+      path.resolve('data-incoming/taoyuan/mrt-exits/tymetro-station-exits.xml'),
+      path.join(poiStagingDir, 'tymetro-station-exits.xml'),
+    );
+  }
+  if (descriptor.parks.staging === 'tainan-csv') await stageTainanParks(poiStagingDir);
+  if (descriptor.parks.staging === 'taoyuan-csv') await stageTaoyuanParks(poiStagingDir);
+
+  const poiResult = hasBoundaries
+    ? await generateTaipeiPoiLayers({
+      poiRawDir: poiStagingDir,
+      pmtilesPath: basemapSourcePath,
+      townShpPath,
+      townDbfPath,
+      addressCsvPath,
+      outputDir: path.join(releaseDataDir, 'poi'),
+      countyNames: descriptor.countyNames,
+      bbox: descriptor.poiBbox,
+      cityName,
+      districts: descriptor.districts,
+      youbikeFormat: 'feed',
+      youbikeFile: 'youbike-feed.json',
+      youbikeSource: descriptor.youbikeSource?.sourceName ?? 'YouBike 官方站點 feed',
+      mrtMode: descriptor.mrt.mode === 'taoyuan-xml' ? 'taoyuan-xml' : 'skip',
+      mrtFile: 'tymetro-station-exits.xml',
+      parksFormat: descriptor.parks.format,
+      parksFile: descriptor.parks.file ?? undefined,
+      parksSource: descriptor.parks.sourceLabel,
+      addressLookupOptions: lookupOptions,
+      addressLookupAvailable: Boolean(addressCfg),
+      landmarks: false,
+    })
+    : null;
+  const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
+
+  // 5. 生活機能評分（僅逐棟可地理編碼的城市；淹水原始檔七市皆未取得，淹水扣分不計）
+  const livabilitySummary = pricePointsSummary && poiResult && priceSummary
+    ? await generateLivabilityScores({
+      releaseDataDir,
+      pricePointsDir,
+      boundariesFilename: districtsFilename,
+      includeFlood: false,
+      tolerateMissingPoiLayers: descriptor.mrt.mode === 'skip',
+    })
+    : null;
+
+  const layers = buildGenericCityLayers(descriptor, {
+    releaseId,
+    logicalFilename,
+    bboxText: city.bbox.join(','),
+    priceSummary,
+    addressStats,
+    pricePointsSummary,
+    livabilitySummary,
+    poiSummaryById,
+  });
+
+  const manifest = { schemaVersion: 1, releaseId, layers };
+  if (!validateManifest(manifest, releaseId)) {
+    throw new Error(`組裝產出的 ${cityName} manifest.json 未通過 validateManifest 驗證。`);
+  }
+  const manifestPath = path.join(releaseDataDir, 'manifest.json');
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  const verification = await verifyShardedAsset(split.manifestPath);
+
+  let publicBundle: {
+    archivePath: string;
+    sha256: string;
+    bytes: number;
+    gateCheckedFiles: number;
+    gateTotalBytes: number;
+    publicBundleMaxBytes: number;
+    assetFileCount: number;
+  } | null = null;
+
+  if (isPublicMode) {
+    // 先以不設總量上限量測實測總量，再依 Barry 裁決規則（實測 × 約 1.2，向上取整至 MiB）訂該城額度並正式驗閘。
+    const measured = await validatePublicOutputDirectory(releaseDataDir, {
+      allowLocalOnly: false,
+      maxTotalBytes: Number.MAX_SAFE_INTEGER,
+    });
+    if (!measured.ok) {
+      console.error(JSON.stringify({ ok: false, stage: 'public-output-gate-measure', releaseId, violationCodes: measured.violationCodes, violations: measured.violations }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    const publicBundleMaxBytes = Math.ceil((measured.totalBytes * 1.2) / 1_048_576) * 1_048_576;
+    const gate = await validatePublicOutputDirectory(releaseDataDir, { allowLocalOnly: false, maxTotalBytes: publicBundleMaxBytes });
+    if (!gate.ok) {
+      console.error(JSON.stringify({ ok: false, stage: 'public-output-gate', releaseId, maxTotalBytes: publicBundleMaxBytes, totalBytes: gate.totalBytes, violationCodes: gate.violationCodes, violations: gate.violations }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    const limits = await checkStaticAssetsDirectory(outputRootDir);
+    if (!limits.ok) {
+      console.error(JSON.stringify({ ok: false, stage: 'asset-limits', violations: limits.violations }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    const bundleDir = path.resolve('../city-bundles');
+    await mkdir(bundleDir, { recursive: true });
+    const archivePath = path.join(bundleDir, `${releaseId}-public.tar.gz`);
+    await rm(archivePath, { force: true });
+    execFileSync('tar', ['-czf', archivePath, '-C', releaseDataDir, '.'], { stdio: 'inherit' });
+    const archiveStat = await stat(archivePath);
+    const archiveSha256 = await computeFileSha256(archivePath);
+    publicBundle = {
+      archivePath,
+      sha256: archiveSha256,
+      bytes: archiveStat.size,
+      gateCheckedFiles: gate.checkedFiles,
+      gateTotalBytes: gate.totalBytes,
+      publicBundleMaxBytes,
+      assetFileCount: limits.fileCount,
+    };
+  }
+
+  console.log(JSON.stringify({
+    ok: verification.ok,
+    mode: isPublicMode ? `public-${descriptor.cityId}` : `local-${descriptor.cityId}`,
+    releaseId,
+    manifestPath,
+    shardManifestPath: split.manifestPath,
+    totalLength: split.manifest.totalLength,
+    shards: split.manifest.shards.map((s) => ({ order: s.order, filename: s.filename, offset: s.offset, length: s.length })),
+    reassembledSha256: verification.reassembledSha256,
+    publicBundle,
+    priceCurrentStats: priceSummary?.currentStats ?? null,
+    pricePriorStats: priceSummary?.priorStats ?? null,
+    pricePointsStats: pricePointsSummary?.stats ?? null,
+    poiSummaries: poiResult?.summaries ?? null,
+    livability: livabilitySummary
+      ? { buildingCount: livabilitySummary.buildingCount, districtScores: livabilitySummary.districtScores }
+      : null,
+    addressIndex: addressStats,
+  }, null, 2));
+  if (!verification.ok) process.exitCode = 1;
+}
+
+type GenericManifestContext = {
+  releaseId: string;
+  logicalFilename: string;
+  bboxText: string;
+  priceSummary: Awaited<ReturnType<typeof generateSeasonalDistrictPriceFiles>> | null;
+  addressStats: Awaited<ReturnType<typeof buildTaipeiAddressIndex>> | null;
+  pricePointsSummary: Awaited<ReturnType<typeof generateLocalPricePoints>> | null;
+  livabilitySummary: Awaited<ReturnType<typeof generateLivabilityScores>> | null;
+  poiSummaryById: Map<string, { taipeiCount: number; rawCount: number }>;
+};
+
+/** 七市共用 manifest 圖層組裝（結構比照新北 17 圖層；文字依各市資料現況自 descriptor 帶入）。 */
+function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericManifestContext) {
+  const city = getCityConfig(descriptor.cityId);
+  const cityName = city.name;
+  const { releaseId } = ctx;
+  const { priceSummary, addressStats, pricePointsSummary, livabilitySummary, poiSummaryById } = ctx;
+  const importedAt = GENERIC_IMPORTED_AT;
+  const addressSource: ManifestSource = descriptor.address?.source ?? {
+    sourceName: descriptor.addressUnavailableSourceName,
+    sourceUrl: null,
+    licenseId: 'OGDL-Taiwan-1.0',
+    licenseUrl: 'https://data.gov.tw/license',
+    sourceUpdatedAt: null,
+    sourceVersion: null,
+  };
+  const addressUnavailableMessages: Record<string, string> = {
+    kaohsiung: '高雄市門牌位置資料（data.kcg.gov.tw，資料集 177859）本次無法連線取得，暫不提供門牌離線搜尋。',
+    taichung: '臺中市門牌位置資料（臺中市政府開放資料平臺）本次無法連線取得，暫不提供門牌離線搜尋。',
+    hsinchucity: '新竹市門牌位置資料是否存在官方 bulk 檔尚未確認（市府開放資料平臺本次無法連線），暫不提供門牌離線搜尋。',
+    hsinchucounty: '新竹縣門牌位置資料（縣府民政處開放資料）本次無法連線取得，暫不提供門牌離線搜尋。',
+    keelung: '基隆市無官方門牌 bulk 開放資料（僅逐筆查詢介面），暫不提供門牌離線搜尋。',
+  };
+  const noPricePointsReason = {
+    code: 'missing-price-points-raw',
+    message: '該市門牌位置資料尚未取得，無法將實價交易地理編碼為逐棟點位；不以行政區中心點冒充逐棟位置。',
+  };
+  const mrtLayer = descriptor.mrt.mode === 'taoyuan-xml'
+    ? {
+      id: 'poi-mrt-exits',
+      title: '捷運車站出入口',
+      group: 'transit',
+      dataUrl: poiSummaryById.has('poi-mrt-exits') ? `/data/${releaseId}/poi/mrt-exits.geojson` : null,
+      status: poiSummaryById.has('poi-mrt-exits') ? 'degraded' : 'unavailable',
+      reason: { code: 'station-level-precision', message: '桃園捷運官方開放資料（2018 年版）僅提供站位級座標（小數 3 位、約 100 公尺精度），非出口級座標；僅含機場線，綠線未收錄。' },
+      usageNotice: '捷運出入口位置僅供參考：本市資料為站位級精度（約 100 公尺），實際出入口位置與無障礙動線以桃園捷運現場公告為準。',
+      coverage: {
+        area: '桃園市範圍內之桃園捷運機場線出入口（站位級座標）',
+        includedCategories: ['捷運無障礙出口', '捷運出口'],
+        excludedCategories: ['綠線出入口（官方資料未收錄）', '臺北市／新北市端出入口', '即時列車時刻'],
+        notes: poiSummaryById.has('poi-mrt-exits') ? `收錄桃園市內 ${poiSummaryById.get('poi-mrt-exits')!.taipeiCount} 處出入口（站位級）。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-mrt-exits') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-mrt-exits') ? 'static' : 'none',
+      sources: [descriptor.mrt.source],
+    }
+    : {
+      id: 'poi-mrt-exits',
+      title: '捷運車站出入口',
+      group: 'transit',
+      dataUrl: null,
+      status: 'unavailable',
+      reason: { code: descriptor.mrt.reasonCode, message: descriptor.mrt.reasonMessage },
+      usageNotice: descriptor.mrt.usageNotice,
+      coverage: {
+        area: descriptor.mrt.area,
+        includedCategories: descriptor.mrt.included,
+        excludedCategories: descriptor.mrt.excluded,
+        notes: descriptor.mrt.notes,
+      },
+      importedAt: null,
+      serviceType: 'none',
+      sources: [] as ManifestSource[],
+    };
+
+  return [
+    {
+      id: 'basemap',
+      title: `${cityName}向量底圖`,
+      group: 'basemap',
+      dataUrl: `/data/${releaseId}/${ctx.logicalFilename}`,
+      status: 'available',
+      reason: null,
+      usageNotice: '僅供環境概覽與空間定位參考，實際資訊請以主管機關公開資料為準。',
+      coverage: {
+        area: `${cityName}（含外框鄰近圖磚，z0–z15）`,
+        includedCategories: ['道路', '水體', '公園綠地', '建物輪廓', '地名標籤'],
+        excludedCategories: ['門牌', '私有權屬'],
+        notes: `裁切自 Protomaps 20261206.pmtiles（bbox ${ctx.bboxText}）。`,
+      },
+      importedAt,
+      serviceType: 'pmtiles',
+      sources: [
+        {
+          sourceName: 'OpenStreetMap / Protomaps Basemaps',
+          sourceUrl: 'https://www.openstreetmap.org/copyright',
+          licenseId: 'ODbL-1.0',
+          licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+          sourceUpdatedAt: '2026-12-06T04:00:00Z',
+          sourceVersion: '20261206',
+        },
+        {
+          sourceName: 'ESA WorldCover 2020 / Daylight Landcover',
+          sourceUrl: 'https://esa-worldcover.org/en/data-access',
+          licenseId: 'CC-BY-4.0',
+          licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+          sourceUpdatedAt: '2020-01-01',
+          sourceVersion: '2020',
+        },
+      ],
+    },
+    {
+      id: 'district-boundary',
+      title: '行政區界',
+      group: 'boundary',
+      dataUrl: priceSummary ? `/data/${releaseId}/${descriptor.cityId}-districts.geojson` : null,
+      status: priceSummary ? 'available' : 'unavailable',
+      reason: priceSummary ? null : { code: 'missing-boundary-raw', message: `本機尚未取得${cityName}行政區界檔案。` },
+      usageNotice: `${descriptor.boundaryAreaLabel}界線僅供空間區分與概覽參考，實際行政轄區界線以主管機關公告為準。`,
+      coverage: {
+        area: descriptor.boundaryAreaLabel,
+        includedCategories: ['行政區界線', '區內部標籤點'],
+        excludedCategories: ['村里鄰界線'],
+        notes: descriptor.mergedBoundaryName
+          ? '擷取自內政部國土測繪中心鄉鎮市區界線（1140318）；新竹市實價登錄不分行政區，東區、北區、香山區界線合併為全市單一範圍呈現。'
+          : '擷取自內政部國土測繪中心鄉鎮市區界線（1140318）。',
+      },
+      importedAt: priceSummary ? importedAt : null,
+      serviceType: priceSummary ? 'static' : 'none',
+      sources: [genericSource7441],
+    },
+    {
+      id: 'flood-potential',
+      title: `${cityName}淹水潛勢圖（預計加入）`,
+      group: 'flood',
+      dataUrl: null,
+      status: 'unavailable',
+      reason: {
+        code: `${descriptor.cityId}-flood-shp-not-downloaded`,
+        message: '水利署淹水潛勢 SHP 原始檔因防災資訊網機器人防護尚未取得，待檔案到位後再接，暫不提供此圖層。',
+      },
+      usageNotice: '本資料依水災潛勢資料公開辦法僅供防救災，不可作土地使用管制判定。水利署第三代淹水潛勢以累積雨量情境（6／12／24 小時）與 0.3 m 起深度級距呈現，與臺北市時雨量情境不同，兩者不可混用。',
+      coverage: {
+        area: `${cityName}全區（水利署第三代淹水潛勢，待原始檔到位）`,
+        includedCategories: ['定量降雨情境：6 小時 50–500 mm、12 小時 100–550 mm、24 小時 150–600 mm（常用發行情境 24 小時 350／450／600 mm）', '淹水深度級距：0.3 m 起'],
+        excludedCategories: ['0.3 m 以下淹水範圍'],
+        notes: '預計圖例：依深度級距分級著色（0.3–0.5／0.5–1.0／1.0–2.0／2.0–3.0／3.0 m 以上），情境切換方式比照臺北市版；實際級距以 SHP 屬性欄位確認後為準。來源：經濟部水利署淹水潛勢圖資（資料集 25766），縣市別 SHP 由水利署防災資訊網提供。',
+      },
+      importedAt: null,
+      serviceType: 'none',
+      sources: [genericSourceFlood],
+    },
+    {
+      id: 'active-fault',
+      title: '1/25,000 臺灣活動斷層分布圖',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/25K_Geomap_fault_2021',
+      status: descriptor.wms.fault.status,
+      reason: descriptor.wms.fault.reason,
+      usageNotice: descriptor.wms.fault.usageNotice,
+      coverage: {
+        area: descriptor.wms.fault.area,
+        includedCategories: ['活動斷層線與名稱'],
+        excludedCategories: ['精細地籍套繪與工程安全距離'],
+        notes: descriptor.wms.fault.notes,
+      },
+      importedAt,
+      serviceType: 'wms',
+      sources: [genericSourceFault],
+    },
+    {
+      id: 'fault-sensitive-zone',
+      title: '活動斷層地質敏感區',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/Sensitive_area_fault',
+      status: descriptor.wms.sensitive.status,
+      reason: descriptor.wms.sensitive.reason,
+      usageNotice: '依法公告之活動斷層地質敏感區僅供參考，實際法定範圍與基地調查規定請以經濟部公告為準。',
+      coverage: {
+        area: descriptor.wms.sensitive.area,
+        includedCategories: ['已公告活動斷層地質敏感區'],
+        excludedCategories: ['尚未劃設公告之斷層敏感區'],
+        notes: descriptor.wms.sensitive.notes,
+      },
+      importedAt,
+      serviceType: 'wms',
+      sources: [genericSourceSensitive],
+    },
+    {
+      id: 'soil-liquefaction',
+      title: '初級土壤液化潛勢',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/Geomap_Envi_Soil_liquefatcion_2021',
+      status: 'available',
+      reason: null,
+      usageNotice: '本資料為 1/25,000 初級土壤液化潛勢評估，僅供區域防救災與環境概覽參考，不可用於個案設計。',
+      coverage: {
+        area: descriptor.wms.liquefaction.area,
+        includedCategories: ['高潛勢（紅）', '中潛勢（黃）', '低潛勢（綠）'],
+        excludedCategories: ['基地鑽探與中級精細評估', '未公告潛勢之山區與丘陵地'],
+        notes: descriptor.wms.liquefaction.notes,
+      },
+      importedAt,
+      serviceType: 'wms',
+      sources: [genericSourceLiquefaction],
+    },
+    {
+      id: 'district-price',
+      title: descriptor.mergedBoundaryName ? `${cityName}住宅均價（全市）` : `${cityName}各行政區住宅均價`,
+      group: 'price',
+      dataUrl: priceSummary ? `/data/${releaseId}/district-price.geojson` : null,
+      status: priceSummary ? 'available' : 'unavailable',
+      reason: priceSummary ? null : { code: 'missing-price-raw', message: '本機尚未取得實價登錄原始 CSV 或行政區界檔案。' },
+      usageNotice: descriptor.mergedBoundaryName
+        ? '資料來源為內政部實價登錄、彙總為全市、僅供參考；以近 4 個完整季合併計算，已排除非住宅、純車位、純土地、窗口外舊交易、缺值與異常單價，不代表個別物件行情。新竹市實價登錄原始資料不含行政區欄位（全檔僅標示新竹市），且門牌資料尚未取得可供地理編碼分區，現階段僅提供全市一筆均價，不分東區、北區、香山區。'
+        : '資料來源為內政部實價登錄、彙總為區級、僅供參考；以近 4 個完整季合併計算，已排除非住宅、純車位、純土地、窗口外舊交易、缺值與異常單價，不代表個別物件行情。',
+      coverage: {
+        area: descriptor.mergedBoundaryName ? '新竹市全市（單一彙總）' : descriptor.boundaryAreaLabel,
+        includedCategories: ['住宅用成屋買賣（近 4 季合併均價與去年同 4 季變動 %）'],
+        excludedCategories: ['純車位', '純土地', '商辦／商業／工業用途', '交易日落於窗口外之紀錄', '單價缺失或異常值（<15萬或>400萬／坪）', '門牌與列級交易資料'],
+        notes: priceSummary
+          ? `近 4 季（${priceSummary.currentStats.period}）有效住宅 ${priceSummary.currentStats.acceptedRows} 筆；去年同 4 季（${priceSummary.priorStats?.period ?? '無'}）有效住宅 ${priceSummary.priorStats?.acceptedRows ?? 0} 筆。`
+          : null,
+      },
+      importedAt: priceSummary ? importedAt : null,
+      serviceType: priceSummary ? 'static' : 'none',
+      sources: [genericSource18703, genericSource7441],
+    },
+    {
+      id: 'district-score',
+      title: '行政區環境參考分數',
+      dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
+      status: livabilitySummary ? 'available' : 'unavailable',
+      reason: livabilitySummary ? null : noPricePointsReason,
+      usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${cityName}淹水潛勢原始檔尚未取得，淹水扣分未計入。`,
+      coverage: {
+        area: descriptor.boundaryAreaLabel,
+        includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／嫌惡設施扣分）'],
+        excludedCategories: [
+          '淹水扣分（原始檔未取得，未計分）',
+          '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）',
+          ...(descriptor.mrt.mode === 'skip' && descriptor.mrt.reasonCode === 'no-metro-system'
+            ? ['捷運距離（無捷運系統，交通面向以公車與 YouBike 計分）']
+            : []),
+        ],
+        notes: livabilitySummary
+          ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；近四季無成交建物的行政區分數為空值（不以 0 分呈現）；公式與門檻沿用臺北市定稿版，見 docs/spectra/changes/livability-categories-score/design.md。`
+          : null,
+      },
+      importedAt: livabilitySummary ? importedAt : null,
+      serviceType: livabilitySummary ? 'static' : 'none',
+      sources: [genericSource18703, genericSourceOsm],
+    },
+    {
+      id: 'price-points',
+      title: '逐棟成交',
+      group: 'price',
+      dataUrl: pricePointsSummary ? `/data/${releaseId}/price-points/index.json` : null,
+      status: pricePointsSummary ? 'available' : 'unavailable',
+      reason: pricePointsSummary ? null : noPricePointsReason,
+      usageNotice: '僅顯示近 4 季住宅成屋逐棟成交彙總與環境參考分數（已去除交易編號與備註原文），預售屋因門牌不精確未納入，僅供行情與環境參考。',
+      coverage: {
+        area: `${descriptor.boundaryAreaLabel}（zoom ≥ 13 顯示叢集、≥ 14.5 顯示圖示、≥ 16 顯示標籤）`,
+        includedCategories: ['近 4 季住宅成屋逐棟成交紀錄（依門牌正規化到號合併）', '逐棟環境參考分數與各面向細項'],
+        excludedCategories: ['預售屋（區段門牌）', '非住宅／純車位／純土地', '異常單價（<15萬或>400萬／坪）', '交易編號／移轉編號／備註原文'],
+        notes: pricePointsSummary
+          ? `近 4 季（${pricePointsSummary.stats.period}）命中 ${pricePointsSummary.stats.matchedRows} 筆（命中率 ${pricePointsSummary.stats.overallHitRateOverParseablePct}%），共 ${pricePointsSummary.stats.totalBuildings} 棟、單棟最多 ${pricePointsSummary.stats.maxTransactionsPerBuilding} 筆。`
+          : null,
+      },
+      importedAt: pricePointsSummary ? importedAt : null,
+      serviceType: pricePointsSummary ? 'static' : 'none',
+      sources: [genericSource18703, addressSource],
+    },
+    mrtLayer,
+    {
+      id: 'poi-youbike',
+      title: 'YouBike 2.0 站點',
+      group: 'transit',
+      dataUrl: descriptor.youbikeSource && poiSummaryById.has('poi-youbike') ? `/data/${releaseId}/poi/youbike.geojson` : null,
+      status: descriptor.youbikeSource && poiSummaryById.has('poi-youbike') ? 'available' : 'unavailable',
+      reason: descriptor.youbikeSource
+        ? (poiSummaryById.has('poi-youbike') ? null : { code: 'missing-poi-raw', message: '本機尚未取得 YouBike 2.0 站點資料。' })
+        : { code: 'youbike-not-operating', message: '基隆市 YouBike 系統尚未開辦，官方站點 feed 於基隆市站點數為 0，本圖層不適用。' },
+      usageNotice: '僅顯示靜態站點位置（不含即時可借還車輛數），設站異動以各市交通局公告為準。',
+      coverage: {
+        area: `${cityName}全區 YouBike 2.0 站點`,
+        includedCategories: ['YouBike 2.0 靜態站點位置'],
+        excludedCategories: ['即時可借車輛數', '空位數'],
+        notes: poiSummaryById.has('poi-youbike') ? `收錄${cityName}內 ${poiSummaryById.get('poi-youbike')!.taipeiCount} 站。` : null,
+      },
+      importedAt: descriptor.youbikeSource && poiSummaryById.has('poi-youbike') ? importedAt : null,
+      serviceType: descriptor.youbikeSource && poiSummaryById.has('poi-youbike') ? 'static' : 'none',
+      sources: descriptor.youbikeSource ? [descriptor.youbikeSource] : [],
+    },
+    {
+      id: 'poi-bus-stops',
+      title: `${cityName}公車站牌`,
+      group: 'transit',
+      dataUrl: poiSummaryById.has('poi-bus-stops') ? `/data/${releaseId}/poi/bus-stops.geojson` : null,
+      status: poiSummaryById.has('poi-bus-stops') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-bus-stops') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取公車站牌資料。' },
+      usageNotice: '站牌位置僅供參考，實際站位與路線以各市公車主管機關公告為準。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: `${cityName}範圍內之 OSM 公車站牌`,
+        includedCategories: ['公車站牌位置'],
+        excludedCategories: ['即時公車動態', '停靠路線明細'],
+        notes: poiSummaryById.has('poi-bus-stops') ? `收錄${cityName}內去重後 ${poiSummaryById.get('poi-bus-stops')!.taipeiCount} 處站牌。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-bus-stops') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-bus-stops') ? 'static' : 'none',
+      sources: [genericSourceOsm],
+    },
+    {
+      id: 'poi-medical',
+      title: '醫院與診所',
+      group: 'living',
+      dataUrl: poiSummaryById.has('poi-medical') ? `/data/${releaseId}/poi/medical.geojson` : null,
+      status: poiSummaryById.has('poi-medical') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-medical') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取醫療院所點位。' },
+      usageNotice: '營業狀態與科別以主管機關公告為準。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: `${cityName}範圍內之醫院與診所`,
+        includedCategories: ['醫院', '診所'],
+        excludedCategories: ['診療科別', '即時門診與急診狀態', '電話與住址'],
+        notes: poiSummaryById.has('poi-medical') ? `收錄${cityName}內 ${poiSummaryById.get('poi-medical')!.taipeiCount} 處醫療院所。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-medical') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-medical') ? 'static' : 'none',
+      sources: [genericSourceOsm],
+    },
+    {
+      id: 'poi-stores',
+      title: '超商、超市與市場',
+      group: 'living',
+      dataUrl: poiSummaryById.has('poi-stores') ? `/data/${releaseId}/poi/stores.geojson` : null,
+      status: poiSummaryById.has('poi-stores') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-stores') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取超商超市點位。' },
+      usageNotice: '店家位置僅供日常生活採買參考。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: `${cityName}範圍內之便利商店、超市與傳統市場`,
+        includedCategories: ['便利商店', '超市', '傳統市場'],
+        excludedCategories: ['營業時間', '電話與住址'],
+        notes: poiSummaryById.has('poi-stores') ? `收錄${cityName}內 ${poiSummaryById.get('poi-stores')!.taipeiCount} 處採買據點。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-stores') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-stores') ? 'static' : 'none',
+      sources: [genericSourceOsm],
+    },
+    {
+      id: 'poi-parks',
+      title: `${cityName}公園`,
+      group: 'living',
+      dataUrl: poiSummaryById.has('poi-parks') ? `/data/${releaseId}/poi/parks.geojson` : null,
+      status: poiSummaryById.has('poi-parks') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-parks') ? null : { code: 'missing-poi-raw', message: `本機尚未取得${cityName}公園資料。` },
+      usageNotice: descriptor.parks.usageNotice,
+      coverage: {
+        area: descriptor.parks.area,
+        includedCategories: descriptor.parks.included,
+        excludedCategories: descriptor.parks.excluded,
+        notes: poiSummaryById.has('poi-parks')
+          ? (descriptor.parks.format === 'osm'
+            ? `自底圖 OSM 抽取收錄 ${poiSummaryById.get('poi-parks')!.taipeiCount} 處公園點位。`
+            : `官方清單 ${poiSummaryById.get('poi-parks')!.rawCount} 筆，地理編碼定位並與 OSM 同名去重合併後共收錄 ${poiSummaryById.get('poi-parks')!.taipeiCount} 處。`)
+          : null,
+      },
+      importedAt: poiSummaryById.has('poi-parks') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-parks') ? 'static' : 'none',
+      sources: descriptor.parks.sources,
+    },
+    {
+      id: 'poi-fuel',
+      title: '加油站與加氣站',
+      group: 'nimby',
+      dataUrl: poiSummaryById.has('poi-fuel') ? `/data/${releaseId}/poi/fuel.geojson` : null,
+      status: poiSummaryById.has('poi-fuel') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-fuel') ? null : { code: 'missing-poi-raw', message: '本機尚未取得加油站與加氣站資料。' },
+      usageNotice: '設施位置僅供參考，是否構成困擾因人而異。營業狀態以各業者與主管機關公告為準。部分點位來自 © OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: `${cityName}範圍內之加油站與液化石油氣加氣站`,
+        includedCategories: ['加油站（中油與他牌）', '中油液化石油氣加氣站'],
+        excludedCategories: ['聯絡電話', '站址詳細門牌'],
+        notes: poiSummaryById.has('poi-fuel') ? `收錄${cityName}內 ${poiSummaryById.get('poi-fuel')!.taipeiCount} 站。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-fuel') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-fuel') ? 'static' : 'none',
+      sources: [genericSourceCpc, genericSourceOsm],
+    },
+    {
+      id: 'poi-nimby-facilities',
+      title: '變電所、殯葬與廢棄物設施',
+      group: 'nimby',
+      dataUrl: poiSummaryById.has('poi-nimby-facilities') ? `/data/${releaseId}/poi/nimby-facilities.geojson` : null,
+      status: poiSummaryById.has('poi-nimby-facilities') ? 'available' : 'unavailable',
+      reason: poiSummaryById.has('poi-nimby-facilities') ? null : { code: 'missing-poi-raw', message: '本機尚未抽取鄰避設施點位。' },
+      usageNotice: '設施位置僅供參考，是否構成困擾因人而異。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+      coverage: {
+        area: `${cityName}範圍內之變電所、殯葬設施與焚化／廢棄物場`,
+        includedCategories: ['變電所', '殯葬設施（殯儀館／公墓等）', '焚化／廢棄物場'],
+        excludedCategories: ['土壤及地下水污染場址（8817 需金鑰未納入）', '私人聯絡資訊'],
+        notes: poiSummaryById.has('poi-nimby-facilities') ? `收錄${cityName}內 ${poiSummaryById.get('poi-nimby-facilities')!.taipeiCount} 處設施。` : null,
+      },
+      importedAt: poiSummaryById.has('poi-nimby-facilities') ? importedAt : null,
+      serviceType: poiSummaryById.has('poi-nimby-facilities') ? 'static' : 'none',
+      sources: [genericSourceOsm],
+    },
+    {
+      id: 'address-search',
+      title: `${cityName}門牌離線搜尋`,
+      group: 'search',
+      dataUrl: addressStats ? `/data/${releaseId}/search/roads.json` : null,
+      status: addressStats ? 'available' : 'unavailable',
+      reason: addressStats ? null : { code: 'address-data-not-provided', message: addressUnavailableMessages[descriptor.cityId] ?? `${cityName}門牌位置資料尚未取得，暫不提供門牌離線搜尋。` },
+      usageNotice: '門牌位置僅供定位參考，實際以主管機關資料為準。',
+      coverage: {
+        area: `${cityName}全區門牌`,
+        includedCategories: ['行政區', '路街段', '巷弄號與定位座標（WGS84）'],
+        excludedCategories: ['樓層與戶別', '交易價格與交易編號'],
+        notes: addressStats
+          ? `收錄 ${addressStats.totalRoads} 條路街段、${addressStats.uniqueAddresses.toLocaleString('zh-TW')} 筆不重複門牌（TWD97 TM2 轉 WGS84，切分為 ${addressStats.shardCount} 個分檔）。`
+          : null,
+      },
+      importedAt: addressStats ? importedAt : null,
+      serviceType: addressStats ? 'static' : 'none',
+      sources: [addressSource],
+    },
+  ];
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'local-newtaipei' || command === 'public-newtaipei') {
@@ -991,6 +2320,17 @@ async function main() {
       : path.resolve(isPublicMode ? 'data/cache/public-release/staging' : 'dist');
     await assembleNewTaipei(outputRootDir, isPublicMode);
     return;
+  }
+  if (command && /^(local|public)-[a-z]+$/.test(command)) {
+    const descriptor = GENERIC_CITY_DESCRIPTORS[command.replace(/^(local|public)-/, '')];
+    if (descriptor) {
+      const isPublicMode = command.startsWith('public-');
+      const outputRootDir = args[0]
+        ? path.resolve(args[0])
+        : path.resolve(isPublicMode ? `data/cache/public-release/staging-${descriptor.cityId}` : 'dist');
+      await assembleGenericCity(descriptor, outputRootDir, isPublicMode);
+      return;
+    }
   }
   if (command === 'local' || command === 'public') {
     const isPublicMode = command === 'public';

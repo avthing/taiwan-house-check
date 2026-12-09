@@ -53,6 +53,13 @@ export type PoiLayerBuildSummary = {
 
 const TAIPEI_BBOX = { minLng: 121.45, maxLng: 121.67, minLat: 24.95, maxLat: 25.22 };
 export const NEWTAIPEI_BBOX = { minLng: 121.25, maxLng: 122.04, minLat: 24.64, maxLat: 25.33 };
+export const TAOYUAN_BBOX = { minLng: 120.95, maxLng: 121.51, minLat: 24.56, maxLat: 25.16 };
+export const TAICHUNG_BBOX = { minLng: 120.44, maxLng: 121.47, minLat: 23.98, maxLat: 24.46 };
+export const TAINAN_BBOX = { minLng: 120.0, maxLng: 120.68, minLat: 22.86, maxLat: 23.44 };
+export const KAOHSIUNG_BBOX = { minLng: 120.15, maxLng: 121.07, minLat: 22.44, maxLat: 23.5 };
+export const HSINCHU_CITY_BBOX = { minLng: 120.86, maxLng: 121.05, minLat: 24.7, maxLat: 24.87 };
+export const HSINCHU_COUNTY_BBOX = { minLng: 120.91, maxLng: 121.43, minLat: 24.41, maxLat: 24.96 };
+export const KEELUNG_BBOX = { minLng: 121.6, maxLng: 121.84, minLat: 25.03, maxLat: 25.2 };
 
 export type PoiCityBbox = { minLng: number; maxLng: number; minLat: number; maxLat: number };
 
@@ -321,15 +328,22 @@ export type PoiLayerCityOptions = {
   cityName?: string;
   /** 行政區清單（加氣站地址區名比對用，預設臺北市 12 區）。 */
   districts?: readonly string[];
-  /** YouBike 原始檔格式：taipei（137993）或 ntpc（新北官方站點 JSON）。 */
-  youbikeFormat?: 'taipei' | 'ntpc';
+  /** YouBike 原始檔格式：taipei（137993）、ntpc（新北官方站點 JSON）或 feed（官方統一 feed 切分，lat/lng/name_tw）。 */
+  youbikeFormat?: 'taipei' | 'ntpc' | 'feed';
   youbikeFile?: string;
   youbikeSource?: string;
-  /** 公園原始檔格式：taipei（128366 含座標）或 ntpc-geocode（僅地址，以門牌表地理編碼）。 */
-  parksFormat?: 'taipei' | 'ntpc-geocode';
+  /**
+   * 公園原始檔格式：taipei（128366 含座標）、ntpc-geocode（僅地址，以門牌表地理編碼）、
+   * osm（僅底圖 OSM park 點）、geocode-osm-merge（官方清單地理編碼為主、OSM 同名去重後合併補入）。
+   */
+  parksFormat?: 'taipei' | 'ntpc-geocode' | 'osm' | 'geocode-osm-merge';
   parksFile?: string;
   parksSource?: string;
+  /** 捷運出口來源模式：taipei-csv（128428 Big5 CSV，預設）、taoyuan-xml（桃園捷運官方 XML，站位級精度）或 skip（不產出圖層）。 */
+  mrtMode?: 'taipei-csv' | 'taoyuan-xml' | 'skip';
   mrtFile?: string;
+  /** 是否有門牌查詢表可用（無門牌檔城市傳 false，加氣站與公園地理編碼改以空查詢表回 0 命中，不讀檔）。 */
+  addressLookupAvailable?: boolean;
   gasXmlFile?: string;
   lpgFile?: string;
   /** 門牌查詢表參數（加氣站與新北公園地理編碼共用）。 */
@@ -361,7 +375,13 @@ export async function generateTaipeiPoiLayers(options: {
   let exactMapPromise: ReturnType<typeof loadTaipeiAddressLookup> | null = null;
   const getExactMap = () => {
     if (!exactMapPromise) {
-      exactMapPromise = loadTaipeiAddressLookup(options.addressCsvPath, options.addressLookupOptions);
+      exactMapPromise = options.addressLookupAvailable === false
+        ? Promise.resolve({
+          exactMap: new Map(),
+          roadNamesByDistrict: new Map(),
+          totalUniqueKeys: 0,
+        } as Awaited<ReturnType<typeof loadTaipeiAddressLookup>>)
+        : loadTaipeiAddressLookup(options.addressCsvPath, options.addressLookupOptions);
     }
     return exactMapPromise;
   };
@@ -402,7 +422,40 @@ export async function generateTaipeiPoiLayers(options: {
   }
 
   // 1. 捷運車站出入口（data.gov.tw 128428，Big5 CSV，WGS84；全路網檔案，依城市多邊形裁切）
-  {
+  const mrtMode = options.mrtMode ?? 'taipei-csv';
+  if (mrtMode === 'taoyuan-xml') {
+    // 桃園捷運官方站出口 XML（2018 年版，僅機場線）：座標僅小數 3 位、屬站位級精度（約 100 m），非出口級。
+    const xml = await readFile(path.join(options.poiRawDir, options.mrtFile ?? 'tymetro-station-exits.xml'), 'utf8');
+    const blocks = [...xml.matchAll(/<StationExit>([\s\S]*?)<\/StationExit>/g)];
+    const tagZh = (block: string, tag: string) =>
+      block.match(new RegExp(`<${tag}><Zh_tw>([^<]*)</Zh_tw>`))?.[1]?.trim() ?? '';
+    const tagVal = (block: string, tag: string) =>
+      block.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1]?.trim() ?? '';
+    const feats: PoiFeature[] = [];
+    for (const m of blocks) {
+      const blk = m[1];
+      const lng = Number(tagVal(blk, 'PositionLon'));
+      const lat = Number(tagVal(blk, 'PositionLat'));
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
+      const station = tagZh(blk, 'StationName');
+      const exitName = tagZh(blk, 'ExitName');
+      const name = sanitizeFacilityName(`${station}${exitName}`, '捷運出入口');
+      const accessible = tagVal(blk, 'Elevator') === 'true';
+      feats.push({
+        type: 'Feature',
+        properties: {
+          id: makePoiId('poi-mrt-exits', name, lng, lat),
+          name,
+          subcategory: accessible ? '捷運無障礙出口' : '捷運出口',
+          iconKey: accessible ? 'mrt-accessible' : 'mrt',
+          source: '桃園大眾捷運股份有限公司（站出口開放資料 XML，2018 年版）',
+          updatedAt: '2018-12-04',
+        },
+        geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+      });
+    }
+    await writeLayer('poi-mrt-exits', 'mrt-exits.geojson', '桃園大眾捷運股份有限公司（站出口開放資料 XML，2018 年版）', '2018-12-04', blocks.length, dedupeBySpatialGrid(feats, 0.00015));
+  } else if (mrtMode === 'taipei-csv') {
     const rawBuf = await readFile(path.join(options.poiRawDir, options.mrtFile ?? 'mrt-exits-128428.csv'));
     const text = new TextDecoder('big5').decode(rawBuf);
     const rows = parseCsvRecords(text);
@@ -445,14 +498,20 @@ export async function generateTaipeiPoiLayers(options: {
     )) as Array<Record<string, unknown>>;
     const feats: PoiFeature[] = [];
     for (const item of rawList) {
-      const lng = Number(youbikeFormat === 'ntpc' ? item.lng : item.longitude);
-      const lat = Number(youbikeFormat === 'ntpc' ? item.lat : item.latitude);
+      const lng = Number(youbikeFormat === 'taipei' ? item.longitude : item.lng);
+      const lat = Number(youbikeFormat === 'taipei' ? item.latitude : item.lat);
       if (!Number.isFinite(lng) || !Number.isFinite(lat) || !inTaipei(lng, lat)) continue;
-      const name = sanitizeFacilityName(String(item.sna ?? '').replace(/^YouBike2\.0_/, ''), 'YouBike 站點');
+      const name = sanitizeFacilityName(
+        String(youbikeFormat === 'feed' ? (item.name_tw ?? '') : (item.sna ?? '')).replace(/^YouBike2\.0_/, ''),
+        'YouBike 站點',
+      );
       let updatedAt = '2026-12-07';
       if (youbikeFormat === 'ntpc') {
         const mday = String(item.mday ?? '');
         updatedAt = /^\d{8}T/.test(mday) ? `${mday.slice(0, 4)}-${mday.slice(4, 6)}-${mday.slice(6, 8)}` : '2026-12-08';
+      } else if (youbikeFormat === 'feed') {
+        const updated = String(item.updated_at ?? '');
+        updatedAt = /^\d{4}-\d{2}-\d{2}/.test(updated) ? updated.slice(0, 10) : '2026-12-08';
       } else if (typeof item.infoDate === 'string' && item.infoDate) {
         updatedAt = item.infoDate;
       }
@@ -550,7 +609,7 @@ export async function generateTaipeiPoiLayers(options: {
     const parksSource = options.parksSource ?? '臺北市政府工務局公園路燈工程管理處（資料集 128366）';
     const feats: PoiFeature[] = [];
     let rawCount = 0;
-    if (parksFormat === 'ntpc-geocode') {
+    if (parksFormat === 'ntpc-geocode' || parksFormat === 'geocode-osm-merge') {
       const parks = JSON.parse(await readFile(
         path.join(options.poiRawDir, options.parksFile ?? 'ntpc-parks.json'),
         'utf8',
@@ -579,7 +638,7 @@ export async function generateTaipeiPoiLayers(options: {
           geometry: { type: 'Point', coordinates: [hit.coord.lng, hit.coord.lat] },
         });
       }
-    } else {
+    } else if (parksFormat === 'taipei') {
       const parks = JSON.parse(await readFile(
         path.join(options.poiRawDir, options.parksFile ?? 'taipei-parks-128366.json'),
         'utf8',
@@ -607,6 +666,29 @@ export async function generateTaipeiPoiLayers(options: {
             updatedAt: '2026-12-07',
           },
           geometry: { type: 'Point', coordinates: [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] },
+        });
+      }
+    }
+    if (parksFormat === 'osm' || parksFormat === 'geocode-osm-merge') {
+      // OSM park 點（leisure=park）：osm 模式為主來源；geocode-osm-merge 模式以同名去重後補入官方清單未涵蓋者。
+      const osmParks = osmPois.filter((p) => p.kind === 'park');
+      if (parksFormat === 'osm') rawCount = osmParks.length;
+      const knownNames = new Set(feats.map((f) => f.properties.name));
+      for (const p of osmParks) {
+        if (!inTaipei(p.lng, p.lat)) continue;
+        const name = sanitizeFacilityName(p.name, '公園');
+        if (parksFormat === 'geocode-osm-merge' && knownNames.has(name)) continue;
+        feats.push({
+          type: 'Feature',
+          properties: {
+            id: makePoiId('poi-parks', name, p.lng, p.lat),
+            name,
+            subcategory: '公園',
+            iconKey: 'park',
+            source: osmSource,
+            updatedAt: osmDate,
+          },
+          geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
         });
       }
     }
