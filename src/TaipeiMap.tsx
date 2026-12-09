@@ -45,8 +45,15 @@ import {
 import type { DistrictCardData } from './districtCardConfig';
 import { LayerPanel } from './LayerPanel';
 import type { DistrictPriceSummary } from './LayerPanel';
-import { isPanelCategoryId } from './layerTypes';
+import { getLayerDisplayName, isPanelCategoryId } from './layerTypes';
 import type { LayerEntry, LayerManifest, PanelCategoryId } from './layerTypes';
+import {
+  EMPTY_FOCUS_CIRCLES,
+  buildFocusCirclesGeoJson,
+  countFacilitiesWithinRadii,
+  extractPointCoordinates,
+} from './focusMode';
+import type { LngLat, PoiRadiusSummary } from './focusMode';
 import {
   DENSE_POI_LAYER_IDS,
   POI_ICON_MIN_ZOOM,
@@ -83,6 +90,7 @@ const OVERLAY_Z_ORDER = [
   'district-highlight',
   'active-fault',
   'poi-layers',
+  'focus-circles',
   'price-points-clusters',
   'price-points-icons',
 ] as const;
@@ -173,6 +181,13 @@ export function TaipeiMap() {
   const buildingMarkersRef = useRef<Map<string, { marker: Marker; button: HTMLButtonElement; props: BuildingPointProperties }>>(new Map());
   const buildingByIdRef = useRef<Map<string, BuildingPointProperties>>(new Map());
   const rawBuildingByIdRef = useRef<Map<string, BuildingPointProperties>>(new Map());
+  /** 建物座標索引（專注模式畫圈與距離計算用，隨逐棟分檔載入同步填入）。 */
+  const buildingCoordsRef = useRef<Map<string, LngLat>>(new Map());
+  /** POI 點位座標快取（以完整 dataUrl 為鍵，供圈內設施統計重複使用）。 */
+  const poiPointsCacheRef = useRef<Map<string, LngLat[]>>(new Map());
+  /** 專注模式目前鎖定的建物 ID（供 viewport 同步即時讀取，不經 React state）。 */
+  const focusBuildingIdRef = useRef<string | null>(null);
+  const focusSummarySeqRef = useRef(0);
   const districtPointsCacheRef = useRef<Map<string, { fc: BuildingPointsDistrictGeoJson; bytes: number }>>(new Map());
   const districtPointsPendingRef = useRef<Map<string, Promise<{ fc: BuildingPointsDistrictGeoJson; bytes: number } | null>>>(new Map());
   const pricePointsIndexRef = useRef<BuildingPointsIndex | null>(null);
@@ -213,6 +228,8 @@ export function TaipeiMap() {
   const [hoveredDistrict, setHoveredDistrict] = useState<string | null>(null);
   const [pricePointsIndex, setPricePointsIndex] = useState<BuildingPointsIndex | null>(null);
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingPointProperties | null>(null);
+  /** 專注模式圈內設施統計（null＝尚無結果或計算中）。 */
+  const [focusPoiSummary, setFocusPoiSummary] = useState<PoiRadiusSummary[] | null>(null);
   const [hoveredWebglTooltip, setHoveredWebglTooltip] = useState<{
     props: BuildingPointProperties;
     x: number;
@@ -286,6 +303,10 @@ export function TaipeiMap() {
     districtPointsPendingRef.current.clear();
     buildingByIdRef.current.clear();
     rawBuildingByIdRef.current.clear();
+    buildingCoordsRef.current.clear();
+    poiPointsCacheRef.current.clear();
+    focusBuildingIdRef.current = null;
+    setFocusPoiSummary(null);
     loadedPoiUrlsRef.current.clear();
     loadedFloodUrlRef.current = null;
     loadedPriceUrlRef.current = null;
@@ -464,6 +485,7 @@ export function TaipeiMap() {
         for (const f of fc.features) {
           rawBuildingByIdRef.current.set(f.properties.id, f.properties);
           buildingByIdRef.current.set(f.properties.id, f.properties);
+          buildingCoordsRef.current.set(f.properties.id, f.geometry.coordinates);
         }
         return entry;
       })
@@ -636,6 +658,16 @@ export function TaipeiMap() {
       buildingByIdRef.current.set(f.properties.id, f.properties);
     }
 
+    // 專注模式：建物圖層只保留被選中的那一棟（即使被價格篩選排除也要顯示），
+    // 其他圖層（POI 等）完全不受影響。
+    const focusId = focusBuildingIdRef.current;
+    let effectiveFeatures = filteredFeatures;
+    if (focusId) {
+      const focusFeature = filteredFeatures.find((f) => f.properties.id === focusId)
+        ?? rawInIntersecting.find((f) => f.properties.id === focusId);
+      effectiveFeatures = focusFeature ? [focusFeature] : [];
+    }
+
     const { loadedShards, loadedBytes } = calcCacheTotals();
 
     // 情境 A：13 ≤ zoom < 14.5 → MapLibre 內建 GeoJSON 叢集（泡泡顯示棟數與平均單價 6 級色階）
@@ -645,7 +677,7 @@ export function TaipeiMap() {
 
       const clusterGeoJson = {
         type: 'FeatureCollection' as const,
-        features: filteredFeatures.map((f) => ({
+        features: effectiveFeatures.map((f) => ({
           type: 'Feature' as const,
           geometry: f.geometry,
           properties: {
@@ -690,9 +722,9 @@ export function TaipeiMap() {
                   105, '#e53935',
                 ],
               ],
-              'circle-radius': ['step', ['get', 'point_count'], 16, 15, 20, 50, 24, 150, 29],
+              'circle-radius': ['step', ['get', 'point_count'], 20, 15, 25, 50, 30, 150, 36],
               'circle-stroke-color': '#ffffff',
-              'circle-stroke-width': 2.2,
+              'circle-stroke-width': 2.6,
               'circle-opacity': 0.94,
             },
           });
@@ -703,13 +735,13 @@ export function TaipeiMap() {
             filter: ['has', 'point_count'],
             layout: {
               'text-field': ['get', 'point_count_abbreviated'],
-              'text-size': 12,
+              'text-size': 14,
               'text-allow-overlap': true,
             },
             paint: {
               'text-color': '#153b43',
               'text-halo-color': '#ffffff',
-              'text-halo-width': 1.2,
+              'text-halo-width': 1.6,
             },
           });
           instance.addLayer({
@@ -800,7 +832,7 @@ export function TaipeiMap() {
 
     const iconGeoJson = {
       type: 'FeatureCollection' as const,
-      features: filteredFeatures.map((f, idxNum) => {
+      features: effectiveFeatures.map((f, idxNum) => {
         const unitP = f.properties.latest?.unitPriceWan ?? f.properties.latestAny?.unitPriceWan ?? 0;
         return {
           type: 'Feature' as const,
@@ -903,11 +935,15 @@ export function TaipeiMap() {
         (instance.getSource('src-price-points-icons') as GeoJSONSource).setData(iconGeoJson);
       }
       setIconsVisibility(true);
+      // 專注模式：被選建物改以放大高亮圖示呈現（沿用 hover 高亮圖層的 1.32 倍圖示）
+      if (focusId && typeof instance.setFilter === 'function' && instance.getLayer('overlay-price-points-icon-hover')) {
+        instance.setFilter('overlay-price-points-icon-hover', ['==', ['get', 'buildingId'], focusId]);
+      }
     }
 
     // 計算視窗內建物數（供量測與 z ≥ 16 貪婪避讓標籤使用）
     const [west, south, east, north] = viewportBbox;
-    const inViewport = filteredFeatures.filter((f) => {
+    const inViewport = effectiveFeatures.filter((f) => {
       const [lng, lat] = f.geometry.coordinates;
       return lng >= west && lng <= east && lat >= south && lat <= north;
     });
@@ -1354,10 +1390,10 @@ export function TaipeiMap() {
             minzoom: POI_MIN_ZOOM,
             maxzoom: POI_ICON_MIN_ZOOM,
             paint: {
-              'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 3.8, 14.9, 5.4],
+              'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 6, 14.9, 8.6],
               'circle-color': buildPoiDotColorExpression() as unknown as maplibregl.ExpressionSpecification,
               'circle-stroke-color': '#ffffff',
-              'circle-stroke-width': 1.2,
+              'circle-stroke-width': 2,
               'circle-opacity': opacity,
               'circle-stroke-opacity': opacity,
             },
@@ -1370,7 +1406,7 @@ export function TaipeiMap() {
             minzoom: POI_ICON_MIN_ZOOM,
             layout: {
               'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'iconKey'], 'park']],
-              'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.85, 17, 1.05],
+              'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 1.4, 17, 1.75],
               'icon-allow-overlap': allowOverlap,
               'icon-ignore-placement': false,
               'icon-padding': 2,
@@ -1410,6 +1446,7 @@ export function TaipeiMap() {
           if (isPoiLayerId(l.id)) orderedIds.push(`overlay-${l.id}-dots`, `overlay-${l.id}-icons`);
         }
       }
+      else if (key === 'focus-circles') orderedIds.push('overlay-focus-circles-fill', 'overlay-focus-circles-line', 'overlay-focus-circles-label');
       else if (key === 'price-points-clusters') orderedIds.push('overlay-price-points-clusters', 'overlay-price-points-cluster-count', 'overlay-price-points-unclustered');
       else if (key === 'price-points-icons') orderedIds.push('overlay-price-points-hover-ring', 'overlay-price-points-icons', 'overlay-price-points-icon-hover');
       else orderedIds.push(`overlay-${key}`);
@@ -1489,6 +1526,112 @@ export function TaipeiMap() {
   useEffect(() => {
     void syncPricePointsViewport();
   }, [pricePointsEnabled, pricePointsIndex, priceFilter, mapReadyTick, syncPricePointsViewport]);
+
+  // 專注模式：選取建物時畫 500／1000／1500m 距離圈並把建物圖層篩到只剩該棟；
+  // 取消選取（關閉面板或 Esc）時清掉圈圈並還原全部建物，狀態不留半套。
+  useEffect(() => {
+    const focusId = selectedBuilding?.id ?? null;
+    focusBuildingIdRef.current = focusId;
+    const instance = map.current;
+    if (instance && mapLoadedRef.current && typeof instance.getSource === 'function') {
+      if (!instance.getSource('src-focus-circles')) {
+        instance.addSource('src-focus-circles', { type: 'geojson', data: EMPTY_FOCUS_CIRCLES });
+        instance.addLayer({
+          id: 'overlay-focus-circles-fill',
+          type: 'fill',
+          source: 'src-focus-circles',
+          filter: ['==', ['get', 'kind'], 'ring'],
+          paint: { 'fill-color': '#0284c7', 'fill-opacity': 0.05 },
+        });
+        instance.addLayer({
+          id: 'overlay-focus-circles-line',
+          type: 'line',
+          source: 'src-focus-circles',
+          filter: ['==', ['get', 'kind'], 'ring'],
+          paint: { 'line-color': '#0369a1', 'line-width': 1.4, 'line-opacity': 0.8 },
+        });
+        instance.addLayer({
+          id: 'overlay-focus-circles-label',
+          type: 'symbol',
+          source: 'src-focus-circles',
+          filter: ['==', ['get', 'kind'], 'label'],
+          layout: {
+            'text-field': ['get', 'label'],
+            'text-size': 12,
+            'text-anchor': 'bottom',
+            'text-offset': [0, -0.35],
+            'text-allow-overlap': true,
+            'text-ignore-placement': true,
+          },
+          paint: {
+            'text-color': '#075985',
+            'text-halo-color': '#ffffff',
+            'text-halo-width': 1.4,
+          },
+        });
+      }
+      const coords = focusId ? buildingCoordsRef.current.get(focusId) : undefined;
+      const src = instance.getSource('src-focus-circles') as GeoJSONSource | undefined;
+      if (src && typeof src.setData === 'function') {
+        src.setData(coords ? buildFocusCirclesGeoJson(coords) : EMPTY_FOCUS_CIRCLES);
+      }
+      // 距離圈固定壓在建物圖示之下，避免遮住被選建物的標記
+      if (instance.getLayer('overlay-price-points-hover-ring')) {
+        for (const lid of ['overlay-focus-circles-fill', 'overlay-focus-circles-line', 'overlay-focus-circles-label']) {
+          if (instance.getLayer(lid)) instance.moveLayer(lid, 'overlay-price-points-hover-ring');
+        }
+      }
+      if (!focusId && typeof instance.setFilter === 'function' && instance.getLayer('overlay-price-points-icon-hover')) {
+        instance.setFilter('overlay-price-points-icon-hover', ['==', ['get', 'buildingId'], '']);
+      }
+    }
+    void syncPricePointsViewportRef.current();
+  }, [selectedBuilding, mapReadyTick]);
+
+  // 專注模式圈內設施統計：逐一取用 release 提供的 POI 圖層點位（附快取），
+  // 計算被選建物 500／1000／1500m 內的累計數量，顯示於明細面板。
+  useEffect(() => {
+    if (!selectedBuilding) {
+      setFocusPoiSummary(null);
+      return;
+    }
+    const center = buildingCoordsRef.current.get(selectedBuilding.id);
+    if (!center) {
+      setFocusPoiSummary(null);
+      return;
+    }
+    const seq = ++focusSummarySeqRef.current;
+    setFocusPoiSummary(null);
+    const poiLayers = manifestLayers.filter(
+      (layer) => isPoiLayerId(layer.id)
+        && layer.serviceType === 'static'
+        && (layer.status === 'available' || layer.status === 'degraded'),
+    );
+    void (async () => {
+      const summaries: PoiRadiusSummary[] = [];
+      for (const layer of poiLayers) {
+        if (typeof layer.dataUrl !== 'string') continue;
+        const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
+        let points = poiPointsCacheRef.current.get(fullUrl);
+        if (!points) {
+          try {
+            const res = await fetch(fullUrl);
+            if (!res.ok) continue;
+            points = extractPointCoordinates(await res.json());
+            poiPointsCacheRef.current.set(fullUrl, points);
+          } catch {
+            continue;
+          }
+        }
+        summaries.push({
+          layerId: layer.id,
+          title: getLayerDisplayName(layer),
+          counts: countFacilitiesWithinRadii(center, points),
+        });
+      }
+      if (seq === focusSummarySeqRef.current) setFocusPoiSummary(summaries);
+    })();
+  }, [selectedBuilding, manifestLayers]);
 
   // 切換單價／總價顯示模式時原地更新標籤並重算避讓
   useEffect(() => {
@@ -1756,6 +1899,7 @@ export function TaipeiMap() {
           period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
           priceFilter={priceFilter}
           showScore={scoreModeEnabled}
+          poiSummary={focusPoiSummary}
           onClose={() => setSelectedBuilding(null)}
         />
 

@@ -166,6 +166,59 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it('BuildingPriceDetail：傳入 poiSummary 時顯示圈內設施清單（類別中文標題＋三段半徑累計數量）', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <BuildingPriceDetail
+          building={sampleBuilding()}
+          period="2025 Q4～2026 Q3"
+          poiSummary={[
+            { layerId: 'poi-mrt-exits', title: '臺北捷運出入口', counts: [1, 2, 2] },
+            { layerId: 'poi-nimby-facilities', title: '變電所、殯葬與廢棄物設施', counts: [0, 0, 1] },
+          ]}
+          onClose={onClose}
+        />,
+      );
+    });
+
+    const section = host.querySelector('.building-detail-poi-summary')!;
+    expect(section).toBeTruthy();
+    expect(section.textContent).toContain('周邊設施（直線距離）');
+    const rows = section.querySelectorAll('.building-detail-poi-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('臺北捷運出入口');
+    expect(rows[0].textContent).toContain('500m 內 1');
+    expect(rows[0].textContent).toContain('1000m 內 2');
+    expect(rows[0].textContent).toContain('1500m 內 2');
+    expect(rows[1].textContent).toContain('變電所、殯葬與廢棄物設施');
+    expect(rows[1].textContent).toContain('1500m 內 1');
+  });
+
+  it('BuildingPriceDetail：poiSummary 為 null 顯示計算中、未傳入時不顯示圈內設施區塊', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <BuildingPriceDetail
+          building={sampleBuilding()}
+          poiSummary={null}
+          onClose={onClose}
+        />,
+      );
+    });
+    expect(host.querySelector('.building-detail-poi-summary')?.textContent).toContain('設施數量計算中');
+
+    await act(async () => {
+      root.render(
+        <BuildingPriceDetail
+          building={sampleBuilding()}
+          onClose={onClose}
+        />,
+      );
+    });
+    expect(host.querySelector('.building-detail-poi-summary')).toBeNull();
+  });
+
   it('createBuildingMarkerElement：標記為可聚焦按鈕、顯示單價/總價切換與 ×N 徽章，特殊棟不標價格', () => {
     const props = sampleBuilding();
     const feature: BuildingPointFeature = {

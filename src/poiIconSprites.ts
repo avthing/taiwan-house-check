@@ -177,19 +177,19 @@ function renderPoiSpriteImageData(def: PoiIconDefinition): ImageData | null {
 
   ctx.clearRect(0, 0, size, size);
 
-  // 底層微陰影
+  // 底層陰影（加深以加強與底圖的對比）
   ctx.save();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
   traceShape(ctx, def.shape, cx, cy + 2, r);
   ctx.fill();
   ctx.restore();
 
-  // 主體填色與白色外框
+  // 主體填色與白色外框（加粗白色 halo 讓圖示在淺色底圖上更醒目）
   ctx.save();
   traceShape(ctx, def.shape, cx, cy, r);
   ctx.fillStyle = def.bg;
   ctx.fill();
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 3.6;
   ctx.strokeStyle = def.border;
   ctx.stroke();
   ctx.restore();

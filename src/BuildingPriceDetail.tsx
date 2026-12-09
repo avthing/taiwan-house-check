@@ -11,17 +11,21 @@ import type { BuildingPointProperties } from './buildingPointsTypes';
 import { isPriceRangeActive, matchesPriceRange } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
+import { FOCUS_RADII_M } from './focusMode';
+import type { PoiRadiusSummary } from './focusMode';
 
 export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
   period?: string | null;
   priceFilter?: PriceFilterState | null;
   showScore?: boolean;
+  /** 專注模式圈內設施統計（undefined＝不顯示此區塊；null＝計算中；陣列＝各 POI 類別累計數量）。 */
+  poiSummary?: PoiRadiusSummary[] | null;
   onClose: () => void;
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, poiSummary, onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -149,6 +153,32 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
           <span className="bldg-stat-sub">{totalFloorsText} · {elevatorText}</span>
         </div>
       </div>
+
+      {poiSummary !== undefined && (
+        <div className="building-detail-poi-summary" aria-label="周邊設施距離統計">
+          <h3 className="building-detail-poi-title">周邊設施（直線距離）</h3>
+          {poiSummary === null ? (
+            <p className="building-detail-poi-note">設施數量計算中…</p>
+          ) : poiSummary.length === 0 ? (
+            <p className="building-detail-poi-note">此城市未提供設施點位圖層</p>
+          ) : (
+            <ul className="building-detail-poi-list">
+              {poiSummary.map((item) => (
+                <li key={item.layerId} className="building-detail-poi-row">
+                  <span className="building-detail-poi-name">{item.title}</span>
+                  <span className="building-detail-poi-counts">
+                    {FOCUS_RADII_M.map((radius, i) => (
+                      <span key={radius} className="building-detail-poi-count">
+                        {radius}m 內 <strong>{item.counts[i] ?? 0}</strong>
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {showScore && building.livability && <LivabilityScorePanel score={building.livability} />}
 
