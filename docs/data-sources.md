@@ -1,0 +1,107 @@
+# 資料來源與重現細節（實際採用版）
+
+最後更新：2026-12-09（臺北時間）
+
+本文件是 [README](../README.md)「資料來源」的完整版，記錄**實際採用**的資料集、授權、版本日期、限制，以及供重現與核對的雜湊值。每一項的依據都是程式碼（`scripts/assemble-release-assets.ts`、`scripts/build-poi-layers.ts`、`release.json`）或 `docs/dev-log/` 的紀錄；查不到的欄位一律寫「未查到」，不推測。
+
+> `docs/research/data-sources.md` 是 2026-12-06 的**事前調查**（只涵蓋臺北，且多項標「未證實」），僅供歷史參考，不代表目前採用狀態。
+
+## 使用原則
+
+- 只使用政府公開資料與具開放授權的資料（OSM 為 ODbL），不爬取第三方網站、不使用民間資料 API。
+- 所有下載的原始檔放在被 Git 忽略的 `data/raw/`，不進入 Git。
+- 公開輸出只含去識別欄位：不含交易編號、備註原文、完整地址或門牌；由 `scripts/public-output-gate.ts` 以欄位白名單與禁用欄位清單把關。
+- 「版本或更新日」為資料集版本日或本專案下載／取得日（臺北時間），非資料集上游的最後修改日，除非另有註明。
+
+## 一、全國共用來源
+
+| 資料 | 提供單位與來源 | 授權 | 版本或更新日 | 使用方式與限制 |
+| --- | --- | --- | --- | --- |
+| 向量底圖 | [Protomaps](https://docs.protomaps.com/basemaps/downloads) 每日建置，內容衍生自 OpenStreetMap；以 `pmtiles extract` 逐城裁切至 z15 | ODbL-1.0（資料）、BSD-3（樣式）、SIL OFL 1.1（字型）、MIT 衍生（sprite） | `20261206`（OSM 快照 2026-12-06T04:00Z） | 須標示 OpenStreetMap contributors、Protomaps 與 ESA WorldCover。詳見 [底圖授權與大小實測](research/basemap-license-and-size.md) |
+| 土地覆蓋（底圖內含） | ESA WorldCover 2020，經 Protomaps／Daylight 散布 | CC BY 4.0 | 2020 | 須保留歸屬標示 |
+| 活動斷層、活動斷層地質敏感區 | 經濟部地質調查及礦業管理中心 [WMS](https://geomap.gsmma.gov.tw/mapguide/mapagent/mapagent.fcgi?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)，資料集 [5976](https://data.gov.tw/dataset/5976) | OGDL-Taiwan-1.0 | 2021 版 | raster 疊圖，經本專案 Worker 同源代理（`/api/wms/gsmma`），不保存圖磚。各城覆蓋狀況不同，見下表 |
+| 初級土壤液化潛勢 | 同上，資料集 [28708](https://data.gov.tw/dataset/28708) | OGDL-Taiwan-1.0 | 2021 版 | 同上。**初級潛勢，不可用於個案設計**。本專案評分不計入液化 |
+| 實價登錄 | 內政部不動產交易實價查詢服務網 [批次開放下載](https://plvr.land.moi.gov.tw/DownloadOpenData)，資料集 [18703](https://data.gov.tw/dataset/18703)，歷史季別檔 | 下載頁標示 OGDL-Taiwan-1.0 | 近 4 季（114S4～115S3，交易日 2025-10-01～2026-09-30）與前一年同 4 季，下載日 2026-12-07 | 輸出行政區彙總與逐棟成交點位（不含交易編號、備註原文與完整地址），隨各城公開資料包一併提供；僅計入住宅交易，排除窗口外補登與異常單價；區樣本少於 30 筆標示「樣本少，僅供參考」 |
+| 行政區界 | 內政部國土測繪中心「鄉鎮市區界線（TWD97 經緯度）」，資料集 [7441](https://data.gov.tw/dataset/7441) | OGDL-Taiwan-1.0 | 114 年 3 月 18 日版（1140318） | 用於區界線、區均價著色與落點判定 |
+| 高壓電塔、變電所補漏、污水處理廠、垃圾掩埋場、瓦斯儲槽、納骨塔 | OpenStreetMap 貢獻者，經由 [Geofabrik](https://download.geofabrik.de/) 全臺 PBF 以 osmium 離線擷取（`power=tower`、`power=substation`、`man_made=wastewater_plant`、`landuse=landfill`、`man_made=storage_tank`＋名稱篩選、名稱篩選） | ODbL-1.0 | 2026-12-09 下載（檔案 `data/raw/osm/taiwan-latest.osm.pbf`；完整下載網址與 SHA-256 **未查到**） | 嫌惡設施圖層與扣分用。OSM 覆蓋不完整，缺漏不代表不存在；電塔登錄密度各地不一 |
+| 機場、矯正機關 | OpenStreetMap，由 Protomaps 底圖 `pois` 圖層 kind（`aerodrome`、`prison`）抽出 | ODbL-1.0 | 同底圖 `20261206` | 僅呈現，不計分 |
+| 公車站牌、醫院診所、超商超市市場、變電所、殯葬、焚化與廢棄物設施 | OpenStreetMap，由 Protomaps 底圖 `pois` 圖層抽出（不另外呼叫 Overpass 等服務） | ODbL-1.0 | 同底圖 `20261206` | 公車站牌以約 35 公尺格網去重。底圖只收錄 OSM 部分 POI，**覆蓋不完整** |
+| 加油站、加氣站 | 台灣中油，資料集 [6065](https://data.gov.tw/dataset/6065)（XML，座標）、[16834](https://data.gov.tw/dataset/16834)（JSON，門牌經門牌檔轉 WGS84），另補 OSM | OGDL-Taiwan-1.0（中油）、ODbL-1.0（OSM） | 2026-12-07 | 加氣站需門牌檔才能地理編碼，無門牌檔的城市收錄 0 站（加油站不受影響）。**非完整名單** |
+| YouBike 統一 feed | [YouBike](https://www.youbike.com.tw/) 官方站點資料 | 資產描述標示 OGDL-Taiwan-1.0 | 2026-12-08 | 桃園、臺中、臺南、高雄、新竹市、新竹縣共用；只取站點位置，**不使用即時車輛數** |
+| 淹水潛勢第三代情境 | 經濟部水利署，資料集 [25766](https://data.gov.tw/dataset/25766) | OGDL-Taiwan-1.0 | **SHP 尚未取得** | 目前只把情境與圖例文字寫入 manifest，圖層為 unavailable，未以其他資料冒充 |
+| 字型與圖示（執行時外部請求） | Protomaps 官方資產 `protomaps.github.io/basemaps-assets`（glyphs、`sprites/v4/light`） | SIL OFL 1.1、MIT | 執行時載入 | 目前瀏覽器會直接向該網址取字型與 sprite；正式版應自行託管並保留授權 |
+
+## 二、逐城來源
+
+實價登錄一律用 18703；區界一律用 7441；斷層與液化一律用地調所 WMS；底圖一律是 Protomaps `20261206` 的該城裁切。實價登錄原始檔代碼：臺北 `a`、臺中 `b`、基隆 `c`、臺南 `d`、高雄 `e`、新北 `f`、桃園 `h`、新竹縣 `j`、新竹市 `o`。
+
+| 城市 | 淹水 | 門牌（離線搜尋、逐棟成交座標） | 捷運 | YouBike | 公園 |
+| --- | --- | --- | --- | --- | --- |
+| 臺北 | 臺北市政府，資料集 [121550](https://data.gov.tw/dataset/121550)「降雨積水模擬圖」，經臺北市資料大平臺取 KML，112 年（2023）更新版，含 78.8／100／130 mm/h 三情境，下載日 2026-12-07；來源不顯示 15 公分以下積水，**僅供防救災，不可作土地使用管制判定** | 臺北市民政局，資料集 [155472](https://data.gov.tw/dataset/155472)，2026-12-02 版 | 臺北大眾捷運，資料集 [128428](https://data.gov.tw/dataset/128428)，280 點 | 臺北市交通局，資料集 [137993](https://data.gov.tw/dataset/137993)，1,826 點 | 臺北市公園路燈工程管理處，資料集 [128366](https://data.gov.tw/dataset/128366)，811 點 |
+| 新北 | 無（SHP 未取得，原因碼 `ntpc-flood-shp-not-downloaded`） | 新北市民政局，[data.ntpc.gov.tw](https://data.ntpc.gov.tw/api/datasets/d7b568ab-3819-40c8-a6e7-a6b199443101/csv)，版本 2026-12-08 | 128428 依新北邊界裁切，110 點；淡海、安坑輕軌無開放資料，未納入 | 新北市交通局，[data.ntpc.gov.tw](https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json)，1,632 站 | 新北市政府，[data.ntpc.gov.tw](https://data.ntpc.gov.tw/api/datasets/5fe3a136-29cc-4695-a17e-6636a32c3342/json)，以門牌地理編碼，收錄 256／1,047 筆（原始資料多為路段型或路口型地址） |
+| 桃園 | 無（原因碼 `taoyuan-flood-shp-not-downloaded`） | 桃園市民政局，資料集 [28619](https://data.gov.tw/dataset/28619)，115 年 10 月月快照，版本 20261209 | 桃園大眾捷運官方 XML（2018 年版，僅機場線，站位級約 100 m），標 degraded；綠線未收錄 | YouBike 統一 feed，752 站 | 桃園市政府（埤塘與特色公園，[data.tycg.gov.tw](https://data.tycg.gov.tw/)）精選 55 筆地理編碼並與 OSM 去重合併，669 處 |
+| 臺中 | 無 | **缺**：市府平臺連線失敗，資料集未取得（原因碼 `address-data-not-provided`） | **缺**：128428 不含臺中，官方座標僅 TDX 金鑰管道（`mrt-exits-tdx-pending`） | YouBike 統一 feed，1,860 站 | OSM，740 處 |
+| 臺南 | 無 | 臺南市民政局，資料集 [151937](https://data.gov.tw/dataset/151937)，114 年，版本 20261209；座標為參考點精度，非測量級 | 不適用（無營運捷運，`no-metro-system`） | YouBike 統一 feed，814 站 | 臺南市政府公園清單（2023 年；程式碼中資料集頁標示為 151937，與門牌資料集同號，**待核對**）地理編碼加 OSM，579 處（官方地址約 15% 含門牌號） |
+| 高雄 | 無 | **缺**：data.kcg.gov.tw 無法連線，資料集 177859 未取得 | **缺**：128428 於高雄收錄 0 筆，待 TDX | YouBike 統一 feed，1,528 站 | OSM，595 處（官方清單同在 data.kcg，未取得） |
+| 新竹市 | 無 | **缺**：存在性未確認，市府平臺無法連線 | 不適用 | YouBike 統一 feed（area 09、10 落市內者），210 站 | OSM，178 處 |
+| 新竹縣 | 無 | **缺**：縣府站無法連線 | 不適用 | YouBike 統一 feed，241 站 | OSM，225 處 |
+| 基隆 | 無 | **缺**：無官方門牌 bulk 檔，僅逐筆查詢介面 | 不適用 | 不適用（系統尚未開辦，`youbike-not-operating`） | OSM，84 處 |
+
+### 各城斷層與液化覆蓋（實測於 WMS）
+
+| 城市 | 斷層 | 斷層敏感區 | 液化 |
+| --- | --- | --- | --- |
+| 臺北 | 可用 | degraded：目前沒有公告山腳斷層的地質敏感區 | 可用 |
+| 新北 | 可用 | degraded：同為未公告山腳斷層（覆蓋 0%） | 可用（覆蓋約 77.4%） |
+| 桃園 | 可用 | degraded：境內覆蓋 0%（`taoyuan-no-designated-zone`） | 可用 |
+| 臺中 | 可用 | 可用（車籠埔，覆蓋約 4.74%） | 可用 |
+| 臺南 | 可用 | 可用 | 可用 |
+| 高雄 | 可用 | 可用（覆蓋約 0.13%） | 可用 |
+| 新竹市 | 可用 | 可用 | 可用 |
+| 新竹縣 | 可用 | 可用 | 可用 |
+| 基隆 | degraded：WMS 於基隆境內空白，崁腳斷層未描繪（`keelung-kanjiao-fault-not-mapped`），**不代表當地無活動斷層** | 可用 | 可用（覆蓋約 5.92%） |
+
+「可用」表示 manifest 標示 available；未列覆蓋率者，來源紀錄未逐城寫出數值。
+
+## 三、評估後暫不採用
+
+| 資料 | 原因 |
+| --- | --- |
+| 內政部 152928「查詢鄰避設施」 | 下載到的只有 API 說明，沒有設施清單 |
+| 8817 土壤及地下水污染場址 | 需金鑰（`docs/dev-log/2026-12-09/poi-icons-nimby-expansion.md`） |
+| 168341 健保署特約醫療院所 | 原因待補（`docs/research/poi-survey.md` 未留逐項紀錄）；醫療改用 OSM |
+| 臺北市公車站牌 GetStop.gz | 授權未證實；公車改用 OSM |
+| TGOS、測繪成果 | 有償，未採用 |
+| 基地台、特種行業、凶宅與輻射屋清冊 | 無合法公開座標資料，於 manifest `excludedCategories` 揭露 |
+| 寺廟／宮廟 | 待 `nimby-facilities-expansion` 決策，目前未納入 |
+| 環境部、國土署、矯正署、民航局官方清冊 | 尚未取得，嫌惡設施目前以 OSM 為主 |
+
+## 四、臺北原始檔 SHA-256（重現與核對）
+
+| 檔案 | SHA-256 |
+| --- | --- |
+| 淹水 78.8 mm/h KML | `57678962de4940b705778958a0bb9702b99613e108164a2daf22e33b8a3cfbea` |
+| 淹水 100 mm/h KML | `7371234d7277fe321167f61282ad602cd52012bb2f81c26e8ecdd60c3ac527d7` |
+| 淹水 130 mm/h KML | `d3035877420759139b1cbc8f0ab16db795558224e95ca4fc871baef870ba2725` |
+| 實價登錄 115S3 | `290dd64e55b81cb7f8011b0433df5b7029ca87a3c77cb4b6d0c503831d2dc6e7` |
+| 實價登錄 115S2 | `6b4c148bad106a235dddf214001d605ff9ffa45ac50561f7125c6d7fa795d4da` |
+| 實價登錄 115S1 | `8d0bfbaea4fe56d7aa9876b8d587d51d6f69f3419ba1d4e5bab59ec198fe9fe2` |
+| 實價登錄 114S4 | `68315c006fa367834eaacf032ceccb22a114fc8798d87b8dac23cf5eb64030ab` |
+| 實價登錄 114S3 | `a3b3b51c7cdc9b9790a51a78f232fb3875ca5e1ff2f12a32644109dd4ba962bc` |
+| 實價登錄 114S2 | `9562aa1e268bb13698a3118bfaae366edf4499745a637456a953584e5ed2a23c` |
+| 實價登錄 114S1 | `c541074f34f4c5ecde81e4926823d664a9eb9d09c2b020ba7179604c88bdeb2a` |
+| 實價登錄 113S4 | `4bb63c1858d5bc6f821280a7d7dfa81b6daefa610e5dc47cb7f4fb53e330b913` |
+| 捷運出入口 128428 CSV | `134d8488c240fb23e04535db6a94da73006f890c83617eeedaa9b26c9f120015` |
+| YouBike 137993 JSON | `b25a9b6f023669bdc8dc7525d5e841dd18c93109619d4528556fd2cfed4dfcd4` |
+| 臺北市公園 128366 JSON | `4302e2c01fb7359846cd1337276ddb690524909b6d8a654d4043aa4ecbdcd5a8` |
+| 中油加油站 6065 XML | `9e792fb9eeae6b668c6a1a7e82dc6d41dea37f34b1e1697f3034139609f5d249` |
+| 中油加氣站 16834 JSON | `e1f3d89bc479ccfa5596639c607b7b0f2d66d4b9655b8124d2772fe99ba3a6d3` |
+| 臺北市門牌位置 20261202 CSV | `d9f15cd5e77e19bd21dea5e87876fc140a48248b68c987ce565806effce42beb` |
+| 鄉鎮市區界線 1140318 ZIP | `c5dc6c0f9a8cc1aad6758a0a6fb81b203718b37f42c5aa8e684262ca24a7d9dd` |
+| 臺北底圖 z15 PMTiles | `afc02c4eeb79380e6f24f43e9be7f1ce23f5c414b5f88d78b8ba85e094eb06a0` |
+
+其他城市的原始檔雜湊目前沒有逐檔紀錄（**未查到**）。
+
+## 五、公開資料包雜湊
+
+九市公開資料包的 SHA-256 與大小以 [`release.json`](../release.json) 的 `cities[].publicBundle` 為唯一權威值，本文件不重抄。`docs/dev-log/2026-12-09/multi-city-rollout-seven-cities.md` 內的舊雜湊已因嫌惡設施補齊與電塔輕級距重組而過時，**請勿引用**。
