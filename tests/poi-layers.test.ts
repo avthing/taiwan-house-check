@@ -31,10 +31,10 @@ describe('POI 公共設施圖層工具與圖例', () => {
     expect(sanitizeFacilityName(input, '公共設施')).toBe(expected);
   });
 
-  it('POI_ICON_DEFS 涵蓋全部 24 種不重複子類別且兼具形狀與符號標記', () => {
-    expect(POI_ICON_DEFS).toHaveLength(24);
+  it('POI_ICON_DEFS 涵蓋全部 25 種不重複子類別且兼具形狀與符號標記', () => {
+    expect(POI_ICON_DEFS).toHaveLength(25);
     const keys = new Set(POI_ICON_DEFS.map((d) => d.key));
-    expect(keys.size).toBe(24);
+    expect(keys.size).toBe(25);
     for (const def of POI_ICON_DEFS) {
       expect(def.symbol.length).toBeGreaterThan(0);
       expect(def.shape.length).toBeGreaterThan(0);
@@ -92,7 +92,7 @@ describe('POI 公共設施圖層工具與圖例', () => {
     const legend = getLayerLegend('poi-nimby-facilities');
     expect(legend?.items.map((item) => item.iconKey)).toEqual([
       'substation', 'power-tower', 'funeral', 'columbarium', 'waste',
-      'landfill', 'wastewater', 'gas-storage', 'prison', 'airport',
+      'landfill', 'wastewater', 'gas-storage', 'temple', 'prison', 'airport',
     ]);
   });
 

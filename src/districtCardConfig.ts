@@ -36,6 +36,8 @@ export type DistrictCardData = {
   isFiltered?: boolean;
   /** 行政區環境參考分數平均（逐棟評分彙總；無評分資料時為 null）。 */
   scoreTotal?: number | null;
+  /** 列入寺廟／宮廟扣分時的行政區平均總分（預算雙分數；前端依使用者設定切換顯示）。 */
+  scoreTotalWithTemple?: number | null;
   /** 行政區各面向平均得分與扣分。 */
   scoreTransit?: number | null;
   scoreLiving?: number | null;
@@ -43,6 +45,8 @@ export type DistrictCardData = {
   scorePark?: number | null;
   hazardDeduction?: number | null;
   nimbyDeduction?: number | null;
+  /** 列入寺廟／宮廟扣分時的行政區平均嫌惡扣分。 */
+  nimbyDeductionWithTemple?: number | null;
   /** 參與評分平均的建物棟數。 */
   scoredBuildingCount?: number;
 };

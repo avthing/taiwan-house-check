@@ -11,7 +11,7 @@ import type {
   BuildingPointProperties,
   PriceDisplayMode,
 } from './buildingPointsTypes';
-import { formatLivabilityTooltipSummary } from './livabilityScore';
+import { applyTempleNimbyPreference, formatLivabilityTooltipSummary } from './livabilityScore';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -73,6 +73,7 @@ export function createBuildingMarkerElement(
   mode: PriceDisplayMode,
   callbacks: {
     showScore?: boolean;
+    includeTempleNimby?: boolean;
     onClick: (props: BuildingPointProperties) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
@@ -148,7 +149,7 @@ export function createBuildingMarkerElement(
     tooltip.append(tipSpecial);
   }
   button.append(tooltip);
-  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false);
+  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false, callbacks.includeTempleNimby ?? false);
 
   wrapper.append(button);
 
@@ -176,11 +177,12 @@ export function createBuildingMarkerElement(
   return { wrapper, button };
 }
 
-/** 更新價格標籤 Tooltip 內的環境參考分數區塊（依評分模式顯示或隱藏）。 */
+/** 更新價格標籤 Tooltip 內的環境參考分數區塊（依評分模式顯示或隱藏；分數依寺廟計分偏好切換）。 */
 export function updateBuildingMarkerTooltipScore(
   button: HTMLButtonElement,
   props: BuildingPointProperties,
   showScore: boolean,
+  includeTempleNimby = false,
 ): void {
   const tooltip = button.querySelector<HTMLElement>('.building-marker-tooltip');
   if (!tooltip) return;
@@ -188,7 +190,7 @@ export function updateBuildingMarkerTooltipScore(
   if (existing) existing.remove();
   if (!showScore || !props.livability) return;
 
-  const summary = formatLivabilityTooltipSummary(props.livability);
+  const summary = formatLivabilityTooltipSummary(applyTempleNimbyPreference(props.livability, includeTempleNimby));
   const block = document.createElement('span');
   block.className = 'building-tooltip-score-block';
 
@@ -216,6 +218,7 @@ export function createBuildingPricePillElement(
   mode: PriceDisplayMode,
   callbacks: {
     showScore?: boolean;
+    includeTempleNimby?: boolean;
     onClick: (props: BuildingPointProperties) => void;
     onHover?: (props: BuildingPointProperties | null) => void;
   },
@@ -282,7 +285,7 @@ export function createBuildingPricePillElement(
     tooltip.append(tipSpecial);
   }
   button.append(tooltip);
-  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false);
+  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false, callbacks.includeTempleNimby ?? false);
 
   wrapper.append(button);
 

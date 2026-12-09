@@ -19,13 +19,15 @@ export type BuildingPriceDetailProps = {
   period?: string | null;
   priceFilter?: PriceFilterState | null;
   showScore?: boolean;
+  /** 使用者設定：寺廟／宮廟是否列入嫌惡設施計分（傳給評分面板切換顯示分數）。 */
+  includeTempleNimby?: boolean;
   /** 專注模式圈內設施統計（undefined＝不顯示此區塊；null＝計算中；陣列＝各 POI 類別累計數量）。 */
   poiSummary?: PoiRadiusSummary[] | null;
   onClose: () => void;
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, poiSummary, onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, poiSummary, onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -180,7 +182,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
         </div>
       )}
 
-      {showScore && building.livability && <LivabilityScorePanel score={building.livability} />}
+      {showScore && building.livability && <LivabilityScorePanel score={building.livability} includeTempleNimby={includeTempleNimby} />}
 
       <div className="building-detail-table-wrap" tabIndex={0} aria-label="成交明細表格捲動區">
         <table className="building-detail-table">

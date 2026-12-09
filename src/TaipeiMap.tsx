@@ -21,8 +21,10 @@ import {
 import type { LocationScorer } from './locationScore';
 import { findDistrictAtPoint } from './locationMeasure';
 import type { BoundaryFeatureCollection } from './locationMeasure';
-import { formatLivabilityTooltipSummary } from './livabilityScore';
+import { applyTempleNimbyPreference, formatLivabilityTooltipSummary } from './livabilityScore';
 import type { BuildingLivabilityScore } from './livabilityScore';
+import { SettingsPanel } from './SettingsPanel';
+import { useIncludeTempleNimby } from './scoringPreferences';
 import {
   AGE_TIER_MAP,
   BUILDING_CATEGORY_MAP,
@@ -300,6 +302,11 @@ export function TaipeiMap() {
   const scoreModeEnabled = enabledLayerIds.has('district-score');
   const scoreModeEnabledRef = useRef(scoreModeEnabled);
   scoreModeEnabledRef.current = scoreModeEnabled;
+  // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，存 localStorage；預設不列入）
+  const [includeTempleNimby, setIncludeTempleNimby] = useIncludeTempleNimby();
+  const includeTempleNimbyRef = useRef(includeTempleNimby);
+  includeTempleNimbyRef.current = includeTempleNimby;
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
   const trackedLayerIds = useMemo(
@@ -486,12 +493,14 @@ export function TaipeiMap() {
             labelLat: p.labelLat,
             bbox: Array.isArray(p.bbox) && p.bbox.length === 4 ? (p.bbox as [number, number, number, number]) : [p.labelLng - 0.02, p.labelLat - 0.02, p.labelLng + 0.02, p.labelLat + 0.02],
             scoreTotal: typeof p.scoreTotal === 'number' ? p.scoreTotal : null,
+            scoreTotalWithTemple: typeof p.scoreTotalWithTemple === 'number' ? p.scoreTotalWithTemple : null,
             scoreTransit: typeof p.scoreTransit === 'number' ? p.scoreTransit : null,
             scoreLiving: typeof p.scoreLiving === 'number' ? p.scoreLiving : null,
             scoreMedical: typeof p.scoreMedical === 'number' ? p.scoreMedical : null,
             scorePark: typeof p.scorePark === 'number' ? p.scorePark : null,
             hazardDeduction: typeof p.hazardDeduction === 'number' ? p.hazardDeduction : null,
             nimbyDeduction: typeof p.nimbyDeduction === 'number' ? p.nimbyDeduction : null,
+            nimbyDeductionWithTemple: typeof p.nimbyDeductionWithTemple === 'number' ? p.nimbyDeductionWithTemple : null,
             scoredBuildingCount: typeof p.scoredBuildingCount === 'number' ? p.scoredBuildingCount : 0,
           });
         }
@@ -620,6 +629,22 @@ export function TaipeiMap() {
     if (!filterActive) return districtCards;
     return recomputeFilteredDistrictCards(districtCards, allLoadedFeatures, priceFilter);
   }, [filterActive, districtCards, allLoadedFeatures, priceFilter]);
+
+  // 依寺廟計分偏好切換行政區卡片顯示的分數欄位（建置端已預算雙分數，此處僅換顯示值）
+  const effectiveDistrictCards = useMemo(() => {
+    if (!includeTempleNimby) return displayedDistrictCards;
+    return displayedDistrictCards.map((card) => (
+      typeof card.scoreTotalWithTemple === 'number'
+        ? {
+          ...card,
+          scoreTotal: card.scoreTotalWithTemple,
+          nimbyDeduction: typeof card.nimbyDeductionWithTemple === 'number'
+            ? card.nimbyDeductionWithTemple
+            : card.nimbyDeduction,
+        }
+        : card
+    ));
+  }, [displayedDistrictCards, includeTempleNimby]);
 
   function handlePriceFilterChange(next: PriceFilterState) {
     setPriceFilter(next);
@@ -1132,7 +1157,7 @@ export function TaipeiMap() {
         if (existing) {
           existing.props = feature.properties;
           updateBuildingMarkerLabel(existing.button, feature.properties, priceDisplayModeRef.current);
-          updateBuildingMarkerTooltipScore(existing.button, feature.properties, scoreModeEnabledRef.current);
+          updateBuildingMarkerTooltipScore(existing.button, feature.properties, scoreModeEnabledRef.current, includeTempleNimbyRef.current);
           const badgeEl = existing.button.querySelector<HTMLElement>('.building-marker-badge');
           if (feature.properties.count > 1) {
             if (badgeEl) badgeEl.textContent = `×${feature.properties.count}`;
@@ -1146,6 +1171,7 @@ export function TaipeiMap() {
           priceDisplayModeRef.current,
           {
             showScore: scoreModeEnabledRef.current,
+            includeTempleNimby: includeTempleNimbyRef.current,
             onClick: (props) => {
               if (locationModeArmedRef.current) return; // 位置評分模式：標籤點擊不開建物明細
               const raw = rawBuildingByIdRef.current.get(props.id) ?? props;
@@ -1684,13 +1710,13 @@ export function TaipeiMap() {
     for (const item of districtMarkersRef.current) item.marker.remove();
     districtMarkersRef.current = [];
 
-    if (!enabledLayerIds.has('district-price') || displayedDistrictCards.length === 0) return;
+    if (!enabledLayerIds.has('district-price') || effectiveDistrictCards.length === 0) return;
 
     const currentZoom = typeof instance.getZoom === 'function' ? instance.getZoom() : taipeiZoom;
     const initialFaded = currentZoom < DISTRICT_CARD_MIN_ZOOM || currentZoom >= DISTRICT_CARD_MAX_ZOOM;
 
     const created: { marker: Marker; button: HTMLButtonElement; district: string }[] = [];
-    for (const cardData of displayedDistrictCards) {
+    for (const cardData of effectiveDistrictCards) {
       const { wrapper, button } = createDistrictMarkerElement(cardData, {
         showScore: scoreModeEnabled,
         onHoverStart: (district) => setHoveredDistrict(district),
@@ -1720,14 +1746,14 @@ export function TaipeiMap() {
       for (const item of districtMarkersRef.current) item.marker.remove();
       districtMarkersRef.current = [];
     };
-  }, [displayedDistrictCards, enabledLayerIds, mapReadyTick, scoreModeEnabled]);
+  }, [effectiveDistrictCards, enabledLayerIds, mapReadyTick, scoreModeEnabled]);
 
-  // 評分模式切換時同步既有價格標籤的滑過評分提示
+  // 評分模式或寺廟計分偏好切換時同步既有價格標籤的滑過評分提示
   useEffect(() => {
     for (const item of buildingMarkersRef.current.values()) {
-      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled);
+      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled, includeTempleNimby);
     }
-  }, [scoreModeEnabled]);
+  }, [scoreModeEnabled, includeTempleNimby]);
 
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
@@ -2168,7 +2194,28 @@ export function TaipeiMap() {
             roadsIndexUrl={roadsIndexUrl}
             onSelectCandidate={handleSelectAddressCandidate}
           />
+          <button
+            type="button"
+            className="settings-gear-btn"
+            aria-label="設定"
+            title="設定"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <path
+                fill="currentColor"
+                d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58ZM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2Z"
+              />
+            </svg>
+          </button>
         </div>
+
+        <SettingsPanel
+          open={settingsOpen}
+          includeTempleNimby={includeTempleNimby}
+          onIncludeTempleNimbyChange={setIncludeTempleNimby}
+          onClose={() => setSettingsOpen(false)}
+        />
 
         <ActiveFilterBar
           filter={priceFilter}
@@ -2201,7 +2248,9 @@ export function TaipeiMap() {
               <span className="building-tooltip-special">※ 特殊交易，可能偏離市價</span>
             )}
             {scoreModeEnabled && hoveredWebglTooltip.props.livability && (() => {
-              const summary = formatLivabilityTooltipSummary(hoveredWebglTooltip.props.livability);
+              const summary = formatLivabilityTooltipSummary(
+                applyTempleNimbyPreference(hoveredWebglTooltip.props.livability, includeTempleNimby),
+              );
               return (
                 <span className="building-tooltip-score-block">
                   <span className="building-tooltip-score-head">{summary.headline}</span>
@@ -2250,6 +2299,7 @@ export function TaipeiMap() {
           period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
           priceFilter={priceFilter}
           showScore={scoreModeEnabled}
+          includeTempleNimby={includeTempleNimby}
           poiSummary={focusPoiSummary}
           onClose={() => setSelectedBuilding(null)}
         />
@@ -2259,6 +2309,7 @@ export function TaipeiMap() {
           district={locationDistrict}
           status={locationStatus}
           score={locationScore}
+          includeTempleNimby={includeTempleNimby}
           poiSummary={locationPoiSummary}
           onClose={closeLocationScore}
         />

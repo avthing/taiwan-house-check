@@ -200,7 +200,7 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
       };
     case 'poi-nimby-facilities':
       return {
-        note: 'zoom ≥ 13 起依子類別顯示專屬圖示；機場與矯正機關僅呈現、不計入評分扣分；基地台與特種行業無公開座標資料，未收錄',
+        note: 'zoom ≥ 13 起依子類別顯示專屬圖示；機場與矯正機關僅呈現、不計入評分扣分；寺廟／宮廟一律顯示，是否列入嫌惡計分由設定頁決定（預設不列入）；基地台與特種行業無公開座標資料，未收錄',
         items: [
           { label: '變電所', color: '#b45309', iconKey: 'substation' },
           { label: '高壓電塔', color: '#ca8a04', iconKey: 'power-tower' },
@@ -210,6 +210,7 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
           { label: '垃圾掩埋場', color: '#78350f', iconKey: 'landfill' },
           { label: '污水處理廠', color: '#0e7490', iconKey: 'wastewater' },
           { label: '瓦斯儲槽／整壓站', color: '#6d28d9', iconKey: 'gas-storage' },
+          { label: '寺廟／宮廟（計分由設定決定）', color: '#881337', iconKey: 'temple' },
           { label: '矯正機關（不計分）', color: '#374151', iconKey: 'prison' },
           { label: '機場（不計分）', color: '#075985', iconKey: 'airport' },
         ],

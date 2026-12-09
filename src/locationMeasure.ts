@@ -10,6 +10,7 @@
  * 本模組全部為純函式／純資料結構，不相依 DOM、fetch 或檔案系統，可獨立測試。
  */
 import {
+  NIMBY_TEMPLE_SUBCATEGORY,
   NIMBY_TOWER_SUBCATEGORY,
   floodDeduction,
 } from './livabilityScore';
@@ -224,7 +225,8 @@ export type LocationMeasurer = {
 /**
  * 建立量測器：與原建置端 loadLivabilityContext＋measureBuilding 完全相同的格網組成與量測規則。
  * 計分範圍依 nimby-facilities-expansion spec 決策 1 方案 A：機場與矯正機關僅呈現不計分；
- * 高壓電塔拆為輕級距組，其餘計分設施為標準組（分組公式在 livabilityScore.ts）。
+ * 高壓電塔拆為輕級距組，寺廟／宮廟另拆一組（同輕級距、預設不列入扣分，由使用者設定決定），
+ * 其餘計分設施為標準組（分組公式在 livabilityScore.ts）。
  */
 export function createLocationMeasurer(input: LocationMeasureInput): LocationMeasurer {
   const mrtGrid = new PoiGrid(input.mrt.points);
@@ -237,11 +239,17 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
     [
       ...input.fuel.points,
       ...input.nimbyFacilities.points.filter((p) => !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory)),
-    ].filter((p) => p.subcategory !== NIMBY_TOWER_SUBCATEGORY),
+    ].filter((p) => p.subcategory !== NIMBY_TOWER_SUBCATEGORY && p.subcategory !== NIMBY_TEMPLE_SUBCATEGORY),
   );
   const nimbyTowerGrid = new PoiGrid(
     input.nimbyFacilities.points.filter(
       (p) => p.subcategory === NIMBY_TOWER_SUBCATEGORY && !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory),
+    ),
+  );
+  // 寺廟／宮廟獨立成組：永遠量測最近距離，但是否列入扣分由使用者設定決定（預設不列入）。
+  const nimbyTempleGrid = new PoiGrid(
+    input.nimbyFacilities.points.filter(
+      (p) => p.subcategory === NIMBY_TEMPLE_SUBCATEGORY && !NIMBY_DISPLAY_ONLY_SUBCATEGORIES.has(p.subcategory),
     ),
   );
   const floodIndexes: FloodPolygonIndex[] = [];
@@ -271,10 +279,14 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
     const parkCount800 = parkGrid.countWithin(lng, lat, 800);
     const nimbyStd = nimbyGrid.nearest(lng, lat);
     const nimbyTower = nimbyTowerGrid.nearest(lng, lat);
-    // 整體最近設施（顯示用）取兩組中較近者；分組距離另存供分組級距計算。
-    const nimby = nimbyStd && nimbyTower
-      ? (nimbyStd.distanceM <= nimbyTower.distanceM ? nimbyStd : nimbyTower)
-      : (nimbyStd ?? nimbyTower);
+    const nimbyTemple = nimbyTempleGrid.nearest(lng, lat);
+    // 整體最近設施（顯示用）取三組中最近者；分組距離另存供分組級距計算。
+    const nimbyCandidates = [nimbyStd, nimbyTower, nimbyTemple].filter(
+      (c): c is NonNullable<typeof c> => c !== null,
+    );
+    const nimby = nimbyCandidates.length > 0
+      ? nimbyCandidates.reduce((a, b) => (a.distanceM <= b.distanceM ? a : b))
+      : null;
 
     // 淹水：逐情境取命中之最深級別，換算扣分後取最嚴重一筆（不累加）
     let worst: { scenario: string; depthLevel: string; minDepthCm: number; deduction: number } | null = null;
@@ -342,6 +354,7 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
         distanceM: nimby ? Math.round(nimby.distanceM) : null,
         standardDistanceM: nimbyStd ? Math.round(nimbyStd.distanceM) : null,
         towerDistanceM: nimbyTower ? Math.round(nimbyTower.distanceM) : null,
+        templeDistanceM: nimbyTemple ? Math.round(nimbyTemple.distanceM) : null,
         deduction: 0, // 由 buildLivabilityScore 依分組距離重算
       },
     };
