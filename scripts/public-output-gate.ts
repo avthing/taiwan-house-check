@@ -58,6 +58,11 @@ export const DEFAULT_ALLOWED_PROPERTY_FIELDS = new Set([
   'district',
   'level',
   'riskLevel',
+  // 自然災害分級圖層公開去識別欄位（#14 四災進評分；皆為分級／版本詮釋資料，無門牌或個人資訊）
+  'risk', // 土石流 hazard-debrisflow.geojson：high／medium／low（計分與圖層著色皆讀此欄）
+  'type', // 活動斷層 hazard-fault.geojson：斷層分類
+  'year', // 土壤液化 hazard-liquefaction.geojson：圖元資料年度（2021／2026）
+  'kind', // 地質敏感區 hazard-sensitive.geojson：圖層種類識別
   'value',
   'unit',
   'updatedAt',

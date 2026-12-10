@@ -89,6 +89,30 @@ describe('公開資料輸出閘門（2.3）', () => {
     expect(report.approvedFiles.sort()).toEqual(['manifest.json', 'parks.geojson']);
   });
 
+  it('自然災害分級圖層欄位（risk／type／year／kind）通過驗證', async () => {
+    const publishDir = path.join(tmpRoot, 'publish');
+    await mkdir(publishDir, { recursive: true });
+    await writeFile(path.join(publishDir, 'manifest.json'), JSON.stringify(validManifest()));
+    const featureCollection = (properties: Record<string, unknown>) => ({
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [[[121.5, 25.0], [121.6, 25.0], [121.6, 25.1], [121.5, 25.1], [121.5, 25.0]]] },
+        properties,
+      }],
+    });
+    // 與 scripts/convert-hazard-layers.ts 實際產出同形：皆為分級／版本詮釋資料，無門牌或個人資訊
+    await writeFile(path.join(publishDir, 'hazard-debrisflow.geojson'), JSON.stringify(featureCollection({ risk: 'high' })));
+    await writeFile(path.join(publishDir, 'hazard-fault.geojson'), JSON.stringify(featureCollection({ name: '車籠埔斷層', type: '第一類活動斷層' })));
+    await writeFile(path.join(publishDir, 'hazard-liquefaction.geojson'), JSON.stringify(featureCollection({ level: 'high', year: '2026' })));
+    await writeFile(path.join(publishDir, 'hazard-sensitive.geojson'), JSON.stringify(featureCollection({ kind: 'landslide-sensitive' })));
+
+    const report = await validatePublicOutputDirectory(publishDir);
+    expect(report.ok).toBe(true);
+    expect(report.violationCodes).toEqual([]);
+    expect(report.checkedFiles).toBe(5);
+  });
+
   describe('原始路徑與路徑逃逸拒收', () => {
     it('指向 data/raw 路徑直接拒收', async () => {
       const rawDir = path.join(tmpRoot, 'data', 'raw', 'moi', 'v1');
