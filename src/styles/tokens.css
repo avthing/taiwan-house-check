@@ -1,0 +1,212 @@
+/**
+ * 設計 token：三層結構（primitive／semantic／component）。
+ *
+ * - primitive：中性色階、品牌色、間距、字體、圓角、陰影、動畫時長。
+ *   數值取自現有外觀（bb01b96），抽離時不改變任何計算後樣式。
+ * - semantic：語意名稱（surface-panel、text-muted、border-subtle、
+ *   focus-ring、status-warning 等），淺色／深色在此層對應。
+ * - component：workspace-width、inspector-width、map-control-size、
+ *   必要的 z-index。
+ *
+ * 視覺方向：A 測繪圖紙風（Barry 2026-12-10 拍板），以
+ * `[data-theme="survey-a"]` 覆寫 semantic 層；深色底圖只備 token
+ *（`[data-theme="dark"]`），本輪不啟用。兩個主題區塊目前只在
+ * BuildingPriceDetail 的決策標頭做視覺驗證時套用（見該元件的
+ * CSS Module），其餘介面維持現有外觀。
+ *
+ * 舊變數名（--surface、--line、--muted、--focus、--accent、--danger、
+ * --warn、--map、--up、--down、--rail-width、--drawer-width）保留為
+ * semantic 層的 alias，供尚未遷移的 styles.css 規則繼續使用；
+ * 新程式碼請用 semantic 層名稱。
+ */
+
+:root {
+  /* 繼承給全文件：字體、文字色、畫布底色（原 styles.css :root 的三行）。 */
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background: var(--map-background);
+
+  /* ---------- primitive：中性色階（現有外觀的青綠墨色系） ---------- */
+  --color-neutral-0: #ffffff;
+  --color-neutral-50: #f2f7f6;
+  --color-neutral-100: #e4efed;
+  --color-neutral-200: #c7d9d6;
+  --color-neutral-500: #526a6f;
+  --color-neutral-700: #153b43;
+
+  /* ---------- primitive：品牌色（現有外觀） ---------- */
+  --color-brand: #0284c7;
+  --color-brand-deep: #00695c;
+  --color-danger: #b71c1c;
+  --color-warn: #8d5b00;
+  --color-price-up: #c62828;
+  --color-price-down: #1565c0;
+
+  /* ---------- primitive：間距（4／8／12／16／24／32px） ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* ---------- primitive：字體 ---------- */
+  --font-ui: system-ui, "Microsoft JhengHei", sans-serif;
+  --font-num: system-ui, "Microsoft JhengHei", sans-serif;
+  --font-size-xs: 0.72rem;
+  --font-size-sm: 0.78rem;
+  --font-size-md: 0.85rem;
+  --font-size-lg: 0.95rem;
+  --font-size-xl: 1rem;
+  --line-height-tight: 1.25;
+  --line-height-base: 1.5;
+
+  /* ---------- primitive：圓角 ---------- */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-pill: 999px;
+
+  /* ---------- primitive：陰影 ---------- */
+  --shadow-sm: 0 3px 12px rgba(21, 59, 67, 0.12);
+  --shadow-md: 6px 0 24px rgba(21, 59, 67, 0.14);
+  --shadow-lg: 0 8px 24px rgba(21, 59, 67, 0.18);
+
+  /* ---------- primitive：動畫時長（現有規則使用的數值） ---------- */
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+
+  /* ---------- semantic：淺色（現有外觀） ---------- */
+  --surface-panel: var(--color-neutral-0);
+  --surface-muted: var(--color-neutral-50);
+  --surface-sunk: var(--color-neutral-100);
+  --map-background: var(--color-neutral-100);
+  --text-primary: var(--color-neutral-700);
+  --text-muted: var(--color-neutral-500);
+  --border-subtle: var(--color-neutral-200);
+  --focus-ring: var(--color-brand-deep);
+  --accent: var(--color-brand);
+  --status-danger: var(--color-danger);
+  --status-warning: var(--color-warn);
+  --status-good: var(--color-brand-deep);
+  --price-up: var(--color-price-up);
+  --price-down: var(--color-price-down);
+
+  /* ---------- semantic：舊變數名 alias（相容 styles.css 既有規則） ---------- */
+  --surface: var(--surface-panel);
+  --line: var(--border-subtle);
+  --map: var(--map-background);
+  --focus: var(--focus-ring);
+  --muted: var(--text-muted);
+  --danger: var(--status-danger);
+  --warn: var(--status-warning);
+  --up: var(--price-up);
+  --down: var(--price-down);
+
+  /* ---------- component：尺寸與層級（現有數值） ---------- */
+  --rail-width: 68px;
+  --drawer-width: 340px;
+  --workspace-width: var(--drawer-width);
+  --inspector-width: 400px;
+  --map-control-size: 29px;
+  --z-map-overlay: 5;
+  --z-floating: 10;
+  --z-drawer: 11;
+  --z-panel: 20;
+  --z-modal: 60;
+}
+
+/**
+ * A 測繪圖紙風（ui-draft 方向 A，Barry 2026-12-10 拍板）：
+ * 群青墨藍 #1E3A5F、陶土紅 #C2412D、暖紙白 #F7F6F2、面板 6px／控制項 4px
+ * 圓角、IBM Plex Mono 數字字體、Noto Sans TC 中文、1.5px 等寬線性圖示。
+ * 只換 token，不動版面骨架；套用時在目標子樹設 data-theme="survey-a"。
+ */
+[data-theme="survey-a"] {
+  --color-neutral-0: #ffffff;
+  --color-neutral-50: #f0eee8;
+  --color-neutral-100: #f7f6f2;
+  --color-neutral-200: #e2e0d8;
+  --color-neutral-500: #6b6f76;
+  --color-neutral-700: #1c1f24;
+  --color-brand: #1e3a5f;
+  --color-brand-deep: #1e3a5f;
+  --color-danger: #c2412d;
+  --color-warn: #b7791f;
+  --color-price-up: #c2412d;
+  --color-price-down: #1e3a5f;
+  --font-ui: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-num: "IBM Plex Mono", "Noto Sans TC", monospace;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --surface-panel: #ffffff;
+  --surface-muted: #f0eee8;
+  --surface-sunk: #f0eee8;
+  --map-background: #f7f6f2;
+  --text-primary: #1c1f24;
+  --text-muted: #6b6f76;
+  --border-subtle: #e2e0d8;
+  --focus-ring: #1e3a5f;
+  --accent: #1e3a5f;
+  --status-danger: #c2412d;
+  --status-warning: #b7791f;
+  --status-good: #2a7b6f;
+  --price-up: #c2412d;
+  --price-down: #1e3a5f;
+  --surface: var(--surface-panel);
+  --line: var(--border-subtle);
+  --map: var(--map-background);
+  --focus: var(--focus-ring);
+  --muted: var(--text-muted);
+  --danger: var(--status-danger);
+  --warn: var(--status-warning);
+  --up: var(--price-up);
+  --down: var(--price-down);
+}
+
+/**
+ * 深色底圖 token（ui-draft 方向 A 深色版），本輪只備好、不啟用。
+ * 底圖 sprite 固定 light、淹水疊圖色寫在 MapLibre paint 內，
+ * 啟用深色底圖需另行處理這兩處（見 Phase 1 回報）。
+ */
+[data-theme="dark"] {
+  --color-neutral-0: #1e232b;
+  --color-neutral-50: #181c22;
+  --color-neutral-100: #14171c;
+  --color-neutral-200: #2e343d;
+  --color-neutral-500: #98a0aa;
+  --color-neutral-700: #e8eaed;
+  --color-brand: #7fa6d6;
+  --color-brand-deep: #7fa6d6;
+  --color-danger: #e0705d;
+  --color-warn: #d9a24a;
+  --color-price-up: #e0705d;
+  --color-price-down: #7fa6d6;
+  --surface-panel: #1e232b;
+  --surface-muted: #181c22;
+  --surface-sunk: #181c22;
+  --map-background: #14171c;
+  --text-primary: #e8eaed;
+  --text-muted: #98a0aa;
+  --border-subtle: #2e343d;
+  --focus-ring: #7fa6d6;
+  --accent: #7fa6d6;
+  --status-danger: #e0705d;
+  --status-warning: #d9a24a;
+  --status-good: #5fb5a4;
+  --price-up: #e0705d;
+  --price-down: #7fa6d6;
+  --surface: var(--surface-panel);
+  --line: var(--border-subtle);
+  --map: var(--map-background);
+  --focus: var(--focus-ring);
+  --muted: var(--text-muted);
+  --danger: var(--status-danger);
+  --warn: var(--status-warning);
+  --up: var(--price-up);
+  --down: var(--price-down);
+}

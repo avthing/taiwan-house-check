@@ -18,6 +18,8 @@ export const DRAWER_CATEGORY_STORAGE_KEY = 'taiwan-house-check.activeCategory';
 
 export type DistrictCardData = {
   district: string;
+  /** 所屬縣市名（用於 aria-label 等顯示；未提供時 buildDistrictAriaLabel 回退為臺北市）。 */
+  cityName?: string;
   avgPricePerPing: number | null;
   avgPriceWanPerPing: number | null;
   sampleCount: number;

@@ -1,0 +1,86 @@
+/**
+ * BuildingPriceDetail 決策標頭（A 測繪圖紙風視覺驗證，Phase 1 折衷 B）。
+ * 規則一律用 semantic 層 token；父層設 data-theme="survey-a" 後，
+ * token 在此子樹解析為 A 方向數值（群青墨藍 #1E3A5F、陶土紅 #C2412D、
+ * 暖紙白 #F7F6F2、面板 6px／控制項 4px 圓角、IBM Plex Mono 數字）。
+ * 版面骨架（flex 排列、間距、字級）維持原樣，只換色彩、圓角與字體。
+ * 注意：LocationScorePanel 仍共用 styles.css 的 .building-detail-header
+ * 等全域規則，本模組只服務 BuildingPriceDetail 的標頭。
+ */
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0.75rem 0.95rem;
+  background: var(--surface-sunk);
+  border-bottom: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent);
+}
+
+.titleWrap {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  /* 維持原行高 1.3，避免標頭高度變化推移下方內容（版面骨架不動）。 */
+  line-height: 1.3;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.subtitle {
+  margin: 0.25rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.pill {
+  display: inline-block;
+  padding: 0.06rem 0.42rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-family: var(--font-num);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pillLocal {
+  background: color-mix(in srgb, var(--status-warning) 12%, transparent);
+  color: var(--status-warning);
+}
+
+.close {
+  flex-shrink: 0;
+  padding: 0.32rem 0.68rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--surface-sunk);
+}
+
+@media (max-width: 640px) {
+  .header {
+    padding: 0.5rem 0.85rem 0.65rem;
+  }
+
+  .title {
+    font-size: 0.92rem;
+  }
+}

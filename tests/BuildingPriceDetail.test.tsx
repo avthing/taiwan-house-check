@@ -161,7 +161,7 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // 點關閉按鈕
-    const closeBtn = host.querySelector<HTMLButtonElement>('button.building-detail-close')!;
+    const closeBtn = host.querySelector<HTMLButtonElement>('button[aria-label="關閉成交明細"]')!;
     await act(async () => { closeBtn.click(); });
     expect(onClose).toHaveBeenCalledTimes(2);
   });

@@ -1,0 +1,463 @@
+/**
+ * 疊加圖層同步（Phase 2 步驟 2，自 TaipeiMap.tsx 抽出）：
+ * 區界、WMS、淹水潛勢、實價淡色區塊著色、靜態 POI 的 source／layer
+ * 建立、更新、顯隱與透明度同步，以及疊加順序維護。
+ *
+ * 行為差異刻意保留，不抹平：
+ * - 區均價「卡片開啟」與「區塊著色」是兩個條件：區塊著色 fill 只有在
+ *   圖層啟用（enabled）且勾選「區塊著色」（showPriceFill）時才顯示
+ *   （fillVisible = enabled && showPriceFill）。
+ * - POI 與建物重疊時的點擊優先序：POI click handler 先查
+ *   overlay-price-points-icons 圖層在該點有無已渲染的建物，有則讓位、
+ *   不開設施 Popup；位置評分模式下亦不開 Popup。
+ */
+import { Popup } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
+import type { RefObject } from 'react';
+import type { LayerEntry } from './layerTypes';
+import { sourceIdForLayerId } from './layerLoading';
+import { DENSE_POI_LAYER_IDS, POI_MIN_ZOOM, isPoiLayerId, registerPoiIconsOnMap } from './poiIconSprites';
+
+/** WMS raster 切片尺寸（512px 可減少 4 倍上游請求次數）。 */
+const WMS_TILE_SIZE = 512;
+
+/** 疊加圖層顯示順序（由底層到頂層）。 */
+const OVERLAY_Z_ORDER = [
+  'district-price-fill',
+  'soil-liquefaction',
+  'fault-sensitive-zone',
+  'flood-potential',
+  'district-boundary',
+  'district-highlight',
+  'active-fault',
+  'poi-layers',
+  'focus-circles',
+  'price-points-clusters',
+  'price-points-icons',
+] as const;
+
+export function defaultOpacityFor(layerId: string): number {
+  if (layerId === 'active-fault' || isPoiLayerId(layerId)) return 0.95;
+  if (layerId === 'district-price') return 0.35;
+  return 0.72;
+}
+
+export function buildWmsTileTemplate(dataUrl: string): string {
+  const url = new URL(dataUrl, window.location.origin);
+  const params = new URLSearchParams(url.search);
+  if (!params.has('SERVICE')) params.set('SERVICE', 'WMS');
+  if (!params.has('VERSION')) params.set('VERSION', '1.3.0');
+  if (!params.has('REQUEST')) params.set('REQUEST', 'GetMap');
+  if (!params.has('STYLES')) params.set('STYLES', '');
+  if (!params.has('CRS')) params.set('CRS', 'EPSG:3857');
+  params.set('WIDTH', String(WMS_TILE_SIZE));
+  params.set('HEIGHT', String(WMS_TILE_SIZE));
+  if (!params.has('FORMAT')) params.set('FORMAT', 'image/png');
+  if (!params.has('TRANSPARENT')) params.set('TRANSPARENT', 'TRUE');
+  params.delete('BBOX');
+  return `${url.origin}${url.pathname}?${params.toString()}&BBOX={bbox-epsg-3857}`;
+}
+
+export type OverlaySyncContext = {
+  manifestLayers: LayerEntry[];
+  enabledLayerIds: Set<string>;
+  /** 「區塊著色」勾選（只影響 district-price fill，不影響區均價卡片）。 */
+  showPriceFill: boolean;
+  opacities: Record<string, number>;
+  selectedScenarios: Record<string, string>;
+  priceLayerDataUrl: string | null;
+  loadedBoundaryUrl: RefObject<string | null>;
+  loadedFloodUrl: RefObject<string | null>;
+  loadedPriceUrl: RefObject<string | null>;
+  loadedPoiUrls: RefObject<Map<string, string>>;
+  poiEventsBound: RefObject<Set<string>>;
+  poiPopup: RefObject<Popup | null>;
+  locationModeArmed: RefObject<boolean>;
+  markLayerLoading: (layerId: string) => void;
+  clearLayerLoad: (layerId: string) => void;
+};
+
+/** 以 MapLibre 自己的 isSourceLoaded() 對帳載入狀態（事件漏接時的保底）。 */
+function syncLoadFromSource(
+  instance: MapLibreMap,
+  ctx: OverlaySyncContext,
+  layerId: string,
+): void {
+  if (typeof instance.isSourceLoaded !== 'function') return;
+  if (instance.isSourceLoaded(sourceIdForLayerId(layerId))) ctx.clearLayerLoad(layerId);
+  else ctx.markLayerLoading(layerId);
+}
+
+function syncDistrictBoundary(instance: MapLibreMap, ctx: OverlaySyncContext): void {
+  const boundaryLayer = ctx.manifestLayers.find((l) => l.id === 'district-boundary');
+  const boundaryUrl = boundaryLayer?.dataUrl ?? ctx.priceLayerDataUrl;
+  const boundaryEnabled = ctx.enabledLayerIds.has('district-boundary');
+  if (!boundaryUrl) return;
+
+  const fullBoundaryUrl = new URL(boundaryUrl, window.location.origin).href;
+  if (!instance.getSource('src-district-boundary')) {
+    ctx.loadedBoundaryUrl.current = fullBoundaryUrl;
+    instance.addSource('src-district-boundary', { type: 'geojson', data: fullBoundaryUrl });
+    instance.addLayer({
+      id: 'overlay-district-boundary-line',
+      type: 'line',
+      source: 'src-district-boundary',
+      paint: {
+        'line-color': '#4a6b82',
+        'line-width': 2.5,
+        'line-opacity': 0.9,
+      },
+    });
+    instance.addLayer({
+      id: 'overlay-district-highlight-fill',
+      type: 'fill',
+      source: 'src-district-boundary',
+      filter: ['==', ['get', 'district'], ''],
+      paint: {
+        'fill-color': '#0284c7',
+        'fill-opacity': 0.14,
+      },
+    });
+    instance.addLayer({
+      id: 'overlay-district-highlight-line',
+      type: 'line',
+      source: 'src-district-boundary',
+      filter: ['==', ['get', 'district'], ''],
+      paint: {
+        'line-color': '#0284c7',
+        'line-width': 4.5,
+        'line-opacity': 1,
+      },
+    });
+  } else if (ctx.loadedBoundaryUrl.current !== fullBoundaryUrl) {
+    ctx.loadedBoundaryUrl.current = fullBoundaryUrl;
+    (instance.getSource('src-district-boundary') as GeoJSONSource).setData(fullBoundaryUrl);
+    if (boundaryEnabled) ctx.markLayerLoading('district-boundary');
+  } else if (boundaryEnabled) {
+    syncLoadFromSource(instance, ctx, 'district-boundary');
+  }
+
+  if (!boundaryEnabled) ctx.clearLayerLoad('district-boundary');
+
+  if (instance.getLayer('overlay-district-boundary-line')) {
+    instance.setLayoutProperty('overlay-district-boundary-line', 'visibility', boundaryEnabled ? 'visible' : 'none');
+  }
+}
+
+/** 1. WMS 疊圖（活動斷層、斷層敏感區、土壤液化）。 */
+function syncWmsLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
+  if (!layer.dataUrl) return;
+  const enabled = ctx.enabledLayerIds.has(layer.id);
+  const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
+  const sourceId = `src-${layer.id}`;
+  const mapLayerId = `overlay-${layer.id}`;
+  if (!instance.getSource(sourceId) && enabled) {
+    instance.addSource(sourceId, {
+      type: 'raster',
+      tiles: [buildWmsTileTemplate(layer.dataUrl)],
+      tileSize: WMS_TILE_SIZE,
+    });
+    instance.addLayer({
+      id: mapLayerId,
+      type: 'raster',
+      source: sourceId,
+      paint: { 'raster-opacity': opacity },
+    });
+    // WMS 圖磚載入較慢（土壤液化尤甚）：加入當下先標 loading，
+    // 真正完成由 sourcedata 的 isSourceLoaded 欄位清除。
+    ctx.markLayerLoading(layer.id);
+  } else if (enabled) {
+    syncLoadFromSource(instance, ctx, layer.id);
+  }
+  if (!enabled) ctx.clearLayerLoad(layer.id);
+  if (instance.getLayer(mapLayerId)) {
+    instance.setLayoutProperty(mapLayerId, 'visibility', enabled ? 'visible' : 'none');
+    instance.setPaintProperty(mapLayerId, 'raster-opacity', opacity);
+  }
+}
+
+/** 2. 淹水潛勢（依降雨情境切換靜態 GeoJSON）。 */
+function syncFloodLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
+  const enabled = ctx.enabledLayerIds.has(layer.id);
+  const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
+  const activeScenarioId = ctx.selectedScenarios[layer.id] ?? layer.scenarios?.[0]?.id;
+  const activeScenario = layer.scenarios?.find((s) => s.id === activeScenarioId) ?? layer.scenarios?.[0];
+  const targetUrl = activeScenario?.dataUrl ?? layer.dataUrl;
+  const sourceId = 'src-flood-potential';
+  const fillId = 'overlay-flood-potential-fill';
+  const lineId = 'overlay-flood-potential-line';
+
+  if (targetUrl) {
+    const fullUrl = new URL(targetUrl, window.location.origin).href;
+    if (!instance.getSource(sourceId) && enabled) {
+      ctx.loadedFloodUrl.current = fullUrl;
+      instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+      ctx.markLayerLoading(layer.id);
+      instance.addLayer({
+        id: fillId,
+        type: 'fill',
+        source: sourceId,
+        paint: {
+          'fill-color': [
+            'step',
+            ['coalesce', ['get', 'minDepthCm'], 15],
+            '#90caf9',
+            30, '#42a5f5',
+            50, '#1e88e5',
+            100, '#5e35b1',
+            200, '#311b92',
+          ],
+          'fill-opacity': opacity,
+        },
+      });
+      instance.addLayer({
+        id: lineId,
+        type: 'line',
+        source: sourceId,
+        paint: {
+          'line-color': '#1565c0',
+          'line-width': 0.75,
+          'line-opacity': Math.min(1, opacity + 0.15),
+        },
+      });
+    } else if (instance.getSource(sourceId) && ctx.loadedFloodUrl.current !== fullUrl) {
+      ctx.loadedFloodUrl.current = fullUrl;
+      (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+      if (enabled) ctx.markLayerLoading(layer.id);
+    } else if (enabled) {
+      syncLoadFromSource(instance, ctx, layer.id);
+    }
+  }
+
+  if (!enabled) ctx.clearLayerLoad(layer.id);
+
+  if (instance.getLayer(fillId)) {
+    instance.setLayoutProperty(fillId, 'visibility', enabled ? 'visible' : 'none');
+    instance.setPaintProperty(fillId, 'fill-opacity', opacity);
+  }
+  if (instance.getLayer(lineId)) {
+    instance.setLayoutProperty(lineId, 'visibility', enabled ? 'visible' : 'none');
+    instance.setPaintProperty(lineId, 'line-opacity', Math.min(1, opacity + 0.15));
+  }
+}
+
+/** 3. 實價區級淡色區塊著色（預設關閉，僅在勾選「區塊著色」時顯示）。 */
+function syncDistrictPriceFill(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
+  if (!layer.dataUrl) return;
+  const enabled = ctx.enabledLayerIds.has(layer.id);
+  const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
+  const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
+  const sourceId = 'src-district-price';
+  const fillId = 'overlay-district-price-fill';
+  const fillVisible = enabled && ctx.showPriceFill;
+
+  if (!instance.getSource(sourceId) && fillVisible) {
+    ctx.loadedPriceUrl.current = fullUrl;
+    instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+    ctx.markLayerLoading(layer.id);
+    instance.addLayer({
+      id: fillId,
+      type: 'fill',
+      source: sourceId,
+      paint: {
+        'fill-color': [
+          'case',
+          ['==', ['coalesce', ['get', 'sampleCount'], 0], 0],
+          '#eceff1',
+          [
+            'step',
+            ['coalesce', ['get', 'avgPriceWanPerPing'], 0],
+            '#e8f5e9',
+            65, '#a5d6a7',
+            80, '#ffe082',
+            95, '#ffab91',
+            110, '#e57373',
+          ],
+        ],
+        'fill-opacity': opacity,
+      },
+    });
+  } else if (instance.getSource(sourceId) && ctx.loadedPriceUrl.current !== fullUrl) {
+    ctx.loadedPriceUrl.current = fullUrl;
+    (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+    if (fillVisible) ctx.markLayerLoading(layer.id);
+  } else if (fillVisible) {
+    syncLoadFromSource(instance, ctx, layer.id);
+  }
+
+  if (!fillVisible) ctx.clearLayerLoad(layer.id);
+
+  if (instance.getLayer(fillId)) {
+    instance.setLayoutProperty(fillId, 'visibility', fillVisible ? 'visible' : 'none');
+    instance.setPaintProperty(fillId, 'fill-opacity', opacity);
+  }
+}
+
+/** 4. 靜態公共設施點位 POI（zoom < 13 隱藏、zoom ≥ 13 各類別專屬 pictogram 圖示）。 */
+function syncPoiLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
+  if (!layer.dataUrl) return;
+  const enabled = ctx.enabledLayerIds.has(layer.id);
+  const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
+  const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
+  const sourceId = `src-${layer.id}`;
+  const iconsId = `overlay-${layer.id}-icons`;
+
+  const bindPoiEvents = (mapLayerId: string) => {
+    if (ctx.poiEventsBound.current.has(mapLayerId) || typeof instance.on !== 'function') return;
+    ctx.poiEventsBound.current.add(mapLayerId);
+    instance.on('mouseenter', mapLayerId, () => { instance.getCanvas().style.cursor = 'pointer'; });
+    instance.on('mouseleave', mapLayerId, () => { instance.getCanvas().style.cursor = ''; });
+    instance.on('click', mapLayerId, (ev) => {
+      if (ctx.locationModeArmed.current) return; // 位置評分模式：不開設施 Popup
+      // MapLibre 底層的點位也會收到點擊，重疊時優先開啟畫在上方的建物。
+      const buildingLayerId = 'overlay-price-points-icons';
+      if (instance.getLayer(buildingLayerId) &&
+        instance.queryRenderedFeatures(ev.point, { layers: [buildingLayerId] }).length > 0) return;
+      const feat = ev.features?.[0];
+      const props = feat?.properties as Record<string, unknown> | undefined;
+      const geom = feat?.geometry;
+      if (!props || !geom || geom.type !== 'Point' || typeof Popup !== 'function') return;
+      const coords = geom.coordinates as [number, number];
+      const name = typeof props.name === 'string' && props.name.trim() ? props.name.trim() : '公共設施';
+      const subcategory = typeof props.subcategory === 'string' && props.subcategory.trim() ? props.subcategory.trim() : '';
+      const sourceText = typeof props.source === 'string' && props.source.trim() ? props.source.trim() : '';
+      const updatedAt = typeof props.updatedAt === 'string' && props.updatedAt.trim() ? props.updatedAt.trim() : '';
+
+      const popupEl = document.createElement('div');
+      popupEl.className = 'poi-popup-content';
+
+      const headerEl = document.createElement('div');
+      headerEl.className = 'poi-popup-header';
+      const titleEl = document.createElement('strong');
+      titleEl.className = 'poi-popup-title';
+      titleEl.textContent = name;
+      headerEl.append(titleEl);
+      if (subcategory) {
+        const badgeEl = document.createElement('span');
+        badgeEl.className = 'poi-popup-badge';
+        badgeEl.textContent = subcategory;
+        headerEl.append(badgeEl);
+      }
+      popupEl.append(headerEl);
+
+      const metaEl = document.createElement('dl');
+      metaEl.className = 'poi-popup-meta';
+      if (sourceText) {
+        const dt = document.createElement('dt');
+        dt.textContent = '來源';
+        const dd = document.createElement('dd');
+        dd.textContent = sourceText;
+        metaEl.append(dt, dd);
+      }
+      if (updatedAt) {
+        const dt = document.createElement('dt');
+        dt.textContent = '更新日期';
+        const dd = document.createElement('dd');
+        dd.textContent = updatedAt;
+        metaEl.append(dt, dd);
+      }
+      if (metaEl.childNodes.length > 0) popupEl.append(metaEl);
+
+      ctx.poiPopup.current?.remove();
+      ctx.poiPopup.current = new Popup({ offset: 14, closeButton: true, closeOnClick: true, maxWidth: '280px' })
+        .setLngLat(coords)
+        .setDOMContent(popupEl)
+        .addTo(instance);
+    });
+  };
+
+  if (!instance.getSource(sourceId) && enabled) {
+    registerPoiIconsOnMap(instance);
+    ctx.loadedPoiUrls.current.set(layer.id, fullUrl);
+    instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+    ctx.markLayerLoading(layer.id);
+    const allowOverlap = !DENSE_POI_LAYER_IDS.has(layer.id);
+    instance.addLayer({
+      id: iconsId,
+      type: 'symbol',
+      source: sourceId,
+      minzoom: POI_MIN_ZOOM,
+      layout: {
+        'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'iconKey'], 'park']],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1.0, 15, 1.4, 17, 1.75],
+        'icon-allow-overlap': allowOverlap,
+        'icon-ignore-placement': false,
+        'icon-padding': 2,
+      },
+      paint: {
+        'icon-opacity': opacity,
+      },
+    });
+    bindPoiEvents(iconsId);
+  } else if (instance.getSource(sourceId) && ctx.loadedPoiUrls.current.get(layer.id) !== fullUrl) {
+    ctx.loadedPoiUrls.current.set(layer.id, fullUrl);
+    (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+    if (enabled) ctx.markLayerLoading(layer.id);
+  } else if (enabled) {
+    syncLoadFromSource(instance, ctx, layer.id);
+  }
+
+  if (!enabled) ctx.clearLayerLoad(layer.id);
+
+  if (instance.getLayer(iconsId)) {
+    instance.setLayoutProperty(iconsId, 'visibility', enabled ? 'visible' : 'none');
+    instance.setPaintProperty(iconsId, 'icon-opacity', opacity);
+  }
+}
+
+/** 維持正確疊加順序（斷層線在面狀之上、POI 在建物圖示之下以保價格清晰）。 */
+function maintainZOrder(instance: MapLibreMap, manifestLayers: LayerEntry[]): void {
+  const orderedIds: string[] = [];
+  for (const key of OVERLAY_Z_ORDER) {
+    if (key === 'district-price-fill') orderedIds.push('overlay-district-price-fill');
+    else if (key === 'flood-potential') orderedIds.push('overlay-flood-potential-fill', 'overlay-flood-potential-line');
+    else if (key === 'district-boundary') orderedIds.push('overlay-district-boundary-line');
+    else if (key === 'district-highlight') orderedIds.push('overlay-district-highlight-fill', 'overlay-district-highlight-line');
+    else if (key === 'poi-layers') {
+      for (const l of manifestLayers) {
+        if (isPoiLayerId(l.id)) orderedIds.push(`overlay-${l.id}-icons`);
+      }
+    }
+    else if (key === 'focus-circles') orderedIds.push('overlay-focus-circles-fill', 'overlay-focus-circles-line', 'overlay-focus-circles-label');
+    else if (key === 'price-points-clusters') orderedIds.push('overlay-price-points-clusters', 'overlay-price-points-cluster-count', 'overlay-price-points-unclustered');
+    else if (key === 'price-points-icons') orderedIds.push('overlay-price-points-hover-ring', 'overlay-price-points-icons', 'overlay-price-points-icon-hover');
+    else orderedIds.push(`overlay-${key}`);
+  }
+  for (const mapLayerId of orderedIds) {
+    if (instance.getLayer(mapLayerId)) instance.moveLayer(mapLayerId);
+  }
+}
+
+/**
+ * 同步地圖上的疊加圖層（區界、高亮、實價淡色著色、WMS、淹水、POI）。
+ * 由呼叫端在地圖已 load 後、每當 manifest／啟用圖層／透明度／情境／
+ * 價格圖層 URL／mapReady／重試 tick 變化時呼叫。
+ */
+export function syncOverlayLayers(instance: MapLibreMap, ctx: OverlaySyncContext): void {
+  syncDistrictBoundary(instance, ctx);
+
+  for (const layer of ctx.manifestLayers) {
+    if (layer.id === 'basemap' || layer.id === 'district-boundary' || layer.id === 'address-search' || layer.id === 'price-points' || layer.id === 'district-score') continue;
+    // 1. WMS 疊圖（活動斷層、斷層敏感區、土壤液化）
+    if (layer.serviceType === 'wms' && layer.dataUrl) {
+      syncWmsLayer(instance, ctx, layer);
+      continue;
+    }
+    // 2. 淹水潛勢（依降雨情境切換靜態 GeoJSON）
+    if (layer.id === 'flood-potential') {
+      syncFloodLayer(instance, ctx, layer);
+      continue;
+    }
+    // 3. 實價區級淡色區塊著色（預設關閉，僅在勾選「區塊著色」時顯示）
+    if (layer.id === 'district-price' && layer.dataUrl) {
+      syncDistrictPriceFill(instance, ctx, layer);
+      continue;
+    }
+    // 4. 靜態公共設施點位 POI
+    if (isPoiLayerId(layer.id) && layer.serviceType === 'static' && layer.dataUrl) {
+      syncPoiLayer(instance, ctx, layer);
+    }
+  }
+
+  maintainZOrder(instance, ctx.manifestLayers);
+}

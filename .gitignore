@@ -35,3 +35,10 @@ Desktop.ini
 
 # Spectra 本機資料
 .spectra/
+
+# Playwright 測試產物
+test-results/
+playwright-report/
+
+# Playwright 視覺基線傾印（本機證據，不進版本控制）
+e2e/screenshots/

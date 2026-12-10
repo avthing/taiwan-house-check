@@ -1,0 +1,51 @@
+/**
+ * 全域基礎：reset、基礎元素樣式、MapLibre 整合。
+ * 不含任何元件樣式；元件樣式各自放在 CSS Module（Phase 1 起逐步遷移），
+ * 尚未遷移的仍留在 src/styles.css。
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+canvas:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+/* 價格、面積、距離、分數一律等寬數字（硬性約束）。 */
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* MapLibre 控制項尺寸與 token 對齊。 */
+.maplibregl-ctrl-group button {
+  width: var(--map-control-size);
+  height: var(--map-control-size);
+}

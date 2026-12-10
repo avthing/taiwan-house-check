@@ -1,9 +1,7 @@
 /// <reference types="vite/client" />
 
-import { Map as MapLibreMap, Marker, NavigationControl, Popup, addProtocol, removeProtocol } from 'maplibre-gl';
-import type { GeoJSONSource, LngLatLike, StyleSpecification } from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
-import { layers as protomapsLayers, namedTheme } from 'protomaps-themes-base';
+import { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
+import type { GeoJSONSource, LngLatLike } from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActiveFilterBar } from './ActiveFilterBar';
 import { AddressSearch } from './AddressSearch';
@@ -61,6 +59,7 @@ import { LayerPanel } from './LayerPanel';
 import type { DistrictPriceSummary } from './LayerPanel';
 import { loadingLayerIds, reduceLayerLoadSignal, sourceIdForLayerId } from './layerLoading';
 import type { LayerLoadStateMap } from './layerLoading';
+import { defaultOpacityFor, syncOverlayLayers } from './overlayLayers';
 import { getLayerDisplayName, isPanelCategoryId } from './layerTypes';
 import type { LayerEntry, LayerManifest, PanelCategoryId } from './layerTypes';
 import {
@@ -86,6 +85,8 @@ import {
   savePriceFilterToStorage,
 } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
+import { mountMapRuntime } from './mapRuntime';
+import { PricePointsStore } from './pricePointsData';
 import { NimbyFilterControls } from './NimbyFilterControls';
 import {
   buildNimbyMapFilter,
@@ -108,23 +109,6 @@ const taipeiZoom = DEFAULT_MAP_ZOOM;
 /** 活動斷層地質敏感區示範位置（臺中車籠埔斷層一帶，有公告圖面）。 */
 export const FAULT_SENSITIVE_DEMO_CENTER: [number, number] = [120.75, 24.15];
 export const FAULT_SENSITIVE_DEMO_ZOOM = 11;
-/** WMS raster 切片尺寸（512px 可減少 4 倍上游請求次數）。 */
-const WMS_TILE_SIZE = 512;
-
-/** 疊加圖層顯示順序（由底層到頂層）。 */
-const OVERLAY_Z_ORDER = [
-  'district-price-fill',
-  'soil-liquefaction',
-  'fault-sensitive-zone',
-  'flood-potential',
-  'district-boundary',
-  'district-highlight',
-  'active-fault',
-  'poi-layers',
-  'focus-circles',
-  'price-points-clusters',
-  'price-points-icons',
-] as const;
 
 function readInitialActiveCategory(): PanelCategoryId {
   if (typeof window === 'undefined') return 'district';
@@ -156,49 +140,6 @@ function getLocalBasemapUrl(value: string | undefined) {
   if (url.origin === window.location.origin) return url.href;
 }
 
-function buildWmsTileTemplate(dataUrl: string): string {
-  const url = new URL(dataUrl, window.location.origin);
-  const params = new URLSearchParams(url.search);
-  if (!params.has('SERVICE')) params.set('SERVICE', 'WMS');
-  if (!params.has('VERSION')) params.set('VERSION', '1.3.0');
-  if (!params.has('REQUEST')) params.set('REQUEST', 'GetMap');
-  if (!params.has('STYLES')) params.set('STYLES', '');
-  if (!params.has('CRS')) params.set('CRS', 'EPSG:3857');
-  params.set('WIDTH', String(WMS_TILE_SIZE));
-  params.set('HEIGHT', String(WMS_TILE_SIZE));
-  if (!params.has('FORMAT')) params.set('FORMAT', 'image/png');
-  if (!params.has('TRANSPARENT')) params.set('TRANSPARENT', 'TRUE');
-  params.delete('BBOX');
-  return `${url.origin}${url.pathname}?${params.toString()}&BBOX={bbox-epsg-3857}`;
-}
-
-function createBasemapStyle(url: string): StyleSpecification {
-  const assets = 'https://protomaps.github.io/basemaps-assets';
-  return {
-    version: 8,
-    glyphs: `${assets}/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${assets}/sprites/v4/light`,
-    sources: {
-      basemap: {
-        type: 'vector',
-        url: `pmtiles://${url}`,
-        attribution: [
-          '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
-          '<a href="https://github.com/protomaps/basemaps">Protomaps</a>',
-          '<a href="https://esa-worldcover.org/en/data-access#citation">© ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium</a>',
-        ].join(' · '),
-      },
-    },
-    layers: protomapsLayers('basemap', namedTheme('light'), { lang: 'zh-Hant' }),
-  };
-}
-
-function defaultOpacityFor(layerId: string): number {
-  if (layerId === 'active-fault' || isPoiLayerId(layerId)) return 0.95;
-  if (layerId === 'district-price') return 0.35;
-  return 0.72;
-}
-
 type RawDistrictFeature = {
   properties?: Partial<DistrictCardData>;
 };
@@ -210,10 +151,6 @@ export function TaipeiMap() {
   const mapLoadedRef = useRef(false);
   const districtMarkersRef = useRef<{ marker: Marker; button: HTMLButtonElement; district: string }[]>([]);
   const buildingMarkersRef = useRef<Map<string, { marker: Marker; button: HTMLButtonElement; props: BuildingPointProperties }>>(new Map());
-  const buildingByIdRef = useRef<Map<string, BuildingPointProperties>>(new Map());
-  const rawBuildingByIdRef = useRef<Map<string, BuildingPointProperties>>(new Map());
-  /** 建物座標索引（專注模式畫圈與距離計算用，隨逐棟分檔載入同步填入）。 */
-  const buildingCoordsRef = useRef<Map<string, LngLat>>(new Map());
   /** POI 點位座標快取（以完整 dataUrl 為鍵，供圈內設施統計重複使用）。 */
   const poiPointsCacheRef = useRef<Map<string, LngLat[]>>(new Map());
   /** 專注模式目前鎖定的建物 ID（供 viewport 同步即時讀取，不經 React state）。 */
@@ -229,9 +166,6 @@ export function TaipeiMap() {
   const locationScorerPromiseRef = useRef<{ cityId: string; promise: Promise<LocationScorer> } | null>(null);
   /** 靜態 JSON 抓取快取（以完整 URL 為鍵，供涵蓋檢查與評分資料按需載入共用）。 */
   const jsonFetchCacheRef = useRef<Map<string, Promise<unknown>>>(new Map());
-  const districtPointsCacheRef = useRef<Map<string, { fc: BuildingPointsDistrictGeoJson; bytes: number }>>(new Map());
-  const districtPointsPendingRef = useRef<Map<string, Promise<{ fc: BuildingPointsDistrictGeoJson; bytes: number } | null>>>(new Map());
-  const pricePointsIndexRef = useRef<BuildingPointsIndex | null>(null);
   const viewportLoadSeqRef = useRef(0);
   const searchLookupSeqRef = useRef(0);
   const clusterEventsBoundRef = useRef(false);
@@ -281,6 +215,14 @@ export function TaipeiMap() {
   const [districtCards, setDistrictCards] = useState<DistrictCardData[]>([]);
   const [hoveredDistrict, setHoveredDistrict] = useState<string | null>(null);
   const [pricePointsIndex, setPricePointsIndex] = useState<BuildingPointsIndex | null>(null);
+  /** 逐棟成交單一資料入口（分檔快取／索引／建物對照，見 src/pricePointsData.ts）。 */
+  const pricePointsStoreRef = useRef<PricePointsStore | null>(null);
+  if (pricePointsStoreRef.current === null) {
+    pricePointsStoreRef.current = new PricePointsStore({
+      onIndexLoaded: (idx) => setPricePointsIndex(idx),
+    });
+  }
+  const pricePointsStore = pricePointsStoreRef.current;
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingPointProperties | null>(null);
   /** 專注模式圈內設施統計（null＝尚無結果或計算中）。 */
   const [focusPoiSummary, setFocusPoiSummary] = useState<PoiRadiusSummary[] | null>(null);
@@ -384,12 +326,7 @@ export function TaipeiMap() {
     setPriceSummary(null);
     setPricePointsIndex(null);
     setSelectedBuilding(null);
-    pricePointsIndexRef.current = null;
-    districtPointsCacheRef.current.clear();
-    districtPointsPendingRef.current.clear();
-    buildingByIdRef.current.clear();
-    rawBuildingByIdRef.current.clear();
-    buildingCoordsRef.current.clear();
+    pricePointsStore.resetForCity();
     poiPointsCacheRef.current.clear();
     focusBuildingIdRef.current = null;
     setFocusPoiSummary(null);
@@ -501,6 +438,7 @@ export function TaipeiMap() {
           if (!p || typeof p.district !== 'string' || typeof p.labelLng !== 'number' || typeof p.labelLat !== 'number') continue;
           cards.push({
             district: p.district,
+            cityName: getCityConfig(cityId).name,
             avgPricePerPing: typeof p.avgPricePerPing === 'number' ? p.avgPricePerPing : null,
             avgPriceWanPerPing: typeof p.avgPriceWanPerPing === 'number' ? p.avgPriceWanPerPing : null,
             sampleCount: typeof p.sampleCount === 'number' ? p.sampleCount : 0,
@@ -537,12 +475,12 @@ export function TaipeiMap() {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [priceLayerDataUrl]);
+  }, [priceLayerDataUrl, cityId]);
 
   // 載入逐棟成交行政區分檔索引（index.json）
   useEffect(() => {
     if (!pricePointsIndexUrl) {
-      pricePointsIndexRef.current = null;
+      pricePointsStore.setIndex(null);
       setPricePointsIndex(null);
       return;
     }
@@ -551,76 +489,32 @@ export function TaipeiMap() {
       .then((res) => (res.ok ? (res.json() as Promise<BuildingPointsIndex>) : null))
       .then((idx) => {
         if (!idx || controller.signal.aborted) return;
-        pricePointsIndexRef.current = idx;
+        pricePointsStore.setIndex(idx);
         setPricePointsIndex(idx);
       })
       .catch(() => {});
     return () => controller.abort();
   }, [pricePointsIndexUrl]);
 
-  /** 依行政區名稱或英文代碼懶載入該區逐棟成交 GeoJSON（附去重與快取）。 */
-  const ensureDistrictPointsLoaded = useCallback(async (districtOrSlug: string) => {
-    let idx = pricePointsIndexRef.current;
-    if (!idx && pricePointsIndexUrl) {
-      try {
-        const res = await fetch(pricePointsIndexUrl);
-        if (res.ok) {
-          idx = (await res.json()) as BuildingPointsIndex;
-          pricePointsIndexRef.current = idx;
-          setPricePointsIndex(idx);
-        }
-      } catch {
-        return null;
-      }
-    }
-    if (!idx) return null;
+  /** 依行政區名稱或英文代碼懶載入該區逐棟成交 GeoJSON（單一資料入口，見 src/pricePointsData.ts）。 */
+  const ensureDistrictPointsLoaded = useCallback(
+    (districtOrSlug: string) => pricePointsStore.ensureDistrictLoaded(districtOrSlug, pricePointsIndexUrl),
+    [pricePointsIndexUrl],
+  );
 
-    const meta = idx.districts.find((d) => d.slug === districtOrSlug || d.district === districtOrSlug);
-    if (!meta) return null;
-
-    const cached = districtPointsCacheRef.current.get(meta.slug);
-    if (cached) return cached;
-
-    const existingPromise = districtPointsPendingRef.current.get(meta.slug);
-    if (existingPromise) return existingPromise;
-
-    const pending = fetch(meta.dataUrl)
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const text = await res.text();
-        const bytes = new TextEncoder().encode(text).byteLength;
-        const fc = JSON.parse(text) as BuildingPointsDistrictGeoJson;
-        const entry = { fc, bytes };
-        districtPointsCacheRef.current.set(meta.slug, entry);
-        for (const f of fc.features) {
-          rawBuildingByIdRef.current.set(f.properties.id, f.properties);
-          buildingByIdRef.current.set(f.properties.id, f.properties);
-          buildingCoordsRef.current.set(f.properties.id, f.geometry.coordinates);
-        }
-        return entry;
-      })
-      .catch(() => null)
-      .finally(() => {
-        districtPointsPendingRef.current.delete(meta.slug);
-      });
-
-    districtPointsPendingRef.current.set(meta.slug, pending);
-    return pending;
-  }, [pricePointsIndexUrl]);
-
-  /** 確保臺北市全部 12 區逐棟分檔已載入（供 4d 篩選與區均價重算使用）。 */
+  /** 確保目前城市全部行政區逐棟分檔已載入（供篩選與區均價重算使用）。 */
   const ensureAllDistrictsLoaded = useCallback(async () => {
-    const idx = pricePointsIndexRef.current;
+    const idx = pricePointsStore.getIndex();
     if (!idx) return;
-    if (districtPointsCacheRef.current.size >= idx.districts.length) return;
+    if (pricePointsStore.cacheTotals().loadedShards >= idx.districts.length) return;
     setLoadingAllDistricts(true);
     try {
-      await Promise.all(idx.districts.map((d) => ensureDistrictPointsLoaded(d.slug)));
+      await pricePointsStore.ensureAllLoaded(pricePointsIndexUrl);
       setAllDistrictsVersion((v) => v + 1);
     } finally {
       setLoadingAllDistricts(false);
     }
-  }, [ensureDistrictPointsLoaded]);
+  }, [pricePointsIndexUrl]);
 
   // 有篩選條件啟用，或抽屜開啟「行政區」需顯示各房屋類型總棟數時，載入全部 12 區分檔
   const filterActive = isPriceFilterActive(priceFilter);
@@ -632,14 +526,10 @@ export function TaipeiMap() {
     }
   }, [pricePointsIndex, filterActive, searchFilterActive, drawerOpen, activeCategory, pricePointsEnabled, ensureAllDistrictsLoaded]);
 
-  // 依據已載入資料計算全臺北市（或已載入區）的篩選統計、各型態棟數與篩選後區均價卡片
+  // 依據已載入資料計算目前城市（或已載入區）的篩選統計、各型態棟數與篩選後區均價卡片
   const allLoadedFeatures = useMemo(() => {
     void allDistrictsVersion;
-    const list: BuildingPointFeature[] = [];
-    for (const entry of districtPointsCacheRef.current.values()) {
-      for (const f of entry.fc.features) list.push(f);
-    }
-    return list;
+    return pricePointsStore.allFeatures();
   }, [allDistrictsVersion]);
 
   const globalFilterSummary = useMemo(() => {
@@ -756,6 +646,9 @@ export function TaipeiMap() {
 
   /** 關閉位置評分：清除評分點、分數與模式旗標，狀態不留半套。 */
   const closeLocationScore = useCallback(() => {
+    // 遞增序號，讓已在途的位置評分計算回來時被判定過期，不得再寫入
+    // locationScore／locationStatus（Phase 0 測試 B2 鎖住的潛在孤兒寫入）。
+    locationSeqRef.current += 1;
     setLocationPoint(null);
     setLocationScore(null);
     setLocationDistrict(null);
@@ -784,13 +677,9 @@ export function TaipeiMap() {
     const seq = ++viewportLoadSeqRef.current;
     const zoom = instance.getZoom();
     const enabled = pricePointsEnabledRef.current;
-    const idx = pricePointsIndexRef.current;
+    const idx = pricePointsStore.getIndex();
 
-    const calcCacheTotals = () => {
-      let loadedBytes = 0;
-      for (const entry of districtPointsCacheRef.current.values()) loadedBytes += entry.bytes;
-      return { loadedShards: districtPointsCacheRef.current.size, loadedBytes };
-    };
+    const calcCacheTotals = () => pricePointsStore.cacheTotals();
 
     const setLayerVis = (layerId: string, visible: boolean) => {
       if (typeof instance.getLayer === 'function' && instance.getLayer(layerId)) {
@@ -840,9 +729,9 @@ export function TaipeiMap() {
     ];
 
     const intersecting = idx.districts.filter((d) => d.bbox && bboxIntersects(d.bbox, viewportBbox));
-    const beforeCacheSize = districtPointsCacheRef.current.size;
+    const beforeCacheSize = pricePointsStore.cacheTotals().loadedShards;
     const loadedEntries = await Promise.all(intersecting.map((d) => ensureDistrictPointsLoaded(d.slug)));
-    if (districtPointsCacheRef.current.size !== beforeCacheSize) {
+    if (pricePointsStore.cacheTotals().loadedShards !== beforeCacheSize) {
       setAllDistrictsVersion((v) => v + 1);
     }
 
@@ -873,7 +762,7 @@ export function TaipeiMap() {
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
     for (const f of filteredFeatures) {
-      buildingByIdRef.current.set(f.properties.id, f.properties);
+      pricePointsStore.setBuilding(f.properties.id, f.properties);
     }
 
     // 專注模式：建物圖層只保留被選中的那一棟（即使被價格篩選排除也要顯示），
@@ -1014,7 +903,7 @@ export function TaipeiMap() {
               if (locationModeArmedRef.current) return; // 位置評分模式：讓位給全域點選評分
               const id = ev.features?.[0]?.properties?.id;
               if (typeof id === 'string') {
-                const found = rawBuildingByIdRef.current.get(id) ?? buildingByIdRef.current.get(id);
+                const found = pricePointsStore.getRawBuilding(id) ?? pricePointsStore.getBuilding(id);
                 if (found) setSelectedBuilding(found);
               }
             });
@@ -1125,7 +1014,7 @@ export function TaipeiMap() {
             }
             if (bId && instance.getLayer('overlay-price-points-icon-hover')) {
               instance.setFilter('overlay-price-points-icon-hover', ['==', ['get', 'buildingId'], bId]);
-              const found = buildingByIdRef.current.get(bId);
+              const found = pricePointsStore.getBuilding(bId);
               if (found) {
                 setHoveredWebglTooltip({ props: found, x: ev.point.x, y: ev.point.y });
               }
@@ -1146,7 +1035,7 @@ export function TaipeiMap() {
             if (locationModeArmedRef.current) return; // 位置評分模式：點建物位置改為評分該點
             const bId = ev.features?.[0]?.properties?.buildingId;
             if (typeof bId === 'string') {
-              const found = rawBuildingByIdRef.current.get(bId) ?? buildingByIdRef.current.get(bId);
+              const found = pricePointsStore.getRawBuilding(bId) ?? pricePointsStore.getBuilding(bId);
               if (found) setSelectedBuilding(found);
             }
           });
@@ -1225,7 +1114,7 @@ export function TaipeiMap() {
             includeTempleNimby: includeTempleNimbyRef.current,
             onClick: (props) => {
               if (locationModeArmedRef.current) return; // 位置評分模式：標籤點擊不開建物明細
-              const raw = rawBuildingByIdRef.current.get(props.id) ?? props;
+              const raw = pricePointsStore.getRawBuilding(props.id) ?? props;
               setSelectedBuilding(raw);
             },
             onHover: (hoveredProps) => {
@@ -1258,486 +1147,64 @@ export function TaipeiMap() {
   syncPricePointsViewportRef.current = syncPricePointsViewport;
 
   // 初始化 MapLibre 地圖實例
+  // 地圖生命週期（建立、PMTiles 註冊、事件綁定與銷毀）見 src/mapRuntime.ts。
   useEffect(() => {
-    if (!container.current) return;
-
-    let instance: MapLibreMap;
-    try {
-      const style: StyleSpecification = basemapUrl
-        ? createBasemapStyle(basemapUrl)
-        : { version: 8, sources: {}, layers: [] };
-      if (basemapUrl) addProtocol('pmtiles', new Protocol().tile);
-      const initialCity = getCityConfig(cityRef.current);
-      instance = new MapLibreMap({
-        container: container.current,
-        center: initialCity.center,
-        zoom: initialCity.defaultZoom,
-        style,
-        interactive: true,
-        dragPan: true,
-        scrollZoom: true,
-        keyboard: true,
-        touchZoomRotate: true,
-        locale: {
-          'NavigationControl.ZoomIn': '放大',
-          'NavigationControl.ZoomOut': '縮小',
-        },
-      });
-    } catch {
-      if (basemapUrl) removeProtocol('pmtiles');
-      setMapFailed(true);
-      return;
-    }
-
-    map.current = instance;
-    mapLoadedRef.current = false;
-    setMapLoaded(false);
-    clusterEventsBoundRef.current = false;
-    iconEventsBoundRef.current = false;
-    hoveredIconFeatureIdRef.current = null;
-    loadedFloodUrlRef.current = null;
-    loadedPriceUrlRef.current = null;
-    loadedBoundaryUrlRef.current = null;
-    poiEventsBoundRef.current.clear();
-    loadedPoiUrlsRef.current.clear();
-    instance.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-    // 位置評分模式：啟用時地圖任意點選都設定評分點（建物／POI 的圖層點擊在此模式下由各自 handler 讓位）；
-    // 未啟用時本 handler 不動作，建物點選維持既有行為。
-    instance.on('click', (ev) => {
-      if (!locationModeArmedRef.current) return;
-      enterLocationScoreRef.current(ev.lngLat.lng, ev.lngLat.lat, null);
-    });
-    instance.on('moveend', () => {
-      const { lng, lat } = instance.getCenter();
-      setCamera({ lng, lat, zoom: instance.getZoom() });
-      void syncPricePointsViewportRef.current();
-    });
-    instance.on('zoom', () => {
-      const z = instance.getZoom();
-      const shouldFade = z < DISTRICT_CARD_MIN_ZOOM || z >= DISTRICT_CARD_MAX_ZOOM;
-      for (const item of districtMarkersRef.current) {
-        item.button.classList.toggle('is-faded', shouldFade);
-      }
-      // 縮出 zoom 16 時即時清掉價格標籤，避免縮放瞬間殘留
-      if (z < PRICE_POINTS_LABEL_MIN_ZOOM && buildingMarkersRef.current.size > 0) {
-        for (const item of buildingMarkersRef.current.values()) item.marker.remove();
-        buildingMarkersRef.current.clear();
-      }
-    });
-    // 圖層載入狀態：以 sourcedata 事件的 isSourceLoaded 欄位為準（該 source 的
-    // GeoJSON／目前視窗所需 raster 圖磚全部載完才為 true）；tile errored 或帶
-    // sourceId 的 error 事件則把該圖層標為失敗，讓指示停下並顯示重試。
-    instance.on('sourcedata', (e) => {
-      setLayerLoadStates((prev) => reduceLayerLoadSignal(prev, {
-        type: 'sourcedata',
-        event: {
-          sourceId: e.sourceId,
-          isSourceLoaded: e.isSourceLoaded,
-          tile: e.tile ? { state: e.tile.state } : undefined,
-        },
-        knownLayerIds: trackedLayerIdsRef.current,
-      }));
-    });
-    instance.on('error', (e) => {
-      const sourceId = (e as { sourceId?: string }).sourceId;
-      if (!sourceId) return;
-      setLayerLoadStates((prev) => reduceLayerLoadSignal(prev, {
-        type: 'mapError',
-        event: { sourceId },
-        knownLayerIds: trackedLayerIdsRef.current,
-      }));
-    });
-    // 保底同步：地圖 idle 時若某圖層的 source 已報告載入完成，清掉殘留的 loading。
-    instance.on('idle', () => {
-      if (typeof instance.isSourceLoaded !== 'function') return;
-      setLayerLoadStates((prev) => {
-        let next = prev;
-        for (const layerId of Object.keys(prev)) {
-          if (prev[layerId] === 'loading' && instance.isSourceLoaded(sourceIdForLayerId(layerId))) {
-            next = reduceLayerLoadSignal(next, { type: 'clear', layerId });
-          }
-        }
-        return next;
-      });
-    });
-    instance.on('load', () => {
-      registerBuildingIconsOnMap(instance);
-      registerPoiIconsOnMap(instance);
-      mapLoadedRef.current = true;
-      setMapLoaded(true);
-      setMapReadyTick((tick) => tick + 1);
-    });
-
-    return () => {
-      for (const item of districtMarkersRef.current) item.marker.remove();
-      districtMarkersRef.current = [];
-      for (const item of buildingMarkersRef.current.values()) item.marker.remove();
-      buildingMarkersRef.current.clear();
-      searchMarkerRef.current?.remove();
-      searchMarkerRef.current = null;
-      locationMarkerRef.current?.remove();
-      locationMarkerRef.current = null;
-      poiPopupRef.current?.remove();
-      poiPopupRef.current = null;
-      poiEventsBoundRef.current.clear();
-      loadedPoiUrlsRef.current.clear();
-      mapLoadedRef.current = false;
-      clusterEventsBoundRef.current = false;
-      iconEventsBoundRef.current = false;
-      hoveredIconFeatureIdRef.current = null;
-      map.current = null;
-      instance.remove();
-      if (basemapUrl) removeProtocol('pmtiles');
-    };
+    return mountMapRuntime(
+      {
+        container,
+        map,
+        mapLoaded: mapLoadedRef,
+        cityId: cityRef,
+        districtMarkers: districtMarkersRef,
+        buildingMarkers: buildingMarkersRef,
+        searchMarker: searchMarkerRef,
+        locationMarker: locationMarkerRef,
+        poiPopup: poiPopupRef,
+        poiEventsBound: poiEventsBoundRef,
+        loadedPoiUrls: loadedPoiUrlsRef,
+        loadedFloodUrl: loadedFloodUrlRef,
+        loadedPriceUrl: loadedPriceUrlRef,
+        loadedBoundaryUrl: loadedBoundaryUrlRef,
+        clusterEventsBound: clusterEventsBoundRef,
+        iconEventsBound: iconEventsBoundRef,
+        hoveredIconFeatureId: hoveredIconFeatureIdRef,
+        locationModeArmed: locationModeArmedRef,
+        enterLocationScore: enterLocationScoreRef,
+        syncPricePointsViewport: syncPricePointsViewportRef,
+        trackedLayerIds: trackedLayerIdsRef,
+      },
+      {
+        setMapFailed,
+        setMapLoaded,
+        setCamera,
+        setLayerLoadStates,
+        bumpMapReadyTick: () => setMapReadyTick((tick) => tick + 1),
+      },
+      basemapUrl,
+    );
   }, [basemapUrl]);
 
-  // 同步地圖上的疊加圖層（區界、高亮、實價淡色著色、WMS、淹水）
+  // 同步地圖上的疊加圖層（區界、高亮、實價淡色著色、WMS、淹水、POI）見 src/overlayLayers.ts。
   useEffect(() => {
     const instance = map.current;
     if (!instance || !mapLoadedRef.current || typeof instance.getLayer !== 'function') return;
-
-    // 以 MapLibre 自己的 isSourceLoaded() 對帳載入狀態（事件漏接時的保底）：
-    // source 尚未載完→標 loading，已載完→清除。真正的完成訊號仍以 sourcedata 為主。
-    const syncLoadFromSource = (layerId: string) => {
-      if (typeof instance.isSourceLoaded !== 'function') return;
-      if (instance.isSourceLoaded(sourceIdForLayerId(layerId))) clearLayerLoad(layerId);
-      else markLayerLoading(layerId);
-    };
-
-    const boundaryLayer = manifestLayers.find((l) => l.id === 'district-boundary');
-    const boundaryUrl = boundaryLayer?.dataUrl ?? priceLayerDataUrl;
-    const boundaryEnabled = enabledLayerIds.has('district-boundary');
-
-    if (boundaryUrl) {
-      const fullBoundaryUrl = new URL(boundaryUrl, window.location.origin).href;
-      if (!instance.getSource('src-district-boundary')) {
-        loadedBoundaryUrlRef.current = fullBoundaryUrl;
-        instance.addSource('src-district-boundary', { type: 'geojson', data: fullBoundaryUrl });
-        instance.addLayer({
-          id: 'overlay-district-boundary-line',
-          type: 'line',
-          source: 'src-district-boundary',
-          paint: {
-            'line-color': '#4a6b82',
-            'line-width': 2.5,
-            'line-opacity': 0.9,
-          },
-        });
-        instance.addLayer({
-          id: 'overlay-district-highlight-fill',
-          type: 'fill',
-          source: 'src-district-boundary',
-          filter: ['==', ['get', 'district'], ''],
-          paint: {
-            'fill-color': '#0284c7',
-            'fill-opacity': 0.14,
-          },
-        });
-        instance.addLayer({
-          id: 'overlay-district-highlight-line',
-          type: 'line',
-          source: 'src-district-boundary',
-          filter: ['==', ['get', 'district'], ''],
-          paint: {
-            'line-color': '#0284c7',
-            'line-width': 4.5,
-            'line-opacity': 1,
-          },
-        });
-      } else if (loadedBoundaryUrlRef.current !== fullBoundaryUrl) {
-        loadedBoundaryUrlRef.current = fullBoundaryUrl;
-        (instance.getSource('src-district-boundary') as GeoJSONSource).setData(fullBoundaryUrl);
-        if (boundaryEnabled) markLayerLoading('district-boundary');
-      } else if (boundaryEnabled) {
-        syncLoadFromSource('district-boundary');
-      }
-
-      if (!boundaryEnabled) clearLayerLoad('district-boundary');
-
-      if (instance.getLayer('overlay-district-boundary-line')) {
-        instance.setLayoutProperty('overlay-district-boundary-line', 'visibility', boundaryEnabled ? 'visible' : 'none');
-      }
-    }
-
-    for (const layer of manifestLayers) {
-      if (layer.id === 'basemap' || layer.id === 'district-boundary' || layer.id === 'address-search' || layer.id === 'price-points' || layer.id === 'district-score') continue;
-      const enabled = enabledLayerIds.has(layer.id);
-      const opacity = opacities[layer.id] ?? defaultOpacityFor(layer.id);
-
-      // 1. WMS 疊圖（活動斷層、斷層敏感區、土壤液化）
-      if (layer.serviceType === 'wms' && layer.dataUrl) {
-        const sourceId = `src-${layer.id}`;
-        const mapLayerId = `overlay-${layer.id}`;
-        if (!instance.getSource(sourceId) && enabled) {
-          instance.addSource(sourceId, {
-            type: 'raster',
-            tiles: [buildWmsTileTemplate(layer.dataUrl)],
-            tileSize: WMS_TILE_SIZE,
-          });
-          instance.addLayer({
-            id: mapLayerId,
-            type: 'raster',
-            source: sourceId,
-            paint: { 'raster-opacity': opacity },
-          });
-          // WMS 圖磚載入較慢（土壤液化尤甚）：加入當下先標 loading，
-          // 真正完成由 sourcedata 的 isSourceLoaded 欄位清除。
-          markLayerLoading(layer.id);
-        } else if (enabled) {
-          syncLoadFromSource(layer.id);
-        }
-        if (!enabled) clearLayerLoad(layer.id);
-        if (instance.getLayer(mapLayerId)) {
-          instance.setLayoutProperty(mapLayerId, 'visibility', enabled ? 'visible' : 'none');
-          instance.setPaintProperty(mapLayerId, 'raster-opacity', opacity);
-        }
-        continue;
-      }
-
-      // 2. 淹水潛勢（依降雨情境切換靜態 GeoJSON）
-      if (layer.id === 'flood-potential') {
-        const activeScenarioId = selectedScenarios[layer.id] ?? layer.scenarios?.[0]?.id;
-        const activeScenario = layer.scenarios?.find((s) => s.id === activeScenarioId) ?? layer.scenarios?.[0];
-        const targetUrl = activeScenario?.dataUrl ?? layer.dataUrl;
-        const sourceId = 'src-flood-potential';
-        const fillId = 'overlay-flood-potential-fill';
-        const lineId = 'overlay-flood-potential-line';
-
-        if (targetUrl) {
-          const fullUrl = new URL(targetUrl, window.location.origin).href;
-          if (!instance.getSource(sourceId) && enabled) {
-            loadedFloodUrlRef.current = fullUrl;
-            instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
-            markLayerLoading(layer.id);
-            instance.addLayer({
-              id: fillId,
-              type: 'fill',
-              source: sourceId,
-              paint: {
-                'fill-color': [
-                  'step',
-                  ['coalesce', ['get', 'minDepthCm'], 15],
-                  '#90caf9',
-                  30, '#42a5f5',
-                  50, '#1e88e5',
-                  100, '#5e35b1',
-                  200, '#311b92',
-                ],
-                'fill-opacity': opacity,
-              },
-            });
-            instance.addLayer({
-              id: lineId,
-              type: 'line',
-              source: sourceId,
-              paint: {
-                'line-color': '#1565c0',
-                'line-width': 0.75,
-                'line-opacity': Math.min(1, opacity + 0.15),
-              },
-            });
-          } else if (instance.getSource(sourceId) && loadedFloodUrlRef.current !== fullUrl) {
-            loadedFloodUrlRef.current = fullUrl;
-            (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
-            if (enabled) markLayerLoading(layer.id);
-          } else if (enabled) {
-            syncLoadFromSource(layer.id);
-          }
-        }
-
-        if (!enabled) clearLayerLoad(layer.id);
-
-        if (instance.getLayer(fillId)) {
-          instance.setLayoutProperty(fillId, 'visibility', enabled ? 'visible' : 'none');
-          instance.setPaintProperty(fillId, 'fill-opacity', opacity);
-        }
-        if (instance.getLayer(lineId)) {
-          instance.setLayoutProperty(lineId, 'visibility', enabled ? 'visible' : 'none');
-          instance.setPaintProperty(lineId, 'line-opacity', Math.min(1, opacity + 0.15));
-        }
-        continue;
-      }
-
-      // 3. 實價區級淡色區塊著色（預設關閉，僅在勾選「區塊著色」時顯示）
-      if (layer.id === 'district-price' && layer.dataUrl) {
-        const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
-        const sourceId = 'src-district-price';
-        const fillId = 'overlay-district-price-fill';
-        const fillVisible = enabled && showPriceFill;
-
-        if (!instance.getSource(sourceId) && fillVisible) {
-          loadedPriceUrlRef.current = fullUrl;
-          instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
-          markLayerLoading(layer.id);
-          instance.addLayer({
-            id: fillId,
-            type: 'fill',
-            source: sourceId,
-            paint: {
-              'fill-color': [
-                'case',
-                ['==', ['coalesce', ['get', 'sampleCount'], 0], 0],
-                '#eceff1',
-                [
-                  'step',
-                  ['coalesce', ['get', 'avgPriceWanPerPing'], 0],
-                  '#e8f5e9',
-                  65, '#a5d6a7',
-                  80, '#ffe082',
-                  95, '#ffab91',
-                  110, '#e57373',
-                ],
-              ],
-              'fill-opacity': opacity,
-            },
-          });
-        } else if (instance.getSource(sourceId) && loadedPriceUrlRef.current !== fullUrl) {
-          loadedPriceUrlRef.current = fullUrl;
-          (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
-          if (fillVisible) markLayerLoading(layer.id);
-        } else if (fillVisible) {
-          syncLoadFromSource(layer.id);
-        }
-
-        if (!fillVisible) clearLayerLoad(layer.id);
-
-        if (instance.getLayer(fillId)) {
-          instance.setLayoutProperty(fillId, 'visibility', fillVisible ? 'visible' : 'none');
-          instance.setPaintProperty(fillId, 'fill-opacity', opacity);
-        }
-        continue;
-      }
-
-      // 4. 靜態公共設施點位 POI（zoom < 13 隱藏、zoom ≥ 13 各類別專屬 pictogram 圖示）
-      if (isPoiLayerId(layer.id) && layer.serviceType === 'static' && layer.dataUrl) {
-        const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
-        const sourceId = `src-${layer.id}`;
-        const iconsId = `overlay-${layer.id}-icons`;
-
-        const bindPoiEvents = (mapLayerId: string) => {
-          if (poiEventsBoundRef.current.has(mapLayerId) || typeof instance.on !== 'function') return;
-          poiEventsBoundRef.current.add(mapLayerId);
-          instance.on('mouseenter', mapLayerId, () => { instance.getCanvas().style.cursor = 'pointer'; });
-          instance.on('mouseleave', mapLayerId, () => { instance.getCanvas().style.cursor = ''; });
-          instance.on('click', mapLayerId, (ev) => {
-            if (locationModeArmedRef.current) return; // 位置評分模式：不開設施 Popup
-            // MapLibre 底層的點位也會收到點擊，重疊時優先開啟畫在上方的建物。
-            const buildingLayerId = 'overlay-price-points-icons';
-            if (instance.getLayer(buildingLayerId) &&
-              instance.queryRenderedFeatures(ev.point, { layers: [buildingLayerId] }).length > 0) return;
-            const feat = ev.features?.[0];
-            const props = feat?.properties as Record<string, unknown> | undefined;
-            const geom = feat?.geometry;
-            if (!props || !geom || geom.type !== 'Point' || typeof Popup !== 'function') return;
-            const coords = geom.coordinates as [number, number];
-            const name = typeof props.name === 'string' && props.name.trim() ? props.name.trim() : '公共設施';
-            const subcategory = typeof props.subcategory === 'string' && props.subcategory.trim() ? props.subcategory.trim() : '';
-            const sourceText = typeof props.source === 'string' && props.source.trim() ? props.source.trim() : '';
-            const updatedAt = typeof props.updatedAt === 'string' && props.updatedAt.trim() ? props.updatedAt.trim() : '';
-
-            const popupEl = document.createElement('div');
-            popupEl.className = 'poi-popup-content';
-
-            const headerEl = document.createElement('div');
-            headerEl.className = 'poi-popup-header';
-            const titleEl = document.createElement('strong');
-            titleEl.className = 'poi-popup-title';
-            titleEl.textContent = name;
-            headerEl.append(titleEl);
-            if (subcategory) {
-              const badgeEl = document.createElement('span');
-              badgeEl.className = 'poi-popup-badge';
-              badgeEl.textContent = subcategory;
-              headerEl.append(badgeEl);
-            }
-            popupEl.append(headerEl);
-
-            const metaEl = document.createElement('dl');
-            metaEl.className = 'poi-popup-meta';
-            if (sourceText) {
-              const dt = document.createElement('dt');
-              dt.textContent = '來源';
-              const dd = document.createElement('dd');
-              dd.textContent = sourceText;
-              metaEl.append(dt, dd);
-            }
-            if (updatedAt) {
-              const dt = document.createElement('dt');
-              dt.textContent = '更新日期';
-              const dd = document.createElement('dd');
-              dd.textContent = updatedAt;
-              metaEl.append(dt, dd);
-            }
-            if (metaEl.childNodes.length > 0) popupEl.append(metaEl);
-
-            poiPopupRef.current?.remove();
-            poiPopupRef.current = new Popup({ offset: 14, closeButton: true, closeOnClick: true, maxWidth: '280px' })
-              .setLngLat(coords)
-              .setDOMContent(popupEl)
-              .addTo(instance);
-          });
-        };
-
-        if (!instance.getSource(sourceId) && enabled) {
-          registerPoiIconsOnMap(instance);
-          loadedPoiUrlsRef.current.set(layer.id, fullUrl);
-          instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
-          markLayerLoading(layer.id);
-          const allowOverlap = !DENSE_POI_LAYER_IDS.has(layer.id);
-          instance.addLayer({
-            id: iconsId,
-            type: 'symbol',
-            source: sourceId,
-            minzoom: POI_MIN_ZOOM,
-            layout: {
-              'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'iconKey'], 'park']],
-              'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1.0, 15, 1.4, 17, 1.75],
-              'icon-allow-overlap': allowOverlap,
-              'icon-ignore-placement': false,
-              'icon-padding': 2,
-            },
-            paint: {
-              'icon-opacity': opacity,
-            },
-          });
-          bindPoiEvents(iconsId);
-        } else if (instance.getSource(sourceId) && loadedPoiUrlsRef.current.get(layer.id) !== fullUrl) {
-          loadedPoiUrlsRef.current.set(layer.id, fullUrl);
-          (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
-          if (enabled) markLayerLoading(layer.id);
-        } else if (enabled) {
-          syncLoadFromSource(layer.id);
-        }
-
-        if (!enabled) clearLayerLoad(layer.id);
-
-        if (instance.getLayer(iconsId)) {
-          instance.setLayoutProperty(iconsId, 'visibility', enabled ? 'visible' : 'none');
-          instance.setPaintProperty(iconsId, 'icon-opacity', opacity);
-        }
-      }
-    }
-
-    // 維持正確疊加順序（斷層線在面狀之上、POI 在建物圖示之下以保價格清晰）
-    const orderedIds: string[] = [];
-    for (const key of OVERLAY_Z_ORDER) {
-      if (key === 'district-price-fill') orderedIds.push('overlay-district-price-fill');
-      else if (key === 'flood-potential') orderedIds.push('overlay-flood-potential-fill', 'overlay-flood-potential-line');
-      else if (key === 'district-boundary') orderedIds.push('overlay-district-boundary-line');
-      else if (key === 'district-highlight') orderedIds.push('overlay-district-highlight-fill', 'overlay-district-highlight-line');
-      else if (key === 'poi-layers') {
-        for (const l of manifestLayers) {
-          if (isPoiLayerId(l.id)) orderedIds.push(`overlay-${l.id}-icons`);
-        }
-      }
-      else if (key === 'focus-circles') orderedIds.push('overlay-focus-circles-fill', 'overlay-focus-circles-line', 'overlay-focus-circles-label');
-      else if (key === 'price-points-clusters') orderedIds.push('overlay-price-points-clusters', 'overlay-price-points-cluster-count', 'overlay-price-points-unclustered');
-      else if (key === 'price-points-icons') orderedIds.push('overlay-price-points-hover-ring', 'overlay-price-points-icons', 'overlay-price-points-icon-hover');
-      else orderedIds.push(`overlay-${key}`);
-    }
-    for (const mapLayerId of orderedIds) {
-      if (instance.getLayer(mapLayerId)) instance.moveLayer(mapLayerId);
-    }
+    syncOverlayLayers(instance, {
+      manifestLayers,
+      enabledLayerIds,
+      showPriceFill,
+      opacities,
+      selectedScenarios,
+      priceLayerDataUrl,
+      loadedBoundaryUrl: loadedBoundaryUrlRef,
+      loadedFloodUrl: loadedFloodUrlRef,
+      loadedPriceUrl: loadedPriceUrlRef,
+      loadedPoiUrls: loadedPoiUrlsRef,
+      poiEventsBound: poiEventsBoundRef,
+      poiPopup: poiPopupRef,
+      locationModeArmed: locationModeArmedRef,
+      markLayerLoading,
+      clearLayerLoad,
+    });
   }, [manifestLayers, enabledLayerIds, showPriceFill, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick, layerRetryTick, markLayerLoading, clearLayerLoad]);
 
   // 滑鼠移到行政區卡片時，以 filter 高亮該區輪廓（不重畫整張地圖）
@@ -1866,7 +1333,7 @@ export function TaipeiMap() {
       }
       // 距離圈中心：建物專注模式用建物座標；位置評分用評分點座標（兩者互斥，同時只會有一個）
       const coords = focusId
-        ? buildingCoordsRef.current.get(focusId)
+        ? pricePointsStore.getBuildingCoords(focusId)
         : locationPoint
           ? ([locationPoint.lng, locationPoint.lat] as LngLat)
           : undefined;
@@ -1984,7 +1451,7 @@ export function TaipeiMap() {
       setFocusPoiSummary(null);
       return;
     }
-    const center = buildingCoordsRef.current.get(selectedBuilding.id);
+    const center = pricePointsStore.getBuildingCoords(selectedBuilding.id);
     if (!center) {
       setFocusPoiSummary(null);
       return;
