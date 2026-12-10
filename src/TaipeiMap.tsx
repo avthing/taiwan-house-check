@@ -117,6 +117,23 @@ import type { BuildingSearchFilterState } from './searchFilter';
 
 const taipeiCenter = DEFAULT_MAP_CENTER satisfies LngLatLike;
 const taipeiZoom = DEFAULT_MAP_ZOOM;
+
+/** 條件找房搜尋中狀態最短可見時間（毫秒）：快取命中時篩選瞬間完成，低於此值使用者看不見載入回饋。 */
+const FINDER_MIN_LOADING_MS = 300;
+
+/**
+ * 等瀏覽器畫出搜尋中狀態再跑搜尋（兩個 animation frame，確保至少一次繪製）；
+ * 無 requestAnimationFrame 的環境退回 setTimeout。
+ */
+function waitForFinderPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    } else {
+      window.setTimeout(resolve, 0);
+    }
+  });
+}
 /** 活動斷層地質敏感區示範位置（臺中車籠埔斷層一帶，有公告圖面）。 */
 export const FAULT_SENSITIVE_DEMO_CENTER: [number, number] = [120.75, 24.15];
 export const FAULT_SENSITIVE_DEMO_ZOOM = 11;
@@ -552,6 +569,8 @@ export function TaipeiMap() {
     finderAbortRef.current?.abort();
     const controller = new AbortController();
     finderAbortRef.current = controller;
+    // 二次搜尋（已有上一輪結果）才自動飛往新第 1 名；第一次搜尋維持現況（不自動飛往）。
+    const wasResearch = finderResults.length > 0;
     setFinderCriteria(criteria);
     setFinderStatus('loading');
     setFinderError(null);
@@ -559,23 +578,42 @@ export function TaipeiMap() {
     setFinderResults([]);
     setFinderSelectedRank(null);
     setFinderProgress(null);
-    void runFinderSearch(
-      { ...criteria, includeTempleNimby },
-      {
-        onProgress: (progress, partialResults) => {
-          if (controller.signal.aborted) return;
-          setFinderProgress(progress);
-          setFinderResults(partialResults);
-        },
-      },
-      controller.signal,
-    )
-      .then((outcome) => {
+    const searchStartedAt = Date.now();
+    // 快取命中時篩選在同一個事件迴圈內就完成，React 會把 loading → done 併成
+    // 一次渲染，載入狀態永遠畫不出來；先等瀏覽器畫出搜尋中狀態再跑搜尋，
+    // 且搜尋中狀態至少保留 FINDER_MIN_LOADING_MS，才看得見。
+    void waitForFinderPaint()
+      .then(() => {
+        if (controller.signal.aborted) return null;
+        return runFinderSearch(
+          { ...criteria, includeTempleNimby },
+          {
+            onProgress: (progress, partialResults) => {
+              if (controller.signal.aborted) return;
+              setFinderProgress(progress);
+              setFinderResults(partialResults);
+            },
+          },
+          controller.signal,
+        );
+      })
+      .then(async (outcome) => {
+        if (!outcome) return;
+        if (controller.signal.aborted) return;
+        const remaining = FINDER_MIN_LOADING_MS - (Date.now() - searchStartedAt);
+        if (remaining > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, remaining));
+        }
         if (controller.signal.aborted) return;
         setFinderStatus('done');
         setFinderOutcome(outcome);
         setFinderResults(outcome.results);
         setFinderProgress(null);
+        // 二次搜尋：飛往新的第 1 名並開檢視面板，不要停在舊結果上；
+        // 空結果不亂飛，維持誠實的空狀態。
+        if (wasResearch && outcome.results.length > 0) {
+          handleFinderSelectResult(outcome.results[0]);
+        }
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -584,7 +622,7 @@ export function TaipeiMap() {
         setFinderError('搜尋失敗，請檢查網路後再試一次。');
         setFinderProgress(null);
       });
-  }, [includeTempleNimby]);
+  }, [includeTempleNimby, finderResults, handleFinderSelectResult]);
 
   /** 條件找房：取消進行中的搜尋（結果保留已載入的部分 Top 10，狀態回到 idle）。 */
   const handleFinderCancel = useCallback(() => {
