@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import styles from './Workspace.module.css';
 
-export type WorkspaceTab = 'explore' | 'layers';
+export type WorkspaceTab = 'explore' | 'layers' | 'finder';
 
 export type WorkspaceProps = {
   open: boolean;
@@ -13,13 +13,15 @@ export type WorkspaceProps = {
   exploreSlot: ReactNode;
   /** 全部圖層頁（LayerPanel）。 */
   layersSlot: ReactNode;
+  /** 條件找房頁（ConditionFinderPanel）。 */
+  finderSlot: ReactNode;
 };
 
 /**
- * 左側單一工作區（Phase 4，依 ui-draft）：頂部分頁切換探索篩選／全部圖層。
+ * 左側單一工作區（Phase 4，依 ui-draft）：頂部分頁切換探索篩選／全部圖層／條件找房。
  * 導覽做成可切換結構：日後若改回左側 rail，只要換掉 tabs 區塊即可。
  */
-export function Workspace({ open, tab, onTabChange, onOpenChange, exploreSlot, layersSlot }: WorkspaceProps) {
+export function Workspace({ open, tab, onTabChange, onOpenChange, exploreSlot, layersSlot, finderSlot }: WorkspaceProps) {
   const asideRef = useRef<HTMLElement>(null);
 
   // 收合時透過 inert 禁止工作區內任何元素被 Tab 聚焦
@@ -66,6 +68,15 @@ export function Workspace({ open, tab, onTabChange, onOpenChange, exploreSlot, l
           >
             全部圖層
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'finder'}
+            className={`${styles.tabBtn}${tab === 'finder' ? ` ${styles.isActive}` : ''}`}
+            onClick={() => onTabChange('finder')}
+          >
+            條件找房
+          </button>
         </div>
         <button
           type="button"
@@ -77,7 +88,7 @@ export function Workspace({ open, tab, onTabChange, onOpenChange, exploreSlot, l
         </button>
       </div>
       <div className={styles.workspaceBody}>
-        {tab === 'explore' ? exploreSlot : layersSlot}
+        {tab === 'explore' ? exploreSlot : tab === 'layers' ? layersSlot : finderSlot}
       </div>
     </aside>
   );

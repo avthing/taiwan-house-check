@@ -98,6 +98,12 @@ import {
   createDefaultSearchFilter,
   isSearchFilterActive,
 } from './searchFilter';
+import { ConditionFinderPanel } from './ConditionFinderPanel';
+import type { FinderStatus } from './ConditionFinderPanel';
+import { createDefaultFinderCriteria } from './conditionFinder';
+import type { FinderCriteria, FinderResultItem } from './conditionFinder';
+import { runFinderSearch } from './conditionFinderData';
+import type { FinderLoadProgress, FinderSearchOutcome } from './conditionFinderData';
 import type { BuildingSearchFilterState } from './searchFilter';
 
 const taipeiCenter = DEFAULT_MAP_CENTER satisfies LngLatLike;
@@ -157,6 +163,10 @@ export function TaipeiMap() {
   const iconEventsBoundRef = useRef(false);
   const hoveredIconFeatureIdRef = useRef<number | null>(null);
   const searchMarkerRef = useRef<Marker | null>(null);
+  /** 條件找房進行中搜尋的取消控制器（新搜尋開始時取消舊搜尋）。 */
+  const finderAbortRef = useRef<AbortController | null>(null);
+  /** 條件找房跨市點選待處理的聚焦目標（切換城市後待新城市 index 就緒再飛往開明細）。 */
+  const finderPendingFocusRef = useRef<FinderResultItem | null>(null);
   const poiPopupRef = useRef<Popup | null>(null);
   const poiEventsBoundRef = useRef<Set<string>>(new Set());
   const loadedPoiUrlsRef = useRef<Map<string, string>>(new Map());
@@ -189,6 +199,17 @@ export function TaipeiMap() {
   /** 左側工作區是否展開（開合狀態存 localStorage，沿用舊抽屜 key；分頁預設探索篩選，不持久化）。 */
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(readInitialWorkspaceOpen);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explore');
+  /** 條件找房狀態（元件狀態，不進 store、不進 URL，符合 Phase 3「選取明細不進 URL」的決定）。 */
+  const [finderCriteria, setFinderCriteria] = useState<FinderCriteria>(() => ({
+    ...createDefaultFinderCriteria(),
+    cities: CITY_CONFIGS.map((c) => c.id),
+  }));
+  const [finderStatus, setFinderStatus] = useState<FinderStatus>('idle');
+  const [finderProgress, setFinderProgress] = useState<FinderLoadProgress | null>(null);
+  const [finderResults, setFinderResults] = useState<FinderResultItem[]>([]);
+  const [finderOutcome, setFinderOutcome] = useState<FinderSearchOutcome | null>(null);
+  const [finderError, setFinderError] = useState<string | null>(null);
+  const [finderSelectedRank, setFinderSelectedRank] = useState<number | null>(null);
   /** 圖層狀態（Phase 3：改由 store 持有，見 src/store/mapStore.ts）。 */
   const enabledLayerIds = useMapStore((s) => s.enabledLayerIds);
   const showPriceFill = useMapStore((s) => s.showPriceFill);
@@ -350,6 +371,8 @@ export function TaipeiMap() {
     mapStore.getState().setCity(nextCityId);
   }
 
+
+
   function handleRetryCityLoad() {
     setReleaseUnavailable(false);
     setManifestReloadTick((tick) => tick + 1);
@@ -450,6 +473,108 @@ export function TaipeiMap() {
     [pricePointsIndexUrl],
   );
 
+  /** 條件找房：飛到指定地點並開啟該建物周邊檢視（須在該建物所在城市執行）。 */
+  const focusFinderBuilding = useCallback((item: FinderResultItem) => {
+    const instance = map.current;
+    if (instance && typeof instance.flyTo === 'function') {
+      const currentZoom = typeof instance.getZoom === 'function' ? instance.getZoom() : 15;
+      instance.flyTo({
+        center: [item.building.lng, item.building.lat],
+        zoom: Math.max(currentZoom, 16.5),
+        duration: prefersReducedMotion() ? 0 : 800,
+      });
+    }
+    void ensureDistrictPointsLoaded(item.building.districtSlug).then((loaded) => {
+      const found = loaded?.fc.features.find((f) => f.properties.id === item.building.id);
+      if (found) setSelectedBuilding(found.properties);
+    });
+  }, [ensureDistrictPointsLoaded]);
+
+  /** 條件找房：點選結果列（或地圖編號點）— 同市直接飛往，跨市先切城市再聚焦。 */
+  const handleFinderSelectResult = useCallback((item: FinderResultItem) => {
+    setFinderSelectedRank(item.rank);
+    if (item.building.cityId !== cityId) {
+      finderPendingFocusRef.current = item;
+      handleCityChange(item.building.cityId);
+      return;
+    }
+    focusFinderBuilding(item);
+  }, [cityId, focusFinderBuilding]);
+
+  /** 條件找房：跨市點選後，待新城市 index 就緒（或載入失敗）再消費待處理聚焦。 */
+  useEffect(() => {
+    const pending = finderPendingFocusRef.current;
+    if (!pending) return;
+    if (pending.building.cityId !== cityId) return;
+    if (releaseUnavailable) {
+      // 新城市 manifest 載入失敗：放棄待處理聚焦，避免懸置
+      finderPendingFocusRef.current = null;
+      return;
+    }
+    if (!pricePointsIndex || citySwitchPending) return;
+    finderPendingFocusRef.current = null;
+    focusFinderBuilding(pending);
+  }, [pricePointsIndex, cityId, citySwitchPending, releaseUnavailable, focusFinderBuilding]);
+
+  /** 條件找房：開始搜尋（新搜尋取消進行中的舊搜尋；寺廟計分偏好取自設定頁）。 */
+  const handleFinderSearch = useCallback((criteria: FinderCriteria) => {
+    finderAbortRef.current?.abort();
+    const controller = new AbortController();
+    finderAbortRef.current = controller;
+    setFinderCriteria(criteria);
+    setFinderStatus('loading');
+    setFinderError(null);
+    setFinderOutcome(null);
+    setFinderResults([]);
+    setFinderSelectedRank(null);
+    setFinderProgress(null);
+    void runFinderSearch(
+      { ...criteria, includeTempleNimby },
+      {
+        onProgress: (progress, partialResults) => {
+          if (controller.signal.aborted) return;
+          setFinderProgress(progress);
+          setFinderResults(partialResults);
+        },
+      },
+      controller.signal,
+    )
+      .then((outcome) => {
+        if (controller.signal.aborted) return;
+        setFinderStatus('done');
+        setFinderOutcome(outcome);
+        setFinderResults(outcome.results);
+        setFinderProgress(null);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
+        setFinderStatus('error');
+        setFinderError('搜尋失敗，請檢查網路後再試一次。');
+        setFinderProgress(null);
+      });
+  }, [includeTempleNimby]);
+
+  /** 條件找房：取消進行中的搜尋（結果保留已載入的部分 Top 10，狀態回到 idle）。 */
+  const handleFinderCancel = useCallback(() => {
+    finderAbortRef.current?.abort();
+    finderAbortRef.current = null;
+    setFinderStatus('idle');
+    setFinderProgress(null);
+  }, []);
+
+  /** 條件找房：清除結果與地圖打點。 */
+  const handleFinderClear = useCallback(() => {
+    finderAbortRef.current?.abort();
+    finderAbortRef.current = null;
+    finderPendingFocusRef.current = null;
+    setFinderStatus('idle');
+    setFinderProgress(null);
+    setFinderResults([]);
+    setFinderOutcome(null);
+    setFinderError(null);
+    setFinderSelectedRank(null);
+  }, []);
   /** 確保目前城市全部行政區逐棟分檔已載入（供篩選與區均價重算使用）。 */
   const ensureAllDistrictsLoaded = useCallback(async () => {
     const idx = pricePointsStore.getIndex();
@@ -1338,6 +1463,83 @@ export function TaipeiMap() {
     void syncPricePointsViewportRef.current();
   }, [selectedBuilding, locationPoint, mapReadyTick]);
 
+  // 條件找房編號打點：Top 10 同時標在地圖上（陶土圓點＋白字編號；已選取者改群青）。
+  // 地圖重建（切換城市）時 mapReadyTick 變化，effect 重跑、打點重新掛上。
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !mapLoadedRef.current) return;
+    const sourceId = 'src-finder-results';
+    const circleLayerId = 'overlay-finder-results';
+    const labelLayerId = 'overlay-finder-results-labels';
+    const canRemoveLayer = typeof instance.getLayer === 'function' && typeof instance.removeLayer === 'function';
+    const canRemoveSource = typeof instance.getSource === 'function' && typeof instance.removeSource === 'function';
+    if (canRemoveLayer) {
+      if (instance.getLayer(labelLayerId)) instance.removeLayer(labelLayerId);
+      if (instance.getLayer(circleLayerId)) instance.removeLayer(circleLayerId);
+    }
+    if (canRemoveSource && instance.getSource(sourceId)) {
+      instance.removeSource(sourceId);
+    }
+    if (finderResults.length === 0) return;
+    instance.addSource(sourceId, {
+      type: 'geojson',
+      data: {
+        type: 'FeatureCollection',
+        features: finderResults.map((item) => ({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [item.building.lng, item.building.lat] },
+          properties: { rank: item.rank, buildingId: item.building.id },
+        })),
+      },
+    });
+    instance.addLayer({
+      id: circleLayerId,
+      type: 'circle',
+      source: sourceId,
+      paint: {
+        'circle-color': [
+          'case',
+          ['==', ['get', 'rank'], finderSelectedRank ?? -1],
+          '#1E3A5F',
+          '#C2412D',
+        ],
+        'circle-radius': 14,
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 2,
+      },
+    });
+    instance.addLayer({
+      id: labelLayerId,
+      type: 'symbol',
+      source: sourceId,
+      layout: {
+        'text-field': ['to-string', ['get', 'rank']],
+        'text-size': 12,
+        'text-font': ['Noto Sans TC Bold'],
+        'text-allow-overlap': true,
+      },
+      paint: { 'text-color': '#ffffff' },
+    });
+    // 點地圖上的編號點，等同點清單該列
+    const onPinClick = (e: { features?: { properties?: { rank?: number } }[] }) => {
+      const rank = e.features?.[0]?.properties?.rank;
+      if (typeof rank !== 'number') return;
+      const item = finderResults.find((r) => r.rank === rank);
+      if (item) handleFinderSelectResult(item);
+    };
+    if (typeof instance.on === 'function') instance.on('click', circleLayerId, onPinClick);
+    return () => {
+      if (typeof instance.off === 'function') instance.off('click', circleLayerId, onPinClick);
+      if (canRemoveLayer) {
+        if (instance.getLayer(labelLayerId)) instance.removeLayer(labelLayerId);
+        if (instance.getLayer(circleLayerId)) instance.removeLayer(circleLayerId);
+      }
+      if (canRemoveSource && instance.getSource(sourceId)) {
+        instance.removeSource(sourceId);
+      }
+    };
+  }, [finderResults, finderSelectedRank, mapReadyTick, handleFinderSelectResult]);
+
   // 位置評分圖釘：評分點存在時顯示，可隨重新點選移動；清除評分點時一併移除。
   useEffect(() => {
     const instance = map.current;
@@ -1704,6 +1906,22 @@ export function TaipeiMap() {
               onJumpToFaultSensitiveDemo={handleJumpToFaultSensitiveDemo}
               onOpacityChange={handleOpacityChange}
               onScenarioChange={handleScenarioChange}
+            />
+          )}
+          finderSlot={(
+            <ConditionFinderPanel
+              criteria={finderCriteria}
+              onCriteriaChange={setFinderCriteria}
+              status={finderStatus}
+              progress={finderProgress}
+              results={finderResults}
+              outcome={finderOutcome}
+              error={finderError}
+              selectedRank={finderSelectedRank}
+              onSearch={handleFinderSearch}
+              onCancel={handleFinderCancel}
+              onClear={handleFinderClear}
+              onSelectResult={handleFinderSelectResult}
             />
           )}
         />
