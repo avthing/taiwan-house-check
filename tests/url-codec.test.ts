@@ -11,6 +11,7 @@ function defaultState(): UrlShareState {
   return {
     cityId: 'taipei',
     camera: { lng: 121.545, lat: 25.042, zoom: 12.5 },
+    mode: 'novice',
     enabledLayerIds: new Set(['district-boundary', 'district-price', 'price-points']),
     showPriceFill: false,
     priceDisplayMode: 'unit',
@@ -77,6 +78,13 @@ describe('encodeUrlState', () => {
     expect(decodeUrlSearch(`?${encoded}`).nimbyDisplayFilter).toEqual({ hidden: [] });
   });
 
+  it('模式：專家寫入 mode=expert，新手（預設）不編碼', () => {
+    const state = defaultState();
+    expect(encodeUrlState(state, EMPTY_DEFAULTS)).not.toContain('mode=');
+    state.mode = 'expert';
+    expect(encodeUrlState(state, EMPTY_DEFAULTS)).toContain('mode=expert');
+  });
+
   it('價格與搜尋篩選、嫌惡顯示、寺廟開關完整編碼', () => {
     const state = defaultState();
     state.priceFilter = { basis: 'total', minPrice: 1000, maxPrice: 3000, categories: ['highrise', 'apartment'] };
@@ -127,6 +135,21 @@ describe('decodeUrlSearch', () => {
     state.camera = { lng: 121.6, lat: 25.05, zoom: 14 };
     const decoded = decodeUrlSearch(`?${encodeUrlState(state, EMPTY_DEFAULTS)}`);
     expect(decoded.camera).toEqual({ lng: 121.6, lat: 25.05, zoom: 14 });
+  });
+
+  it('模式 round-trip：專家編解碼一致，新手不編碼', () => {
+    const state = defaultState();
+    state.mode = 'expert';
+    const decoded = decodeUrlSearch(`?${encodeUrlState(state, EMPTY_DEFAULTS)}`);
+    expect(decoded.mode).toBe('expert');
+    expect(decodeUrlSearch(`?${encodeUrlState(defaultState(), EMPTY_DEFAULTS)}`).mode).toBeUndefined();
+  });
+
+  it('未知模式值一律丟棄', () => {
+    expect(decodeUrlSearch('?v=1&mode=boss').mode).toBeUndefined();
+    expect(decodeUrlSearch('?v=1&mode=').mode).toBeUndefined();
+    expect(decodeUrlSearch('?v=1&mode=expert').mode).toBe('expert');
+    expect(decodeUrlSearch('?v=1&mode=novice').mode).toBe('novice');
   });
 
   it('未知城市、越界數字、未知類別一律丟棄', () => {

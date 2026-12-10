@@ -43,6 +43,12 @@ import {
   saveIncludeTempleNimby,
 } from '../scoringPreferences';
 import {
+  DEFAULT_MODE,
+  loadModePreference,
+  saveModePreference,
+} from '../modePreference';
+import type { UiMode } from '../modePreference';
+import {
   DEFAULT_ENABLED_LAYER_IDS,
   decodeUrlSearch,
 } from './urlCodec';
@@ -75,6 +81,11 @@ export type MapStoreState = {
   restoreSeq: number;
   setCity: (cityId: string) => void;
   setCamera: (camera: CameraState) => void;
+
+  // ---- 模式（進 URL） ----
+  /** 介面模式：novice 新手簡潔版、expert 專家完整版；預設新手。 */
+  mode: UiMode;
+  setMode: (mode: UiMode) => void;
 
   // ---- layers（進 URL） ----
   enabledLayerIds: Set<string>;
@@ -118,7 +129,7 @@ function readInitialSearch(): string {
 }
 
 function buildInitialState(search: string): Omit<MapStoreState,
-  'setCity' | 'setCamera' | 'toggleLayer' | 'setEnabledLayerIds' | 'setShowPriceFill'
+  'setCity' | 'setCamera' | 'setMode' | 'toggleLayer' | 'setEnabledLayerIds' | 'setShowPriceFill'
   | 'setPriceDisplayMode' | 'setOpacity' | 'setScenario' | 'applyManifestLayerDefaults'
   | 'setPriceFilter' | 'setNimbyDisplayFilter' | 'setSearchFilter' | 'setIncludeTempleNimby'
   | 'applyUrlState'> {
@@ -129,6 +140,7 @@ function buildInitialState(search: string): Omit<MapStoreState,
     cityId,
     camera,
     restoreSeq: decoded.camera !== undefined ? 1 : 0,
+    mode: decoded.mode ?? loadModePreference() ?? DEFAULT_MODE,
     enabledLayerIds: decoded.enabledLayerIds !== undefined
       ? new Set(decoded.enabledLayerIds)
       : new Set(DEFAULT_LAYER_SET),
@@ -162,6 +174,12 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
       const prev = get().camera;
       if (prev.lng === camera.lng && prev.lat === camera.lat && prev.zoom === camera.zoom) return;
       set({ camera });
+    },
+
+    setMode: (mode: UiMode) => {
+      if (mode === get().mode) return;
+      set({ mode });
+      saveModePreference(mode);
     },
 
     toggleLayer: (layerId: string) => {
@@ -290,6 +308,9 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
           bumpRestore = true;
         }
       }
+
+      if (decoded.mode !== undefined) patch.mode = decoded.mode;
+      else if (resetMissing) patch.mode = DEFAULT_MODE;
 
       if (decoded.enabledLayerIds !== undefined) {
         patch.enabledLayerIds = new Set(decoded.enabledLayerIds);

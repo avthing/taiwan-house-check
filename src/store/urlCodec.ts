@@ -12,6 +12,8 @@
  * - 選取明細與搜尋輸入不進 URL（任務書第 4 節）。
  */
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
+import { DEFAULT_MODE } from '../modePreference';
+import type { UiMode } from '../modePreference';
 import { ALL_BUILDING_CATEGORIES, createDefaultPriceFilter, validatePriceRange } from '../priceFilter';
 import type { PriceFilterBasis, PriceFilterState } from '../priceFilter';
 import { createDefaultNimbyDisplayFilter, NIMBY_SUBCATEGORIES } from '../nimbyDisplayFilter';
@@ -35,6 +37,8 @@ export type CameraState = {
 export type UrlShareState = {
   cityId: string;
   camera: CameraState;
+  /** 介面模式：novice 為預設值，編碼時省略；expert 才寫入 mode 參數。 */
+  mode: UiMode;
   enabledLayerIds: ReadonlySet<string> | readonly string[];
   showPriceFill: boolean;
   priceDisplayMode: PriceDisplayMode;
@@ -59,6 +63,7 @@ export type UrlEncodeDefaults = {
 export type DecodedUrlState = {
   cityId?: string;
   camera?: CameraState;
+  mode?: UiMode;
   enabledLayerIds?: string[];
   showPriceFill?: boolean;
   priceDisplayMode?: PriceDisplayMode;
@@ -138,6 +143,9 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   };
 
   if (state.cityId !== DEFAULT_CITY_ID) push('city', encodeURIComponent(state.cityId));
+
+  // 模式：預設 novice 省略，只有 expert 寫入 mode 參數。
+  if (state.mode !== DEFAULT_MODE) push('mode', state.mode);
 
   const camera = roundCamera(state.camera);
   if (!cameraEquals(state.camera, defaultCameraFor(state.cityId))) {
@@ -219,6 +227,9 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
 
   const city = params.get('city');
   if (city !== null && CITY_IDS.has(city)) out.cityId = city;
+
+  const modeRaw = params.get('mode');
+  if (modeRaw === 'novice' || modeRaw === 'expert') out.mode = modeRaw;
 
   const cameraRaw = params.get('c');
   if (cameraRaw !== null) {

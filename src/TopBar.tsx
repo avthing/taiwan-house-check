@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { CITY_CONFIGS } from './cityConfig';
+import type { UiMode } from './modePreference';
 import styles from './TopBar.module.css';
 
 export type TopBarProps = {
@@ -8,10 +9,13 @@ export type TopBarProps = {
   onOpenSettings: () => void;
   /** 地址搜尋插槽（放頂部指令列中央，/ 快捷鍵由 AddressSearch 提供）。 */
   addressSearchSlot: ReactNode;
+  /** 介面模式與切換（雙模式第一批）：新手簡潔版／專家完整版。 */
+  mode: UiMode;
+  onModeChange: (mode: UiMode) => void;
 };
 
-/** 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋＋城市切換＋設定。 */
-export function TopBar({ cityId, onCityChange, onOpenSettings, addressSearchSlot }: TopBarProps) {
+/** 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋＋城市切換＋模式切換＋設定。 */
+export function TopBar({ cityId, onCityChange, onOpenSettings, addressSearchSlot, mode, onModeChange }: TopBarProps) {
   return (
     <header className={styles.topBar}>
       <h1 className={styles.brand}>台灣買房環境查詢地圖</h1>
@@ -29,6 +33,26 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, addressSearchSlot
             </option>
           ))}
         </select>
+      </div>
+      <div className={styles.modeSwitch} role="group" aria-label="切換模式">
+        <button
+          type="button"
+          className={styles.modeBtn}
+          aria-label="新手模式"
+          aria-pressed={mode === 'novice'}
+          onClick={() => onModeChange('novice')}
+        >
+          新手
+        </button>
+        <button
+          type="button"
+          className={styles.modeBtn}
+          aria-label="專家模式"
+          aria-pressed={mode === 'expert'}
+          onClick={() => onModeChange('expert')}
+        >
+          專家
+        </button>
       </div>
       <button
         type="button"

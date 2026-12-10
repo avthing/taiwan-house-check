@@ -187,6 +187,9 @@ export function TaipeiMap() {
   const cityId = useMapStore((s) => s.cityId);
   const cityRef = useRef<string>(cityId);
   cityRef.current = cityId;
+  /** 介面模式（雙模式第一批：新手／專家，見 src/store/mapStore.ts）。 */
+  const mode = useMapStore((s) => s.mode);
+  cityRef.current = cityId;
   /** 各疊圖圖層的即時載入狀態（loading／error），由 MapLibre sourcedata 事件驅動。 */
   const [layerLoadStates, setLayerLoadStates] = useState<LayerLoadStateMap>({});
   /** 圖層載入失敗後使用者按「重試」時遞增，觸發 overlay 同步 effect 重新加入 source。 */
@@ -1875,6 +1878,7 @@ export function TaipeiMap() {
     <div
       className={`${shellStyles.appShell}${workspaceOpen ? '' : ` ${shellStyles.workspaceClosed}`}${inspectorOpen ? '' : ` ${shellStyles.inspectorClosed}`}`}
       data-theme="survey-a"
+      data-mode={mode}
       style={{ '--inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
     >
       <div className={shellStyles.topbarArea}>
@@ -1882,6 +1886,8 @@ export function TaipeiMap() {
           cityId={cityId}
           onCityChange={handleCityChange}
           onOpenSettings={() => setSettingsOpen(true)}
+          mode={mode}
+          onModeChange={(next) => mapStore.getState().setMode(next)}
           addressSearchSlot={(
             <AddressSearch
               roadsIndexUrl={roadsIndexUrl}

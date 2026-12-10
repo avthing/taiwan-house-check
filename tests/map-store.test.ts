@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createMapStore } from '../src/store/mapStore';
 import type { LayerEntry } from '../src/layerTypes';
 import { PRICE_FILTER_STORAGE_KEY } from '../src/priceFilter';
+import { MODE_STORAGE_KEY } from '../src/modePreference';
 
 function fakeLayer(overrides: Partial<LayerEntry> & { id: string }): LayerEntry {
   return {
@@ -66,6 +67,27 @@ describe('createMapStore 初始狀態', () => {
     const store = createMapStore('');
     expect(store.getState().priceFilter.minPrice).toBe(1000);
   });
+
+  it('模式：無 URL、無紀錄時預設新手', () => {
+    expect(createMapStore('').getState().mode).toBe('novice');
+  });
+
+  it('模式：localStorage 有專家紀錄時沿用', () => {
+    window.localStorage.setItem(MODE_STORAGE_KEY, 'expert');
+    expect(createMapStore('').getState().mode).toBe('expert');
+  });
+
+  it('模式：URL 明確值優先於 localStorage', () => {
+    window.localStorage.setItem(MODE_STORAGE_KEY, 'novice');
+    expect(createMapStore('?v=1&mode=expert').getState().mode).toBe('expert');
+    window.localStorage.setItem(MODE_STORAGE_KEY, 'expert');
+    expect(createMapStore('?v=1&mode=novice').getState().mode).toBe('novice');
+  });
+
+  it('模式：URL 非法值忽略，退回 localStorage', () => {
+    window.localStorage.setItem(MODE_STORAGE_KEY, 'expert');
+    expect(createMapStore('?v=1&mode=boss').getState().mode).toBe('expert');
+  });
 });
 
 describe('setCity / setCamera', () => {
@@ -90,6 +112,43 @@ describe('setCity / setCamera', () => {
     expect(store.getState()).toBe(before);
     store.getState().setCamera({ lng: 121.545, lat: 25.042, zoom: 12.5 });
     expect(store.getState()).toBe(before);
+  });
+});
+
+describe('setMode / applyUrlState 模式', () => {
+  it('setMode 切換模式並寫入 localStorage，相同值不產生新狀態', () => {
+    const store = createMapStore('');
+    expect(store.getState().mode).toBe('novice');
+    store.getState().setMode('expert');
+    expect(store.getState().mode).toBe('expert');
+    expect(window.localStorage.getItem(MODE_STORAGE_KEY)).toBe('expert');
+    const before = store.getState();
+    store.getState().setMode('expert');
+    expect(store.getState()).toBe(before);
+    store.getState().setMode('novice');
+    expect(store.getState().mode).toBe('novice');
+    expect(window.localStorage.getItem(MODE_STORAGE_KEY)).toBe('novice');
+  });
+
+  it('applyUrlState 套用 URL 的模式', () => {
+    const store = createMapStore('');
+    store.getState().setMode('expert');
+    store.getState().applyUrlState({ mode: 'novice' });
+    expect(store.getState().mode).toBe('novice');
+  });
+
+  it('applyUrlState 無 resetMissing 時缺席的模式不變', () => {
+    const store = createMapStore('');
+    store.getState().setMode('expert');
+    store.getState().applyUrlState({});
+    expect(store.getState().mode).toBe('expert');
+  });
+
+  it('applyUrlState resetMissing 時缺席的模式重設為新手（預設值）', () => {
+    const store = createMapStore('');
+    store.getState().setMode('expert');
+    store.getState().applyUrlState({}, { resetMissing: true });
+    expect(store.getState().mode).toBe('novice');
   });
 });
 
