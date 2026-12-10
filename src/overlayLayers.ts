@@ -27,6 +27,8 @@ const OVERLAY_Z_ORDER = [
   'soil-liquefaction',
   'fault-sensitive-zone',
   'flood-potential',
+  'debris-flow',
+  'landslide-sensitive-zone',
   'district-boundary',
   'district-highlight',
   'active-fault',
@@ -237,6 +239,65 @@ function syncFloodLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: L
   }
 }
 
+/** 2b. 靜態面圖層（土石流潛勢溪流影響範圍、地質敏感區）：依屬性分級著色。 */
+function syncStaticPolygonLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
+  if (!layer.dataUrl) return;
+  const enabled = ctx.enabledLayerIds.has(layer.id);
+  const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
+  const fullUrl = new URL(layer.dataUrl, window.location.origin).href;
+  const sourceId = `src-${layer.id}`;
+  const fillId = `overlay-${layer.id}-fill`;
+  const lineId = `overlay-${layer.id}-line`;
+
+  if (!instance.getSource(sourceId) && enabled) {
+    // loadedPoiUrls 兼作靜態 GeoJSON 圖層的已載入 URL 登記（與 POI 相同 key 規則：layer.id → URL）。
+    ctx.loadedPoiUrls.current.set(layer.id, fullUrl);
+    instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+    ctx.markLayerLoading(layer.id);
+    instance.addLayer({
+      id: fillId,
+      type: 'fill',
+      source: sourceId,
+      paint: {
+        // 土石流依 Risk 分級著色（高 #c62828／中 #ef6c00／低 #fdd835）；敏感區單一填色（紫）。
+        'fill-color': layer.id === 'debris-flow'
+          ? ['match', ['get', 'risk'], 'high', '#c62828', 'medium', '#ef6c00', 'low', '#fdd835', '#9e9e9e']
+          : '#7b1fa2',
+        'fill-opacity': opacity,
+      },
+    });
+    instance.addLayer({
+      id: lineId,
+      type: 'line',
+      source: sourceId,
+      paint: {
+        'line-color': layer.id === 'debris-flow'
+          ? ['match', ['get', 'risk'], 'high', '#7f0000', 'medium', '#bf360c', 'low', '#f9a825', '#616161']
+          : '#4a148c',
+        'line-width': 1,
+        'line-opacity': Math.min(1, opacity + 0.15),
+      },
+    });
+  } else if (instance.getSource(sourceId) && ctx.loadedPoiUrls.current.get(layer.id) !== fullUrl) {
+    ctx.loadedPoiUrls.current.set(layer.id, fullUrl);
+    (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+    if (enabled) ctx.markLayerLoading(layer.id);
+  } else if (enabled) {
+    syncLoadFromSource(instance, ctx, layer.id);
+  }
+
+  if (!enabled) ctx.clearLayerLoad(layer.id);
+
+  if (instance.getLayer(fillId)) {
+    instance.setLayoutProperty(fillId, 'visibility', enabled ? 'visible' : 'none');
+    instance.setPaintProperty(fillId, 'fill-opacity', opacity);
+  }
+  if (instance.getLayer(lineId)) {
+    instance.setLayoutProperty(lineId, 'visibility', enabled ? 'visible' : 'none');
+    instance.setPaintProperty(lineId, 'line-opacity', Math.min(1, opacity + 0.15));
+  }
+}
+
 /** 3. 實價區級淡色區塊著色（預設關閉，僅在勾選「區塊著色」時顯示）。 */
 function syncDistrictPriceFill(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
   if (!layer.dataUrl) return;
@@ -407,6 +468,8 @@ function maintainZOrder(instance: MapLibreMap, manifestLayers: LayerEntry[]): vo
   for (const key of OVERLAY_Z_ORDER) {
     if (key === 'district-price-fill') orderedIds.push('overlay-district-price-fill');
     else if (key === 'flood-potential') orderedIds.push('overlay-flood-potential-fill', 'overlay-flood-potential-line');
+    else if (key === 'debris-flow') orderedIds.push('overlay-debris-flow-fill', 'overlay-debris-flow-line');
+    else if (key === 'landslide-sensitive-zone') orderedIds.push('overlay-landslide-sensitive-zone-fill', 'overlay-landslide-sensitive-zone-line');
     else if (key === 'district-boundary') orderedIds.push('overlay-district-boundary-line');
     else if (key === 'district-highlight') orderedIds.push('overlay-district-highlight-fill', 'overlay-district-highlight-line');
     else if (key === 'poi-layers') {
@@ -442,6 +505,11 @@ export function syncOverlayLayers(instance: MapLibreMap, ctx: OverlaySyncContext
     // 2. 淹水潛勢（依降雨情境切換靜態 GeoJSON）
     if (layer.id === 'flood-potential') {
       syncFloodLayer(instance, ctx, layer);
+      continue;
+    }
+    // 2b. 靜態面圖層（土石流潛勢溪流影響範圍、地質敏感區）
+    if ((layer.id === 'debris-flow' || layer.id === 'landslide-sensitive-zone') && layer.serviceType === 'static' && layer.dataUrl) {
+      syncStaticPolygonLayer(instance, ctx, layer);
       continue;
     }
     // 3. 實價區級淡色區塊著色（預設關閉，僅在勾選「區塊著色」時顯示）

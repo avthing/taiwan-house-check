@@ -12,10 +12,14 @@ import {
   createLocationMeasurer,
 } from './locationMeasure';
 import type {
+  DebrisFlowGeoJson,
+  FaultLineGeoJson,
   FloodScenarioGeoJson,
+  LiquefactionGeoJson,
   LocationMeasureInput,
   LocationMeasurer,
   PoiLayerData,
+  SensitiveGeoJson,
 } from './locationMeasure';
 import {
   buildLivabilityScore,
@@ -78,6 +82,31 @@ function findUsableLayer(layers: readonly LayerEntry[], layerId: string): LayerE
   return layer;
 }
 
+/** 由 WMS 圖層的 scoringDataUrl 取計分用向量檔 URL（無 scoringDataUrl 時為 null）。 */
+function scoringDataUrlOf(layers: readonly LayerEntry[], layerId: string): string | null {
+  const layer = layers.find((l) => l.id === layerId);
+  if (!layer) return null;
+  if (layer.status !== 'available' && layer.status !== 'degraded') return null;
+  return typeof layer.scoringDataUrl === 'string' ? layer.scoringDataUrl : null;
+}
+
+/** 由靜態圖層的 dataUrl 取計分用向量檔 URL（無 dataUrl 時為 null）。 */
+function staticDataUrlOf(layers: readonly LayerEntry[], layerId: string): string | null {
+  const layer = findUsableLayer(layers, layerId);
+  return layer && typeof layer.dataUrl === 'string' ? layer.dataUrl : null;
+}
+
+/** 抓取災害分級 GeoJSON；圖層未提供、抓取失敗或格式不符時回傳 undefined（量測器以未提供處理）。 */
+async function fetchHazardGeoJson<T>(url: string | null, fetchJson: JsonFetcher): Promise<T | undefined> {
+  if (!url) return undefined;
+  try {
+    const json = (await fetchJson(url)) as { features?: unknown };
+    if (!json || !Array.isArray(json.features)) return undefined;
+    return json as T;
+  } catch {
+    return undefined;
+  }
+}
 /** 由情境 dataUrl 檔名推導情境鍵（與建置端相同規則：flood-78.8mm.geojson → 78.8mm）。 */
 export function scenarioKeyFromUrl(url: string): string {
   const filename = url.split('/').pop() ?? '';
@@ -86,8 +115,13 @@ export function scenarioKeyFromUrl(url: string): string {
 
 export type LocationMeasureCollection = {
   input: LocationMeasureInput;
-  /** 此城市是否有可用的淹水潛勢資料（無 → 自然災害因子不計入）。 */
+  /** 此城市是否有可用的淹水潛勢資料（無 → 淹水扣分不計入）。 */
   floodAvailable: boolean;
+  /**
+   * 此城市是否有任一自然災害資料（淹水／斷層／液化／土石流／敏感區任一可用）；
+   * 全部皆無時，自然災害面向才標為未計分（見 markUnavailableFactors）。
+   */
+  hazardAvailable: boolean;
 };
 
 /**
@@ -138,6 +172,22 @@ export async function collectLocationMeasureInput(
     ? (floodLayer?.sources[0]?.sourceUpdatedAt ?? null)
     : null;
 
+  // 四種自然災害分級檔（與建置端相同來源）：
+  // 斷層、液化為 WMS 顯示圖層，以 scoringDataUrl 另取靜態 GeoJSON 計分；
+  // 土石流、地質敏感區為靜態圖層，直接以 dataUrl 計分。
+  // 圖層未提供或抓取失敗時以未提供處理（量測器明細標「無資料」，不補零假裝量過）。
+  const [faultLines, liquefaction, debrisFlow, sensitive] = await Promise.all([
+    fetchHazardGeoJson<FaultLineGeoJson>(scoringDataUrlOf(layers, 'active-fault'), fetchJson),
+    fetchHazardGeoJson<LiquefactionGeoJson>(scoringDataUrlOf(layers, 'soil-liquefaction'), fetchJson),
+    fetchHazardGeoJson<DebrisFlowGeoJson>(staticDataUrlOf(layers, 'debris-flow'), fetchJson),
+    fetchHazardGeoJson<SensitiveGeoJson>(staticDataUrlOf(layers, 'landslide-sensitive-zone'), fetchJson),
+  ]);
+  const hazardAvailable = floodAvailable
+    || faultLines !== undefined
+    || liquefaction !== undefined
+    || debrisFlow !== undefined
+    || sensitive !== undefined;
+
   return {
     input: {
       mrt: poiData.mrt ?? EMPTY_POI_LAYER,
@@ -151,14 +201,20 @@ export async function collectLocationMeasureInput(
       transitMode: transitScoring,
       floodScenarios,
       includeFlood: floodAvailable,
+      faultLines,
+      liquefaction,
+      debrisFlow,
+      sensitive,
       hazardUpdatedAt,
     },
     floodAvailable,
+    hazardAvailable,
   };
 }
 
 export type LocationScorer = {
   floodAvailable: boolean;
+  hazardAvailable: boolean;
   updatedAt: LocationMeasurer['updatedAt'];
   scoreAt: (lng: number, lat: number, weights?: LivabilityWeights) => BuildingLivabilityScore;
 };
@@ -168,6 +224,7 @@ export function createLocationScorer(collection: LocationMeasureCollection): Loc
   const measurer = createLocationMeasurer(collection.input);
   return {
     floodAvailable: collection.floodAvailable,
+    hazardAvailable: collection.hazardAvailable,
     updatedAt: measurer.updatedAt,
     scoreAt: (lng, lat, weights) => {
       const measurements = measurer.measure(lng, lat);
@@ -189,15 +246,16 @@ export function createLocationScorer(collection: LocationMeasureCollection): Loc
 }
 
 /**
- * 將「資料未提供」的因子標為未計分（目前僅自然災害／淹水）：
- * 建置端在無淹水資料的城市以扣分 0 呈現；位置評分卡依規格改標未計入，
- * 總分不變（原本即未扣分），但呈現上明確區分「無風險」與「沒資料」。
+ * 將「資料未提供」的因子標為未計分（目前僅自然災害）：
+ * 只有五種災害資料全部皆無時，才把 hazard 面向標未計分；
+ * 部分有資料時維持計分（明細已逐項區分「無資料」與「無風險」），
+ * 總分不變（未提供的災害原本即未扣分），但呈現上明確區分「無風險」與「沒資料」。
  */
 export function markUnavailableFactors(
   score: BuildingLivabilityScore,
-  availability: { floodAvailable: boolean },
+  availability: { hazardAvailable: boolean },
 ): BuildingLivabilityScore {
-  if (availability.floodAvailable) return score;
+  if (availability.hazardAvailable) return score;
   const items = score.items.map((item) => (
     item.key === 'hazard'
       ? {
@@ -205,7 +263,7 @@ export function markUnavailableFactors(
         scored: false,
         points: null,
         nearest: null,
-        detail: '此城市未提供淹水潛勢資料，自然災害扣分未計入；土壤液化為圖磚資料，同樣未納入計分。',
+        detail: '此城市未提供任何自然災害資料（淹水、斷層、液化、土石流、地質敏感區），自然災害扣分未計入。',
       }
       : item
   ));

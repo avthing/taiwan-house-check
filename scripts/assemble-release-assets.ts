@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateManifest } from '../worker/manifest.ts';
@@ -35,6 +35,7 @@ import {
   TAICHUNG_ADDRESS_HEADER_NAMES,
   TAICHUNG_BBOX as TAICHUNG_ADDRESS_BBOX,
   TAICHUNG_DISTRICT_CODE_MAP,
+  TAIPEI_BBOX,
   TAINAN_ADDRESS_HEADER_NAMES,
   TAINAN_BBOX as TAINAN_ADDRESS_BBOX,
   TAINAN_DISTRICT_CODE_MAP,
@@ -85,6 +86,13 @@ import {
   convertWraGen3FloodZip,
 } from './convert-flood-shp.ts';
 import type { FloodShpConversionSummary } from './convert-flood-shp.ts';
+import {
+  convertDebrisFlowShpToGeoJson,
+  convertFaultGeoJson,
+  convertLiquefactionGeoJson,
+  convertSensitiveShpToGeoJson,
+  filterGeoJsonByBbox,
+} from './convert-hazard-layers.ts';
 import { resolveCityPublicBundleMaxBytes, validatePublicOutputDirectory } from './public-output-gate.ts';
 
 export type SplitFileOptions = {
@@ -405,6 +413,256 @@ async function stageGen3FloodLayers(
   });
 }
 
+/**
+ * 自然災害分級檔組裝（2026-12-10 四災進評分）：
+ * 原始檔放 data-incoming/hazards/（與淹水人工放置模式相同），組裝時轉換寫入 releaseDataDir 根目錄：
+ * - fault-2021.geojson（全臺，地質雲 API）→ 依城市 bbox 裁切為 hazard-fault.geojson
+ * - liquefaction-2026.geojson（全臺，ArcGIS 服務）→ 依城市 bbox 裁切為 hazard-liquefaction.geojson
+ * - debris-flow/（J25／J73 全臺 SHP；沙箱連不上 data.moa.gov.tw，須由瀏覽器下載放置）
+ *   → 轉換時逐筆依 bbox 過濾、依 Risk 分組為 hazard-debrisflow.geojson
+ * - sensitive/<city>/（每區 SHP；新竹縣市共用同一檔）→ hazard-sensitive.geojson
+ * 來源缺失時該檔缺席、manifest 標 unavailable＋reason code，絕不假裝取得；
+ * build-livability-scores 讀到缺檔時該災害以未提供處理（明細標「無資料」）。
+ */
+const HAZARD_FAULT_FILENAME = 'hazard-fault.geojson';
+const HAZARD_LIQUEFACTION_FILENAME = 'hazard-liquefaction.geojson';
+const HAZARD_DEBRISFLOW_FILENAME = 'hazard-debrisflow.geojson';
+const HAZARD_SENSITIVE_FILENAME = 'hazard-sensitive.geojson';
+
+/** 敏感區原始檔目錄（每區一檔；新竹縣市共用同一檔，覆蓋新竹市＋新竹縣）。 */
+const HAZARD_SENSITIVE_DIR_BY_CITY: Record<string, string> = {
+  taipei: 'taipei',
+  newtaipei: 'newtaipei',
+  keelung: 'keelung',
+  taoyuan: 'taoyuan',
+  hsinchucity: 'hsinchu',
+  hsinchucounty: 'hsinchu',
+  taichung: 'taichung',
+  tainan: 'tainan',
+  kaohsiung: 'kaohsiung',
+};
+
+export type HazardLayerStaging = {
+  fault: boolean;
+  liquefaction: boolean;
+  debrisFlow: boolean;
+  sensitive: boolean;
+  /** 土石流來源年度與資料集編號（J25＝114 年度、J73＝115 年度；供 manifest 來源標示）。 */
+  debrisFlowMeta?: { sourceYear: string; sourceId: string };
+  summaries: {
+    fault?: { featureCount: number; bytes: number };
+    liquefaction?: { featureCount: number; bytes: number };
+    debrisFlow?: { recordCount: number; polygonCount: number; bytes: number };
+    sensitive?: { recordCount: number; polygonCount: number; bytes: number };
+  };
+};
+
+/** 在目錄內找第一個 SHP（檔名含中文，以副檔名尋檔；prefer 命中者優先，例如 J25／J73；遞迴至多 3 層，因解壓常多一層子目錄）。 */
+async function findFirstShp(dir: string, prefer?: RegExp): Promise<string | null> {
+  const found: string[] = [];
+  const walk = async (current: string, depth: number): Promise<void> => {
+    let entries: { name: string; isDirectory: () => boolean }[];
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 3) await walk(full, depth + 1);
+      } else if (/\.shp$/i.test(entry.name)) {
+        found.push(full);
+      }
+    }
+  };
+  await walk(dir, 0);
+  found.sort();
+  if (found.length === 0) return null;
+  const preferred = prefer ? found.find((f) => prefer.test(path.basename(f))) : undefined;
+  return preferred ?? found[0];
+}
+
+async function readShpPair(shpPath: string): Promise<{ shpBuf: Buffer; dbfBuf: Buffer }> {
+  const dbfPath = shpPath.replace(/\.shp$/i, '.dbf');
+  // 不讀 .prj：實測高雄敏感區 SHP 的 .prj 誤標為 WGS84（MapInfo 匯出殘留），
+  // 座標系以轉換器的座標量級驗證（assertTwd97MeterCoordinates）把關。
+  const [shpBuf, dbfBuf] = await Promise.all([readFile(shpPath), readFile(dbfPath)]);
+  return { shpBuf, dbfBuf };
+}
+
+export async function stageHazardLayers(
+  cityId: string,
+  bbox: [number, number, number, number],
+  releaseDataDir: string,
+): Promise<HazardLayerStaging> {
+  const hazardsDir = path.resolve('data-incoming', 'hazards');
+  const staging: HazardLayerStaging = { fault: false, liquefaction: false, debrisFlow: false, sensitive: false, summaries: {} };
+  const writeGeoJson = async (filename: string, geojson: unknown): Promise<number> => {
+    const serialized = JSON.stringify(geojson);
+    await writeFile(path.join(releaseDataDir, filename), serialized, 'utf8');
+    return Buffer.byteLength(serialized, 'utf8');
+  };
+
+  // 1. 活動斷層：全臺 GeoJSON → 依城市 bbox 裁切（圖元為個別線段，bbox 過濾有效）。
+  const faultPath = path.join(hazardsDir, 'fault-2021.geojson');
+  if (await pathExists(faultPath)) {
+    const input = JSON.parse(await readFile(faultPath, 'utf8')) as unknown;
+    const converted = convertFaultGeoJson(input);
+    const clipped = filterGeoJsonByBbox(converted.geojson, bbox);
+    const bytes = await writeGeoJson(HAZARD_FAULT_FILENAME, clipped);
+    staging.fault = true;
+    staging.summaries.fault = { featureCount: clipped.features.length, bytes };
+  }
+
+  // 2. 土壤液化：全臺 GeoJSON → 依城市 bbox 裁切（圖元為個別多邊形）。
+  const liquefactionPath = path.join(hazardsDir, 'liquefaction-2026.geojson');
+  if (await pathExists(liquefactionPath)) {
+    const input = JSON.parse(await readFile(liquefactionPath, 'utf8')) as unknown;
+    const converted = convertLiquefactionGeoJson(input);
+    const clipped = filterGeoJsonByBbox(converted.geojson, bbox);
+    const bytes = await writeGeoJson(HAZARD_LIQUEFACTION_FILENAME, clipped);
+    staging.liquefaction = true;
+    staging.summaries.liquefaction = { featureCount: clipped.features.length, bytes };
+  }
+
+  // 3. 土石流：全臺 SHP → 轉換時逐筆依 bbox 過濾後依 Risk 分組（分組後圖元為全國檔，bbox 過濾無效，故須在分組前過濾）。
+  const debrisShp = await findFirstShp(path.join(hazardsDir, 'debris-flow'), /j2[35]|j7[23]/i);
+  if (debrisShp) {
+    const { shpBuf, dbfBuf } = await readShpPair(debrisShp);
+    const isJ73 = /j73/i.test(path.basename(debrisShp));
+    const sourceYear = isJ73 ? '115 年度' : '114 年度';
+    const sourceId = isJ73 ? 'J73' : 'J25';
+    const { geojson, summary } = convertDebrisFlowShpToGeoJson(shpBuf, dbfBuf, { sourceYear, clipBbox: bbox });
+    const bytes = await writeGeoJson(HAZARD_DEBRISFLOW_FILENAME, geojson);
+    staging.debrisFlow = true;
+    staging.debrisFlowMeta = { sourceYear, sourceId };
+    staging.summaries.debrisFlow = { recordCount: summary.recordCount, polygonCount: summary.polygonCount, bytes };
+  }
+
+  // 4. 地質敏感區：每區 SHP（已是分區檔，不需裁切；量測只查建物所在點，跨區圖元無害）。
+  const sensitiveDirName = HAZARD_SENSITIVE_DIR_BY_CITY[cityId];
+  if (sensitiveDirName) {
+    const sensitiveShp = await findFirstShp(path.join(hazardsDir, 'sensitive', sensitiveDirName));
+    if (sensitiveShp) {
+      const { shpBuf, dbfBuf } = await readShpPair(sensitiveShp);
+      const { geojson, summary } = convertSensitiveShpToGeoJson(shpBuf, dbfBuf);
+      const bytes = await writeGeoJson(HAZARD_SENSITIVE_FILENAME, geojson);
+      staging.sensitive = true;
+      staging.summaries.sensitive = { recordCount: summary.recordCount, polygonCount: summary.polygonCount, bytes };
+    }
+  }
+
+  return staging;
+}
+
+const HAZARD_SOURCE_FAULT: ManifestSource = {
+  sourceName: '經濟部地質調查及礦業管理中心 地質雲 活動斷層分布圖',
+  sourceUrl: 'https://www.geologycloud.tw/',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2021-01-01',
+  sourceVersion: '2021',
+};
+
+const HAZARD_SOURCE_LIQUEFACTION: ManifestSource = {
+  sourceName: '經濟部地質調查及礦業管理中心 土壤液化潛勢圖（第 3 版）',
+  sourceUrl: 'https://data.gov.tw/dataset/28708',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2026-09-24',
+  sourceVersion: '第 3 版（2026-09-24；未更新縣市沿用第 2 版）',
+};
+
+const HAZARD_SOURCE_SENSITIVE: ManifestSource = {
+  sourceName: '經濟部地質調查及礦業管理中心 地質敏感區（山崩與地滑類）',
+  sourceUrl: 'https://data.gov.tw/dataset/27744',
+  licenseId: 'OGDL-Taiwan-1.0',
+  licenseUrl: 'https://data.gov.tw/license',
+  sourceUpdatedAt: '2021-07-01',
+  sourceVersion: '110.7 修正公告',
+};
+
+function hazardDebrisFlowSource(meta?: { sourceYear: string; sourceId: string }): ManifestSource {
+  const sourceYear = meta?.sourceYear ?? '114 年度';
+  const sourceId = meta?.sourceId ?? 'J25';
+  return {
+    sourceName: '農業部農村發展及水土保持署 土石流潛勢溪流影響範圍圖',
+    sourceUrl: `https://data.moa.gov.tw/open_detail.aspx?id=${sourceId}`,
+    licenseId: 'OGDL-Taiwan-1.0',
+    licenseUrl: 'https://data.gov.tw/license',
+    sourceUpdatedAt: null,
+    sourceVersion: `${sourceYear}（${sourceId}）`,
+  };
+}
+
+/** 土石流／地質敏感區靜態圖層 manifest 條目（available／unavailable 兩態共用；三流程共用）。 */
+function buildHazardStaticLayerEntry(options: {
+  id: 'debris-flow' | 'landslide-sensitive-zone';
+  title: string;
+  releaseId: string;
+  staged: boolean;
+  filename: string;
+  source: ManifestSource;
+  importedAt: string;
+  usageNotice: string;
+  coverageArea: string;
+  includedCategories: string[];
+  excludedCategories: string[];
+  notes: string;
+  missingCode: string;
+  missingMessage: string;
+}) {
+  return {
+    id: options.id,
+    title: options.title,
+    group: 'geology',
+    dataUrl: options.staged ? `/data/${options.releaseId}/${options.filename}` : null,
+    status: options.staged ? 'available' : 'unavailable',
+    reason: options.staged ? null : { code: options.missingCode, message: options.missingMessage },
+    usageNotice: options.usageNotice,
+    coverage: {
+      area: options.coverageArea,
+      includedCategories: options.includedCategories,
+      excludedCategories: options.excludedCategories,
+      notes: options.notes,
+    },
+    importedAt: options.staged ? options.importedAt : null,
+    serviceType: options.staged ? 'static' : 'none',
+    sources: [options.source],
+  };
+}
+
+/**
+ * district-score 圖層的災害計分說明文字（三流程共用）：
+ * 已計入者寫進 usageNotice（與淹水共用上限 −20、1:25,000 初級精度非個案鑑定）；
+ * 未取得者列入 excludedCategories，誠實標示未計分。
+ */
+function buildHazardManifestText(hazard: HazardLayerStaging | null): { usageNote: string; excludedCategories: string[] } {
+  if (!hazard) {
+    return {
+      usageNote: '',
+      excludedCategories: ['活動斷層／土壤液化／土石流／地質敏感區逐棟判定（災害圖資尚未取得，未計分）'],
+    };
+  }
+  const counted: string[] = [];
+  const missing: string[] = [];
+  if (hazard.fault) counted.push('活動斷層（距斷層線距離）');
+  else missing.push('活動斷層逐棟判定（圖資尚未取得，未計分）');
+  if (hazard.liquefaction) counted.push('土壤液化（高／中／低潛勢）');
+  else missing.push('土壤液化逐棟判定（圖資尚未取得，未計分）');
+  if (hazard.debrisFlow) counted.push('土石流（影響範圍內 Risk 高／中／低）');
+  else missing.push('土石流逐棟判定（原始檔尚未取得，未計分）');
+  if (hazard.sensitive) counted.push('山崩與地滑地質敏感區（區內扣分）');
+  else missing.push('地質敏感區逐棟判定（原始檔尚未取得，未計分）');
+  return {
+    usageNote: counted.length > 0
+      ? `自然災害扣分已計入（${counted.join('、')}，與淹水共用上限 −20 分；圖資為 1:25,000 初級精度，僅供環境參考，非個案鑑定）。`
+      : '',
+    excludedCategories: missing,
+  };
+}
+
 /** 第三代淹水圖層的 manifest 條目（available 版；文字口徑與臺北時雨量情境嚴格區分）。 */
 function buildGen3FloodManifestEntry(options: {
   releaseId: string;
@@ -695,6 +953,13 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   // 4.5 淹水潛勢圖層（水利署第三代 SHP，2026-12-09 取得；轉檔寫入 releaseDataDir 根目錄）
   const floodSummaries = await stageGen3FloodLayers('newtaipei', releaseDataDir);
 
+  // 4.6 自然災害分級圖層（2026-12-10 四災進評分；斷層／液化裁切、土石流逐筆過濾、敏感區分區檔）
+  const hazardLayers = await stageHazardLayers(
+    'newtaipei',
+    [NEWTAIPEI_POI_BBOX.minLng, NEWTAIPEI_POI_BBOX.minLat, NEWTAIPEI_POI_BBOX.maxLng, NEWTAIPEI_POI_BBOX.maxLat],
+    releaseDataDir,
+  );
+
   // 5. 生活機能評分（沿用臺北定稿公式與門檻；第三代淹水情境接入扣分，情境定義與臺北不同、標示未計分改為已計分）
   const livabilitySummary = pricePointsSummary && poiResult && priceSummary
     ? await generateLivabilityScores({
@@ -844,6 +1109,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       title: '1/25,000 臺灣活動斷層分布圖',
       group: 'geology',
       dataUrl: '/api/wms/gsmma?LAYERS=WMS/25K_Geomap_fault_2021',
+      scoringDataUrl: hazardLayers.fault ? `/data/${releaseId}/${HAZARD_FAULT_FILENAME}` : null,
       status: 'available',
       reason: null,
       usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
@@ -898,6 +1164,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       title: '初級土壤液化潛勢',
       group: 'geology',
       dataUrl: '/api/wms/gsmma?LAYERS=WMS/Geomap_Envi_Soil_liquefatcion_2021',
+      scoringDataUrl: hazardLayers.liquefaction ? `/data/${releaseId}/${HAZARD_LIQUEFACTION_FILENAME}` : null,
       status: 'available',
       reason: null,
       usageNotice: '本資料為 1/25,000 初級土壤液化潛勢評估，僅供區域防救災與環境概覽參考，不可用於個案設計。',
@@ -920,6 +1187,38 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
         },
       ],
     },
+    buildHazardStaticLayerEntry({
+      id: 'debris-flow',
+      title: '土石流潛勢溪流影響範圍',
+      releaseId,
+      staged: hazardLayers.debrisFlow,
+      filename: HAZARD_DEBRISFLOW_FILENAME,
+      source: hazardDebrisFlowSource(hazardLayers.debrisFlowMeta),
+      importedAt: '2026-12-08T00:00:00+08:00',
+      usageNotice: '本資料為土石流潛勢溪流影響範圍，僅供環境參考與防災概覽，不可用於個案鑑定；落在影響範圍內依 Risk 高／中／低扣分，範圍外為無此風險。',
+      coverageArea: '新北市全區土石流潛勢溪流影響範圍',
+      includedCategories: ['Risk 高（紅）', 'Risk 中（橙）', 'Risk 低（黃）'],
+      excludedCategories: ['影響範圍外之建物（無此風險，不扣分）'],
+      notes: `農業部農村發展及水土保持署土石流潛勢溪流影響範圍圖（${hazardLayers.debrisFlowMeta?.sourceYear ?? '114 年度'}）。`,
+      missingCode: 'ntpc-debris-flow-shp-not-downloaded',
+      missingMessage: '土石流潛勢溪流影響範圍 SHP 尚未取得（data.moa.gov.tw 沙箱無法連線，待瀏覽器下載放置），暫不提供此圖層與逐棟計分。',
+    }),
+    buildHazardStaticLayerEntry({
+      id: 'landslide-sensitive-zone',
+      title: '山崩與地滑地質敏感區',
+      releaseId,
+      staged: hazardLayers.sensitive,
+      filename: HAZARD_SENSITIVE_FILENAME,
+      source: HAZARD_SOURCE_SENSITIVE,
+      importedAt: '2026-12-08T00:00:00+08:00',
+      usageNotice: '本資料為依法公告之地質敏感區（山崩與地滑類），僅供環境參考，實際法定範圍與基地調查規定請以經濟部公告為準；區內建物扣分，區外不扣分。',
+      coverageArea: '新北市全區山崩與地滑地質敏感區',
+      includedCategories: ['山崩與地滑地質敏感區'],
+      excludedCategories: ['敏感區範圍外之建物（無此風險，不扣分）'],
+      notes: '經濟部地質調查及礦業管理中心地質敏感區（山崩與地滑類），110.7 修正公告。',
+      missingCode: 'ntpc-sensitive-shp-not-downloaded',
+      missingMessage: '山崩與地滑地質敏感區 SHP 尚未取得，暫不提供此圖層與逐棟計分。',
+    }),
     {
       id: 'district-price',
       title: '新北市各行政區住宅均價',
@@ -946,11 +1245,14 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
       status: livabilitySummary ? 'available' : 'unavailable',
       reason: livabilitySummary ? null : { code: 'missing-score-inputs', message: '本機尚未齊備逐棟成交與 POI 資料，無法計算行政區環境參考分數。' },
-      usageNotice: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。新北市淹水潛勢原始檔尚未取得，淹水扣分未計入。',
+      usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${floodSummaries ? '新北市淹水扣分已計入（水利署第三代淹水潛勢 24 小時 200／350／500／650mm 情境、深度 0.3m 以上）。' : '新北市淹水潛勢原始檔尚未取得，淹水扣分未計入。'}${buildHazardManifestText(hazardLayers).usageNote}`,
       coverage: {
         area: '新北市 29 行政區',
         includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／嫌惡設施扣分）'],
-        excludedCategories: ['淹水扣分（原始檔未取得，未計分）', '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）'],
+        excludedCategories: [
+          ...(floodSummaries ? [] : ['淹水扣分（原始檔未取得，未計分）']),
+          ...buildHazardManifestText(hazardLayers).excludedCategories,
+        ],
         notes: livabilitySummary
           ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與門檻沿用臺北市定稿版，見 docs/spectra/changes/livability-categories-score/design.md。`
           : null,
@@ -2142,6 +2444,13 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
   // 4.5 淹水潛勢圖層（水利署第三代 SHP，2026-12-09 取得；轉檔寫入 releaseDataDir 根目錄）
   const floodSummaries = await stageGen3FloodLayers(descriptor.cityId, releaseDataDir);
 
+  // 4.6 自然災害分級圖層（2026-12-10 四災進評分；斷層／液化裁切、土石流逐筆過濾、敏感區分區檔）
+  const hazardLayers = await stageHazardLayers(
+    descriptor.cityId,
+    [descriptor.poiBbox.minLng, descriptor.poiBbox.minLat, descriptor.poiBbox.maxLng, descriptor.poiBbox.maxLat],
+    releaseDataDir,
+  );
+
   // 5. 生活機能評分（僅逐棟可地理編碼的城市；第三代淹水情境接入扣分）
   const livabilitySummary = pricePointsSummary && poiResult && priceSummary
     ? await generateLivabilityScores({
@@ -2167,6 +2476,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
     livabilitySummary,
     poiSummaryById,
     floodSummaries,
+    hazardLayers,
   });
 
   const manifest = { schemaVersion: 1, releaseId, layers };
@@ -2262,6 +2572,7 @@ type GenericManifestContext = {
   livabilitySummary: Awaited<ReturnType<typeof generateLivabilityScores>> | null;
   poiSummaryById: Map<string, { taipeiCount: number; rawCount: number }>;
   floodSummaries: FloodShpConversionSummary[] | null;
+  hazardLayers: HazardLayerStaging;
 };
 
 /** 七市共用 manifest 圖層組裝（結構比照新北 17 圖層；文字依各市資料現況自 descriptor 帶入）。 */
@@ -2437,6 +2748,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       title: '1/25,000 臺灣活動斷層分布圖',
       group: 'geology',
       dataUrl: '/api/wms/gsmma?LAYERS=WMS/25K_Geomap_fault_2021',
+      scoringDataUrl: ctx.hazardLayers.fault ? `/data/${releaseId}/${HAZARD_FAULT_FILENAME}` : null,
       status: descriptor.wms.fault.status,
       reason: descriptor.wms.fault.reason,
       usageNotice: descriptor.wms.fault.usageNotice,
@@ -2473,6 +2785,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       title: '初級土壤液化潛勢',
       group: 'geology',
       dataUrl: '/api/wms/gsmma?LAYERS=WMS/Geomap_Envi_Soil_liquefatcion_2021',
+      scoringDataUrl: ctx.hazardLayers.liquefaction ? `/data/${releaseId}/${HAZARD_LIQUEFACTION_FILENAME}` : null,
       status: 'available',
       reason: null,
       usageNotice: '本資料為 1/25,000 初級土壤液化潛勢評估，僅供區域防救災與環境概覽參考，不可用於個案設計。',
@@ -2486,6 +2799,38 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       serviceType: 'wms',
       sources: [genericSourceLiquefaction],
     },
+    buildHazardStaticLayerEntry({
+      id: 'debris-flow',
+      title: '土石流潛勢溪流影響範圍',
+      releaseId,
+      staged: ctx.hazardLayers.debrisFlow,
+      filename: HAZARD_DEBRISFLOW_FILENAME,
+      source: hazardDebrisFlowSource(ctx.hazardLayers.debrisFlowMeta),
+      importedAt,
+      usageNotice: '本資料為土石流潛勢溪流影響範圍，僅供環境參考與防災概覽，不可用於個案鑑定；落在影響範圍內依 Risk 高／中／低扣分，範圍外為無此風險。',
+      coverageArea: `${cityName}全區土石流潛勢溪流影響範圍`,
+      includedCategories: ['Risk 高（紅）', 'Risk 中（橙）', 'Risk 低（黃）'],
+      excludedCategories: ['影響範圍外之建物（無此風險，不扣分）'],
+      notes: `農業部農村發展及水土保持署土石流潛勢溪流影響範圍圖（${ctx.hazardLayers.debrisFlowMeta?.sourceYear ?? '114 年度'}）。`,
+      missingCode: `${descriptor.cityId}-debris-flow-shp-not-downloaded`,
+      missingMessage: '土石流潛勢溪流影響範圍 SHP 尚未取得（data.moa.gov.tw 沙箱無法連線，待瀏覽器下載放置），暫不提供此圖層與逐棟計分。',
+    }),
+    buildHazardStaticLayerEntry({
+      id: 'landslide-sensitive-zone',
+      title: '山崩與地滑地質敏感區',
+      releaseId,
+      staged: ctx.hazardLayers.sensitive,
+      filename: HAZARD_SENSITIVE_FILENAME,
+      source: HAZARD_SOURCE_SENSITIVE,
+      importedAt,
+      usageNotice: '本資料為依法公告之地質敏感區（山崩與地滑類），僅供環境參考，實際法定範圍與基地調查規定請以經濟部公告為準；區內建物扣分，區外不扣分。',
+      coverageArea: `${cityName}全區山崩與地滑地質敏感區`,
+      includedCategories: ['山崩與地滑地質敏感區'],
+      excludedCategories: ['敏感區範圍外之建物（無此風險，不扣分）'],
+      notes: '經濟部地質調查及礦業管理中心地質敏感區（山崩與地滑類），110.7 修正公告。',
+      missingCode: `${descriptor.cityId}-sensitive-shp-not-downloaded`,
+      missingMessage: '山崩與地滑地質敏感區 SHP 尚未取得，暫不提供此圖層與逐棟計分。',
+    }),
     {
       id: 'district-price',
       title: descriptor.mergedBoundaryName ? `${cityName}住宅均價（全市）` : `${cityName}各行政區住宅均價`,
@@ -2514,13 +2859,13 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
       status: livabilitySummary ? 'available' : 'unavailable',
       reason: livabilitySummary ? null : noPricePointsReason,
-      usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${ctx.floodSummaries ? `${cityName}淹水扣分已計入（水利署第三代淹水潛勢 24 小時 200／350／500／650mm 情境、深度 0.3m 以上）。` : `${cityName}淹水潛勢原始檔尚未取得，淹水扣分未計入。`}${descriptor.hitRateNote ? ` ${descriptor.hitRateNote}` : ''}`,
+      usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${ctx.floodSummaries ? `${cityName}淹水扣分已計入（水利署第三代淹水潛勢 24 小時 200／350／500／650mm 情境、深度 0.3m 以上）。` : `${cityName}淹水潛勢原始檔尚未取得，淹水扣分未計入。`}${buildHazardManifestText(ctx.hazardLayers).usageNote}${descriptor.hitRateNote ? ` ${descriptor.hitRateNote}` : ''}`,
       coverage: {
         area: descriptor.boundaryAreaLabel,
         includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／嫌惡設施扣分）'],
         excludedCategories: [
           ...(ctx.floodSummaries ? [] : ['淹水扣分（原始檔未取得，未計分）']),
-          '土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）',
+          ...buildHazardManifestText(ctx.hazardLayers).excludedCategories,
           ...(descriptor.mrt.mode === 'skip' && descriptor.mrt.reasonCode === 'no-metro-system'
             ? ['捷運距離（無捷運系統，交通面向以公車與 YouBike 計分）']
             : []),
@@ -2813,6 +3158,12 @@ async function main() {
       : null;
 
     // 6. 建物生活機能評分（逐棟分數嵌入 price-points；行政區平均分輸出 district-score.geojson）
+    // 6.1 自然災害分級圖層（2026-12-10 四災進評分；須在評分前寫入，build-livability-scores 讀檔餵給量測器）
+    const hazardLayers = await stageHazardLayers(
+      'taipei',
+      [TAIPEI_BBOX.minLng, TAIPEI_BBOX.minLat, TAIPEI_BBOX.maxLng, TAIPEI_BBOX.maxLat],
+      releaseDataDir,
+    );
     const livabilitySummary = pricePointsSummary && poiResult && priceSummary && hasFloodRaw
       ? await generateLivabilityScores({
         releaseDataDir,
@@ -2924,6 +3275,7 @@ async function main() {
         title: '1/25,000 臺灣活動斷層分布圖',
         group: 'geology',
         dataUrl: '/api/wms/gsmma?LAYERS=WMS/25K_Geomap_fault_2021',
+        scoringDataUrl: hazardLayers.fault ? `/data/${releaseId}/${HAZARD_FAULT_FILENAME}` : null,
         status: 'available',
         reason: null,
         usageNotice: '本圖資為 1/25,000 比例尺活動斷層分布圖，僅供空間定位與環境參考，圖線位置不可推論安全距離或作為工程設計依據。',
@@ -2978,6 +3330,7 @@ async function main() {
         title: '初級土壤液化潛勢',
         group: 'geology',
         dataUrl: '/api/wms/gsmma?LAYERS=WMS/Geomap_Envi_Soil_liquefatcion_2021',
+        scoringDataUrl: hazardLayers.liquefaction ? `/data/${releaseId}/${HAZARD_LIQUEFACTION_FILENAME}` : null,
         status: 'available',
         reason: null,
         usageNotice: '本資料為 1/25,000 初級土壤液化潛勢評估，僅供區域防救災與環境概覽參考，不可用於個案設計。',
@@ -3000,6 +3353,38 @@ async function main() {
           },
         ],
       },
+      buildHazardStaticLayerEntry({
+        id: 'debris-flow',
+        title: '土石流潛勢溪流影響範圍',
+        releaseId,
+        staged: hazardLayers.debrisFlow,
+        filename: HAZARD_DEBRISFLOW_FILENAME,
+        source: hazardDebrisFlowSource(hazardLayers.debrisFlowMeta),
+        importedAt: '2026-12-07T00:00:00+08:00',
+        usageNotice: '本資料為土石流潛勢溪流影響範圍，僅供環境參考與防災概覽，不可用於個案鑑定；落在影響範圍內依 Risk 高／中／低扣分，範圍外為無此風險。',
+        coverageArea: '臺北市全區土石流潛勢溪流影響範圍',
+        includedCategories: ['Risk 高（紅）', 'Risk 中（橙）', 'Risk 低（黃）'],
+        excludedCategories: ['影響範圍外之建物（無此風險，不扣分）'],
+        notes: `農業部農村發展及水土保持署土石流潛勢溪流影響範圍圖（${hazardLayers.debrisFlowMeta?.sourceYear ?? '114 年度'}）。`,
+        missingCode: 'taipei-debris-flow-shp-not-downloaded',
+        missingMessage: '土石流潛勢溪流影響範圍 SHP 尚未取得（data.moa.gov.tw 沙箱無法連線，待瀏覽器下載放置），暫不提供此圖層與逐棟計分。',
+      }),
+      buildHazardStaticLayerEntry({
+        id: 'landslide-sensitive-zone',
+        title: '山崩與地滑地質敏感區',
+        releaseId,
+        staged: hazardLayers.sensitive,
+        filename: HAZARD_SENSITIVE_FILENAME,
+        source: HAZARD_SOURCE_SENSITIVE,
+        importedAt: '2026-12-07T00:00:00+08:00',
+        usageNotice: '本資料為依法公告之地質敏感區（山崩與地滑類），僅供環境參考，實際法定範圍與基地調查規定請以經濟部公告為準；區內建物扣分，區外不扣分。',
+        coverageArea: '臺北市全區山崩與地滑地質敏感區',
+        includedCategories: ['山崩與地滑地質敏感區'],
+        excludedCategories: ['敏感區範圍外之建物（無此風險，不扣分）'],
+        notes: '經濟部地質調查及礦業管理中心地質敏感區（山崩與地滑類），110.7 修正公告。',
+        missingCode: 'taipei-sensitive-shp-not-downloaded',
+        missingMessage: '山崩與地滑地質敏感區 SHP 尚未取得，暫不提供此圖層與逐棟計分。',
+      }),
       {
         id: 'district-price',
         title: '臺北市各行政區住宅均價',
@@ -3043,11 +3428,11 @@ async function main() {
         dataUrl: livabilitySummary ? `/data/${releaseId}/district-score.geojson` : null,
         status: livabilitySummary ? 'available' : 'unavailable',
         reason: livabilitySummary ? null : { code: 'missing-score-inputs', message: '本機尚未齊備逐棟成交、POI 與淹水資料，無法計算行政區環境參考分數。' },
-        usageNotice: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，淹水與嫌惡設施扣分），不是房價預測，也不是適居與否的結論。',
+        usageNotice: `各行政區逐棟環境參考分數之平均，僅供環境概覽參考；分數依公開公式計算（交通、生活機能、醫療、公園加權，淹水與嫌惡設施扣分），不是房價預測，也不是適居與否的結論。${buildHazardManifestText(hazardLayers).usageNote}`,
         coverage: {
           area: '臺北市 12 行政區',
           includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／自然災害扣分／嫌惡設施扣分）'],
-          excludedCategories: ['土壤液化逐棟判定（WMS 圖磚資料未納入逐棟計分）'],
+          excludedCategories: buildHazardManifestText(hazardLayers).excludedCategories,
           notes: livabilitySummary
             ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與校正紀錄見 docs/spectra/changes/livability-categories-score/design.md。`
             : null,

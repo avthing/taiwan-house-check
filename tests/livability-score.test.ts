@@ -226,7 +226,7 @@ describe('buildLivabilityScore 組裝評分物件', () => {
     expect(nimby?.points).toBe(-3); // 450m → -3
     const hazard = score.items.find((i) => i.key === 'hazard');
     expect(hazard?.points).toBe(0);
-    expect(hazard?.detail).toContain('未納入逐棟計分');
+    expect(hazard?.detail).toContain('土壤液化：無資料');
     expect(score.score).toBe(computeLivabilityTotal(score.items, score.weights));
     expect(score.score).toBeGreaterThan(0);
     expect(score.score).toBeLessThanOrEqual(100);

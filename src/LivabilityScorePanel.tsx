@@ -89,9 +89,6 @@ export function LivabilityScorePanel({
               {item.distanceM !== null ? `（距離 ${formatDistance(item.distanceM)}）` : ''}
             </p>
             {item.detail && <p>{item.detail}</p>}
-            {item.key === 'hazard' && (
-              <p>土壤液化為圖磚資料，無法逐棟計算，未納入計分。</p>
-            )}
           </>
         ) : (
           <p>此面向缺少可用資料，未計分，也不列入總分計算。</p>
@@ -118,8 +115,8 @@ export function LivabilityScorePanel({
         總分 <strong>{total}</strong>
       </p>
       <p className={styles.livabilityNote}>
-        依建物周邊設施距離與淹水模擬範圍計算，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
-        公式：交通、生活機能、醫療、公園四面向加權平均（未計分面向不列入），再扣自然災害與嫌惡設施扣分，總分介於 0–100。
+        依建物周邊設施距離與五種自然災害（淹水、活動斷層、土壤液化、土石流、地質敏感區）計算，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
+        公式：交通、生活機能、醫療、公園四面向加權平均（未計分面向不列入），再扣自然災害與嫌惡設施扣分，總分介於 0–100。圖資為 1:25,000 初級精度，非個案鑑定。
       </p>
       <details className={`${guideStyles.scoringGuideDetails} ${guideStyles.isInPanel}`}>
         <summary className={guideStyles.scoringGuideSummary}>

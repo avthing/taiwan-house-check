@@ -73,9 +73,32 @@ export type LivabilityMeasurements = {
     worstScenario: string | null;
     depthLevel: string | null;
     minDepthCm: number | null;
+    /**
+     * 自然災害總扣分（淹水＋活動斷層＋土壤液化＋土石流＋地質敏感區，0–20，
+     * 共用上限 −20；2026-12-10 Barry 拍板）。
+     * 舊版量測僅含淹水扣分；buildLivabilityScore 一律由各分項重算，不直接信任此欄。
+     */
     deduction: number;
-    /** 土壤液化為 WMS 圖磚資料，無法逐棟計算，固定標示未計分。 */
-    liquefactionScored: false;
+    /** 是否有淹水量測（建置端 includeFlood；舊版量測缺此欄位時視為有量測）。 */
+    floodScored?: boolean;
+    /** 最近活動斷層線距離（公尺）；無斷層圖資時為 null。 */
+    faultDistanceM?: number | null;
+    /**
+     * 土壤液化潛勢等級：high／medium／low／none（none：已分析、無潛勢）；
+     * null＝未落入任何液化圖元（不在分析範圍內或圖資未提供），未計分。
+     * 舊版量測為圖磚未計分（liquefactionScored 固定 false），新版逐棟量測為布林。
+     */
+    liquefactionLevel?: 'high' | 'medium' | 'low' | 'none' | null;
+    /** 土壤液化是否已逐棟量測（落入任一圖元即為 true；舊版固定 false）。 */
+    liquefactionScored: boolean;
+    /** 土石流影響範圍 Risk 等級；null＝不在影響範圍內（有圖資時為無此風險）。 */
+    debrisFlowRisk?: 'high' | 'medium' | 'low' | null;
+    /** 土石流圖資是否已提供（未提供時風險欄位無意義，標示無資料）。 */
+    debrisFlowScored?: boolean;
+    /** 是否位於山崩與地滑地質敏感區內。 */
+    sensitiveLandslide?: boolean;
+    /** 地質敏感區圖資是否已提供。 */
+    sensitiveScored?: boolean;
   };
   nimby: {
     nearestName: string | null;
@@ -273,6 +296,170 @@ export function floodDeduction(scenario: string | null, minDepthCm: number | nul
   const base = FLOOD_SCENARIO_BASE_DEDUCTION[scenario] ?? 0;
   const bonus = minDepthCm === null ? 0 : floodDepthBonus(minDepthCm);
   return Math.min(20, base + bonus);
+}
+
+/** 自然災害扣分共用上限（淹水＋四種災害合計，2026-12-10 Barry 拍板）。 */
+export const HAZARD_MAX_DEDUCTION = 20;
+
+export type HazardLevel = 'high' | 'medium' | 'low';
+
+/** 活動斷層：距斷層線 ≤100m −8、≤300m −4、≤500m −1、>500m 0（不分第一／二類，只看距離）。 */
+export function faultDeduction(distanceM: number | null | undefined): number {
+  if (distanceM === null || distanceM === undefined || !Number.isFinite(distanceM)) return 0;
+  if (distanceM <= 100) return 8;
+  if (distanceM <= 300) return 4;
+  if (distanceM <= 500) return 1;
+  return 0;
+}
+
+/** 土壤液化：高潛勢 −8、中潛勢 −4、低潛勢 −1、無潛勢／無資料 0。 */
+export function liquefactionDeduction(level: HazardLevel | 'none' | null | undefined): number {
+  if (level === 'high') return 8;
+  if (level === 'medium') return 4;
+  if (level === 'low') return 1;
+  return 0;
+}
+
+/** 土石流：落在影響範圍面內，Risk 高 −8、中 −4、低 −1；面外 0。 */
+export function debrisFlowDeduction(risk: HazardLevel | null | undefined): number {
+  if (risk === 'high') return 8;
+  if (risk === 'medium') return 4;
+  if (risk === 'low') return 1;
+  return 0;
+}
+
+/** 山崩與地滑地質敏感區：區內 −6、區外 0。 */
+export function sensitiveLandslideDeduction(inside: boolean | undefined): number {
+  return inside === true ? 6 : 0;
+}
+
+export type HazardDeductionParts = {
+  flood: number;
+  fault: number;
+  liquefaction: number;
+  debrisFlow: number;
+  sensitive: number;
+};
+
+/** 由量測分項換算各災害扣分（舊版量測缺新欄位時各分項為 0，僅淹水計分，與舊行為一致）。 */
+export function hazardDeductionParts(hazard: LivabilityMeasurements['hazard']): HazardDeductionParts {
+  return {
+    flood: floodDeduction(hazard.worstScenario, hazard.minDepthCm),
+    fault: faultDeduction(hazard.faultDistanceM ?? null),
+    liquefaction: liquefactionDeduction(hazard.liquefactionLevel ?? null),
+    debrisFlow: debrisFlowDeduction(hazard.debrisFlowRisk ?? null),
+    sensitive: sensitiveLandslideDeduction(hazard.sensitiveLandslide),
+  };
+}
+
+/** 自然災害總扣分：五項相加後以共用上限 20 封頂。 */
+export function totalHazardDeduction(hazard: LivabilityMeasurements['hazard']): number {
+  const parts = hazardDeductionParts(hazard);
+  return Math.min(
+    HAZARD_MAX_DEDUCTION,
+    parts.flood + parts.fault + parts.liquefaction + parts.debrisFlow + parts.sensitive,
+  );
+}
+
+function formatHazardDistance(distanceM: number): string {
+  if (distanceM < 1000) return `約 ${Math.round(distanceM)} 公尺`;
+  return `約 ${(distanceM / 1000).toFixed(1)} 公里`;
+}
+
+const LIQUEFACTION_LEVEL_LABEL: Record<HazardLevel | 'none', string> = {
+  high: '高潛勢',
+  medium: '中潛勢',
+  low: '低潛勢',
+  none: '無潛勢',
+};
+
+const DEBRIS_FLOW_RISK_LABEL: Record<HazardLevel, string> = {
+  high: '高風險',
+  medium: '中風險',
+  low: '低風險',
+};
+
+/**
+ * 自然災害扣分明細（檢視面板展開顯示；每種災害一條，寫明扣幾分與距離／等級，
+ * 無資料者誠實標示「無資料」、不扣分，不可補零假裝量過）。
+ */
+export function buildHazardDetail(hazard: LivabilityMeasurements['hazard']): string {
+  const parts = hazardDeductionParts(hazard);
+  const lines: string[] = [];
+  if (hazard.floodScored === false) {
+    lines.push('淹水：資料未提供，未計分');
+  } else if (hazard.worstScenario) {
+    lines.push(parts.flood > 0
+      ? `淹水扣 ${parts.flood} 分（${floodScenarioDisplayLabel(hazard.worstScenario)}${hazard.depthLevel ? `，${hazard.depthLevel}` : ''}）`
+      : '淹水：位於模擬範圍內但未達扣分門檻');
+  } else {
+    lines.push('淹水：不在淹水模擬範圍內，不扣分');
+  }
+  const faultDistance = hazard.faultDistanceM ?? null;
+  if (faultDistance === null) {
+    lines.push('活動斷層：資料未提供，未計分');
+  } else if (parts.fault > 0) {
+    lines.push(`活動斷層扣 ${parts.fault} 分（最近斷層線${formatHazardDistance(faultDistance)}）`);
+  } else {
+    lines.push(`活動斷層：不扣分（最近斷層線${formatHazardDistance(faultDistance)}，超過 500 公尺）`);
+  }
+  if (!hazard.liquefactionScored) {
+    lines.push('土壤液化：無資料（不在分析範圍內或圖資未提供），未計分');
+  } else if (hazard.liquefactionLevel === 'none') {
+    lines.push('土壤液化：無潛勢，不扣分');
+  } else if (hazard.liquefactionLevel) {
+    lines.push(`土壤液化扣 ${parts.liquefaction} 分（${LIQUEFACTION_LEVEL_LABEL[hazard.liquefactionLevel]}）`);
+  } else {
+    lines.push('土壤液化：無資料（不在分析範圍內），未計分');
+  }
+  if (hazard.debrisFlowScored !== true) {
+    lines.push('土石流：資料未提供，未計分');
+  } else if (hazard.debrisFlowRisk) {
+    lines.push(`土石流扣 ${parts.debrisFlow} 分（${DEBRIS_FLOW_RISK_LABEL[hazard.debrisFlowRisk]}，落在影響範圍內）`);
+  } else {
+    lines.push('土石流：不在影響範圍內，不扣分');
+  }
+  if (hazard.sensitiveScored !== true) {
+    lines.push('地質敏感區：資料未提供，未計分');
+  } else if (hazard.sensitiveLandslide === true) {
+    lines.push('地質敏感區：位於山崩與地滑敏感區內，扣 6 分');
+  } else {
+    lines.push('地質敏感區：不在山崩與地滑敏感區內，不扣分');
+  }
+  const total = totalHazardDeduction(hazard);
+  const rawSum = parts.flood + parts.fault + parts.liquefaction + parts.debrisFlow + parts.sensitive;
+  if (total > 0) {
+    lines.push(rawSum > HAZARD_MAX_DEDUCTION
+      ? `合計扣 ${total} 分（原始合計 ${rawSum} 分，已達淹水＋四種災害共用上限 20 分）`
+      : `合計扣 ${total} 分（淹水＋四種災害共用上限 20 分）`);
+  }
+  return lines.join('；');
+}
+
+/**
+ * 條件找房選取理由用的災害精簡摘要（有扣分或液化無資料時回傳，否則 null）。
+ * 格式例：`災害扣 12 分（淹水 −8、斷層 −4）`、`液化無資料`。
+ */
+export function formatHazardSummary(hazard: LivabilityMeasurements['hazard']): string | null {
+  const parts = hazardDeductionParts(hazard);
+  const total = totalHazardDeduction(hazard);
+  const rawSum = parts.flood + parts.fault + parts.liquefaction + parts.debrisFlow + parts.sensitive;
+  const items: string[] = [];
+  if (parts.flood > 0) items.push(`淹水 −${parts.flood}`);
+  if (parts.fault > 0) items.push(`斷層 −${parts.fault}`);
+  if (parts.liquefaction > 0 && hazard.liquefactionLevel) {
+    items.push(`液化${LIQUEFACTION_LEVEL_LABEL[hazard.liquefactionLevel]} −${parts.liquefaction}`);
+  }
+  if (parts.debrisFlow > 0 && hazard.debrisFlowRisk) {
+    items.push(`土石流${DEBRIS_FLOW_RISK_LABEL[hazard.debrisFlowRisk]} −${parts.debrisFlow}`);
+  }
+  if (parts.sensitive > 0) items.push(`敏感區 −${parts.sensitive}`);
+  if (!hazard.liquefactionScored) items.push('液化無資料');
+  if (total > 0) {
+    return `災害扣 ${total} 分（${items.join('、')}）${rawSum > HAZARD_MAX_DEDUCTION ? '，已達上限' : ''}`;
+  }
+  if (items.length > 0) return items.join('、');
+  return null;
 }
 
 /** 計入嫌惡扣分的高壓電塔子類別名稱（與建置端 nimby 圖層 subcategory 一致）。 */
@@ -537,7 +724,7 @@ export function buildLivabilityScore(
   const living = livingPoints(measurements.living.storeCount500);
   const medical = medicalPoints(measurements.medical.hospitalDistanceM, measurements.medical.clinicDistanceM);
   const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800);
-  const hazardDed = floodDeduction(measurements.hazard.worstScenario, measurements.hazard.minDepthCm);
+  const hazardDed = totalHazardDeduction(measurements.hazard);
   const nimbyGroups = nimbyGroupDistances(measurements.nimby);
   const nimbyDedDefault = nimbyGroupedDeduction(nimbyGroups.standardDistanceM, nimbyGroups.towerDistanceM);
   const nimbyDedWithTemple = nimbyGroupedDeductionWithTemple(
@@ -607,9 +794,7 @@ export function buildLivabilityScore(
       distanceM: null,
       points: hazardDed === 0 ? 0 : -hazardDed,
       scored: true,
-      detail: measurements.hazard.worstScenario
-        ? '位於淹水模擬範圍內，依最嚴重情境與深度扣分（不累加）'
-        : '不在淹水模擬範圍內；土壤液化為圖磚資料，未納入逐棟計分',
+      detail: buildHazardDetail(measurements.hazard),
       updatedAt: updatedAt.hazard ?? null,
     },
     {
@@ -704,7 +889,7 @@ export const LIVABILITY_SCORING_RULES: readonly { label: string; rule: string }[
   },
   {
     label: '自然災害扣分（上限 −20）',
-    rule: '落入淹水模擬範圍依最嚴重情境扣分，並依淹水深度加扣最多 4 分、總扣分上限 20 分：臺北市為時雨量情境（78.8／100／130 mm/h 扣 8／12／16 分）；其他縣市為水利署第三代 24 小時累積雨量情境（200／350／500／650 mm 扣 8／12／16／20 分），深度自 0.3 m 起計。兩種情境定義不同、不可直接互比；土壤液化為圖磚未計分。',
+    rule: '淹水、活動斷層、土壤液化、土石流、地質敏感區五項相加，共用上限 −20：淹水依最嚴重情境扣分（臺北市時雨量 78.8／100／130 mm/h 扣 8／12／16 分；其他縣市水利署第三代 24 小時累積雨量 200／350／500／650 mm 扣 8／12／16／20 分，另依深度加扣最多 4 分）；活動斷層距斷層線 ≤100m −8、≤300m −4、≤500m −1；土壤液化高／中／低潛勢 −8／−4／−1；土石流落在影響範圍內依 Risk 高／中／低 −8／−4／−1；位於山崩與地滑地質敏感區內 −6。液化不在分析範圍內或圖資未提供者標「無資料」、不扣分；土石流面外與敏感區外為無此風險，不扣分。圖資為 1:25,000 初級精度，僅供環境參考，非個案鑑定。',
   },
   {
     label: '嫌惡設施扣分（上限 −15）',

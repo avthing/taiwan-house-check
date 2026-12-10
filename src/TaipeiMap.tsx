@@ -1655,7 +1655,7 @@ export function TaipeiMap() {
         if (seq !== locationSeqRef.current) return;
         const rawScore = scorer.scoreAt(point[0], point[1]);
         setLocationDistrict(district);
-        setLocationScore(markUnavailableFactors(rawScore, { floodAvailable: scorer.floodAvailable }));
+        setLocationScore(markUnavailableFactors(rawScore, { hazardAvailable: scorer.hazardAvailable }));
         setLocationStatus('ready');
         const summarySeq = ++locationSummarySeqRef.current;
         const summaries = await buildPoiSummary(point);

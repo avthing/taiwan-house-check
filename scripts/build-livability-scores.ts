@@ -17,9 +17,13 @@ import {
   haversineMeters,
 } from '../src/locationMeasure.ts';
 import type {
+  DebrisFlowGeoJson,
+  FaultLineGeoJson,
   FloodScenarioGeoJson,
+  LiquefactionGeoJson,
   LocationMeasurer,
   PoiLayerData,
+  SensitiveGeoJson,
   TransitMeasureMode,
 } from '../src/locationMeasure.ts';
 import { TAIPEI_FLOOD_SCENARIOS } from './convert-flood-kml.ts';
@@ -73,6 +77,16 @@ export type LivabilityBuildContext = {
   updatedAt: LocationMeasurer['updatedAt'];
 };
 
+/** 讀取災害分級 GeoJSON；缺檔視為該災害未提供（量測器以未提供處理，不假裝取得）。 */
+async function loadHazardGeoJson<T>(releaseDataDir: string, filename: string): Promise<T | undefined> {
+  try {
+    return JSON.parse(await readFile(path.join(releaseDataDir, filename), 'utf8')) as T;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
+}
+
 export async function loadLivabilityContext(
   releaseDataDir: string,
   options: {
@@ -111,6 +125,15 @@ export async function loadLivabilityContext(
     }
   }
 
+  // 四種自然災害分級檔（由 assemble-release-assets 的 stageHazardLayers 寫入 releaseDataDir 根目錄；
+  // 缺檔＝該災害未提供，量測器以未提供處理，明細標「無資料」，不補零假裝量過）
+  const [faultLines, liquefaction, debrisFlow, sensitive] = await Promise.all([
+    loadHazardGeoJson<FaultLineGeoJson>(releaseDataDir, 'hazard-fault.geojson'),
+    loadHazardGeoJson<LiquefactionGeoJson>(releaseDataDir, 'hazard-liquefaction.geojson'),
+    loadHazardGeoJson<DebrisFlowGeoJson>(releaseDataDir, 'hazard-debrisflow.geojson'),
+    loadHazardGeoJson<SensitiveGeoJson>(releaseDataDir, 'hazard-sensitive.geojson'),
+  ]);
+
   const measurer = createLocationMeasurer({
     mrt,
     bus,
@@ -123,6 +146,10 @@ export async function loadLivabilityContext(
     transitMode: options.transitMode,
     floodScenarios,
     includeFlood,
+    faultLines,
+    liquefaction,
+    debrisFlow,
+    sensitive,
     hazardUpdatedAt: options.hazardUpdatedAt === undefined ? '2023-12-31' : options.hazardUpdatedAt,
   });
   return { measurer, updatedAt: measurer.updatedAt };

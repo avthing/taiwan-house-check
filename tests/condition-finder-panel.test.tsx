@@ -122,10 +122,11 @@ describe('ConditionFinderPanel', () => {
   it('表單呈現九市多選、預算、交通、設施與嫌惡排除，基隆標註無逐棟資料', () => {
     renderPanel();
     const checkboxes = container.querySelectorAll('input[type="checkbox"]');
-    // 9 市＋7 設施＋1 嫌惡排除
-    expect(checkboxes.length).toBe(17);
+    // 9 市＋7 設施＋1 嫌惡排除＋1 災害排除
+    expect(checkboxes.length).toBe(18);
     expect(container.textContent).toContain('無逐棟資料');
     expect(container.textContent).toContain('建物只是定位用的錨點，非待售物件');
+    expect(container.textContent).toContain('排除災害高風險區（天災合計扣 8 分以上）');
     expect(queryButton('找地點')).toBeTruthy();
   });
 

@@ -46,6 +46,11 @@ const layerSchema = z.object({
   title: localized.optional(),
   group: z.enum(['basemap', 'boundary', 'flood', 'geology', 'price', 'search', 'transit', 'living', 'nimby']).optional(),
   dataUrl: nonEmpty.nullable(),
+  /**
+   * 逐棟計分用向量檔（與顯示用 dataUrl 分離：WMS 圖層以 WMS 顯示、另以靜態 GeoJSON 計分；
+   * 靜態圖層計分即用 dataUrl 本身時不填）。須為同 release 的版本化公開路徑，驗證規則同 dataUrl。
+   */
+  scoringDataUrl: nonEmpty.nullable().optional(),
   scenarios: z.array(scenarioSchema).min(1).optional(),
   status: z.enum(['available', 'degraded', 'unavailable', 'unknown']),
   reason: reasonSchema.nullable(),
@@ -96,13 +101,18 @@ export function validateManifest(input: unknown, releaseId: string, approvedExte
       }
     }
 
-    if (layer.dataUrl === null) continue;
+    if (layer.dataUrl === null) {
+      if (layer.scoringDataUrl && !isValidVersionedDataUrl(layer.scoringDataUrl, prefix)) return null;
+      continue;
+    }
     if (isValidVersionedDataUrl(layer.dataUrl, prefix)) {
       if (!hasCompleteLicenses(layer)) return null;
+      if (layer.scoringDataUrl && !isValidVersionedDataUrl(layer.scoringDataUrl, prefix)) return null;
       continue;
     }
     if (layer.serviceType === 'wms' && layer.dataUrl.startsWith(internalWmsPrefix)) {
       if (!hasCompleteLicenses(layer)) return null;
+      if (layer.scoringDataUrl && !isValidVersionedDataUrl(layer.scoringDataUrl, prefix)) return null;
       continue;
     }
     if (!webUrl.safeParse(layer.dataUrl).success || !approvedExternalUrls.has(layer.dataUrl)) return null;
