@@ -286,3 +286,27 @@ test('條件找房：跨縣市點第 1 名（臺北→新北）不空白、切�
   // 結果清單在切城市後保留（非無聲消失）
   await expect(page.getByText('Top 4 推薦地點')).toBeVisible();
 });
+
+test('條件找房：二次搜尋（快取命中）顯示載入狀態，搜完飛往新的第一名並開檢視面板', async ({ page }) => {
+  // 2026-12-10 實測回報：點結果後改條件再搜尋，感覺沒有重新爬取資料。
+  // 資料其實有重跑，缺的是回饋：快取命中瞬間完成、畫面無載入狀態，
+  // 且地圖與面板停在舊結果上。修復：搜尋中狀態至少可見、搜完飛往新第 1 名。
+  await openFinderAndSearch(page, async (p) => {
+    await p.getByLabel('單價上限（萬／坪）').fill('90');
+    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+  });
+  await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
+  const inspector = page.locator('aside[aria-label="檢視面板"]');
+  // 第一次搜尋不自動飛往（範圍鎖定：只改二次搜尋）。
+  await expect(inspector).toBeHidden();
+
+  // 改條件（總價上限 2000 萬，排除總價 2400 萬的第 1 名 t1），快取命中再搜。
+  await page.getByLabel('總價上限（萬）').fill('2000');
+  await page.getByRole('button', { name: '找地點' }).click();
+  // 快取命中也看得到搜尋中狀態（取消搜尋按鈕）。
+  await expect(page.getByRole('button', { name: '取消搜尋' })).toBeVisible();
+  await expect(page.getByText('Top 2 推薦地點')).toBeVisible();
+  // 飛往新的第 1 名（t3，中山區測試路3號）並開啟檢視面板。
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toContainText('臺北市中山區測試路3號');
+});

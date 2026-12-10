@@ -297,6 +297,19 @@ async function waitForText(text: string, timeoutMs = 10000) {
   throw new Error(`逾時等待文字：${text}；目前內容前 500 字：${host.textContent?.slice(0, 500)}`);
 }
 
+// 搜尋中會先串流部分結果（Top N 標題先出現），須等「找地點」按鈕恢復才算搜尋完成；
+// 否則 localStorage 寫入（完成時才寫）等完成態斷言會搶跑。
+async function waitForSearchButton(timeoutMs = 10000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const btn = [...host.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent === '找地點');
+    if (btn) return btn;
+    await tick(2);
+  }
+  throw new Error('逾時等待找地點按鈕恢復');
+}
+
 function latestInstance(): MockMapInstance {
   return instances[instances.length - 1];
 }
@@ -561,6 +574,7 @@ describe('條件找房結果持久化（重新整理後恢復）', () => {
     await limitFinderCities(['臺北市', '新北市']);
     await searchFinder();
     await waitForText('Top 4 推薦地點');
+    await waitForSearchButton();
 
     const savedRaw = window.localStorage.getItem(FINDER_STATE_STORAGE_KEY);
     expect(savedRaw).not.toBeNull();
@@ -581,6 +595,7 @@ describe('條件找房結果持久化（重新整理後恢復）', () => {
     await limitFinderCities(['臺北市', '新北市']);
     await searchFinder();
     await waitForText('Top 4 推薦地點');
+    await waitForSearchButton();
     expect(window.localStorage.getItem(FINDER_STATE_STORAGE_KEY)).not.toBeNull();
 
     const clearBtn = [...host.querySelectorAll<HTMLButtonElement>('button')]
@@ -604,5 +619,85 @@ describe('條件找房結果持久化（重新整理後恢復）', () => {
     await tick(2);
     expect(host.querySelector('.map-frame')).not.toBeNull();
     expect(host.textContent).not.toContain('錦西街 46 號');
+  });
+});
+
+describe('條件找房二次搜尋回饋', () => {
+  // 2026-12-10 Barry 實測回報：點結果後改條件再按搜尋，感覺沒有重新爬取資料。
+  // 瀏覽器重現證實資料有重跑，真正的問題是回饋：快取命中時篩選瞬間完成，
+  // 畫面完全沒有載入狀態，且地圖與檢視面板停在舊結果上，看起來像沒反應。
+  function setInputValue(input: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    if (setter) setter.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  async function setTotalPriceMax(value: string) {
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="總價上限（萬）"]');
+    expect(input, '找不到總價上限欄位').not.toBeNull();
+    await act(async () => { setInputValue(input!, value); });
+    await tick(2);
+  }
+
+  // 檢視面板 aside 常駐 DOM；等它的內容出現才算真的開啟（結果清單也有同一地址，不能用全頁文字判斷）。
+  async function waitForInspectorText(text: string, timeoutMs = 10000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const inspector = host.querySelector('aside[aria-label="檢視面板"]');
+      if (inspector?.textContent?.includes(text)) return;
+      await tick(2);
+    }
+    throw new Error(`逾時等待檢視面板文字：${text}`);
+  }
+
+  it('二次搜尋（快取命中）顯示搜尋中狀態，搜完飛往新第 1 名並開檢視面板；第一次搜尋不自動飛往', async () => {
+    await mountApp();
+    await openFinderTab();
+    await limitFinderCities(['臺北市']);
+    await searchFinder();
+    await waitForText('Top 3 推薦地點');
+    await waitForSearchButton();
+
+    // 第一次搜尋不自動飛往（範圍鎖定：只改二次搜尋的回饋與選取）。
+    expect(latestInstance().flyTo).not.toHaveBeenCalled();
+    // 檢視面板 aside 常駐 DOM，關閉時為 _isClosed 且無建物內容。
+    expect(host.querySelector('aside[aria-label="檢視面板"]')?.textContent ?? '').not.toContain('測試路');
+
+    // 改條件（總價上限 2000 萬，排除總價 2400 萬的第 1 名 t1），快取命中再搜。
+    await setTotalPriceMax('2000');
+    await searchFinder();
+    // 快取命中也看得到搜尋中狀態（取消搜尋按鈕）。
+    await waitForText('取消搜尋', 5000);
+
+    await waitForText('Top 2 推薦地點');
+    const rank1 = host.querySelector('button[aria-label^="第 1 名"]');
+    expect(rank1?.getAttribute('aria-label')).toContain('中山區');
+    // 等搜尋真正完成（找地點按鈕恢復），再驗自動飛往與檢視面板。
+    await waitForSearchButton();
+    expect(latestInstance().flyTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [121.52, 25.06] }),
+    );
+    // 飛往新的第 1 名並開啟檢視面板。
+    await waitForInspectorText('中山區測試路3號');
+    const inspector = host.querySelector('aside[aria-label="檢視面板"]');
+    expect(inspector, '檢視面板應開啟').not.toBeNull();
+    expect(inspector?.textContent).toContain('中山區測試路3號');
+  });
+
+  it('二次搜尋空結果不亂飛、不開檢視面板', async () => {
+    await mountApp();
+    await openFinderTab();
+    await limitFinderCities(['臺北市']);
+    await searchFinder();
+    await waitForText('Top 3 推薦地點');
+    await waitForSearchButton();
+
+    await setTotalPriceMax('100');
+    await searchFinder();
+    await waitForText('條件放寬後仍找不到符合的地點');
+
+    expect(latestInstance().flyTo).not.toHaveBeenCalled();
+    expect(host.querySelector('aside[aria-label="檢視面板"]')?.textContent ?? '').not.toContain('測試路');
   });
 });
