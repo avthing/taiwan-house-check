@@ -74,7 +74,9 @@ function manifestHazardUpdatedAt(layers: LayerEntry[]): string | null {
   return manifestFloodLayer(layers)?.sources[0]?.sourceUpdatedAt ?? null;
 }
 
-/** 掃描全市找一棟受淹水扣分的建物（驗證多情境淹水量測路徑）。 */
+/** 掃描全市找一棟受淹水扣分的建物（驗證多情境淹水量測路徑）。
+ * 須以 worstScenario 非空判定為淹水扣分：#14 之後災害扣分可來自斷層／液化／
+ * 土石流／敏感區，僅憑 deduction > 0 會選到非淹水建物（worstScenario 為 null）。 */
 async function loadFloodAffectedBuilding(releaseId: string): Promise<StoredBuilding | null> {
   const index = (await readJson(`dist/data/${releaseId}/price-points/index.json`)) as {
     districts: { slug: string; dataUrl: string }[];
@@ -87,7 +89,10 @@ async function loadFloodAffectedBuilding(releaseId: string): Promise<StoredBuild
       }[];
     };
     const hit = fc.features.find(
-      (f) => f.properties.livability && f.properties.livability.measurements.hazard.deduction > 0,
+      (f) =>
+        f.properties.livability &&
+        f.properties.livability.measurements.hazard.deduction > 0 &&
+        f.properties.livability.measurements.hazard.worstScenario !== null,
     );
     if (hit?.properties.livability) {
       return {

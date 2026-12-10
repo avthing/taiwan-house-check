@@ -251,6 +251,11 @@ export function convertSensitiveShpToGeoJson(
  * 土石流 Risk 等級正規化：欄位名為 Risk（114／115 年度）或 Potential（109 年度以前）；
  * 值含「高／中／低」或 HIGH／MEDIUM／LOW 即對應。未識別的值直接拋錯，
  * 由第一次實際轉檔揭露欄位實際值，不得靜默歸類（避免錯扣分）。
+ * 例外（實測第四值）：「持續觀察」為農業部第四級（J25 236 筆、J73 246 筆），
+ * 指風險未達高／中／低分級門檻、需持續監測之溪流；其影響範圍面仍存在，
+ * 故歸入最低級距 low（−1），而非 0 分或剔除。Barry 已於 2026-12-10 追認
+ * 「持續觀察」歸入 low，跟低風險同級。
+ * 持續觀察面在圖層上以「低」（黃）呈現、明細顯示為「低」，與計分一致。
  */
 export function normalizeDebrisFlowRisk(row: Record<string, string>): 'high' | 'medium' | 'low' {
   const key = Object.keys(row).find((k) => /^(risk|potential)$/i.test(k.trim()));
@@ -258,6 +263,7 @@ export function normalizeDebrisFlowRisk(row: Record<string, string>): 'high' | '
   if (/高/.test(value) || /high/i.test(value)) return 'high';
   if (/中/.test(value) || /\bmed(ium)?\b/i.test(value)) return 'medium';
   if (/低/.test(value) || /low/i.test(value)) return 'low';
+  if (/持續觀察/.test(value)) return 'low';
   throw new Error(
     `無法判定土石流 Risk 等級（Risk／Potential 欄位值為「${value}」，預期為高／中／低）：${JSON.stringify(row)}`,
   );

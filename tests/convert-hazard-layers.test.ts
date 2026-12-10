@@ -106,6 +106,10 @@ describe('土石流 Risk 等級正規化', () => {
     expect(() => normalizeDebrisFlowRisk({ Risk: 'A' })).toThrow('無法判定土石流 Risk 等級');
     expect(() => normalizeDebrisFlowRisk({})).toThrow('無法判定土石流 Risk 等級');
   });
+
+  it('實測第四值「持續觀察」（J25／J73 皆有）歸入最低級距 low', () => {
+    expect(normalizeDebrisFlowRisk({ Risk: '持續觀察' })).toBe('low');
+  });
 });
 
 describe('DBF Big5 解碼', () => {
