@@ -86,7 +86,16 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     vi.unstubAllGlobals();
   });
 
+  /** 讓全部圖層群組展開（測試需要看群組內容時用；產品預設為摺疊）。 */
+  function expandAllGroups() {
+    localStorage.setItem(
+      LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+      JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+    );
+  }
+
   it('五分類一次堆疊呈現、區段標頭顯示啟用數、獨立勾選、不可用禁用、空分類友善提示', async () => {
+    expandAllGroups();
     const onToggleLayer = vi.fn();
     const onTogglePriceFill = vi.fn();
     const onOpacityChange = vi.fn();
@@ -162,9 +171,11 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     const transitSection = host.querySelector('section[aria-label="交通服務"]')!;
     expect(transitSection.textContent).toContain('預計加入');
     expect(transitSection.textContent).toContain('臺北捷運車站出入口');
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
   it('嫌惡設施：11 個子類別為獨立勾選列（預設只勾計分項目）、無總開關、快捷預設保留', async () => {
+    expandAllGroups();
     const onNimbyFilterChange = vi.fn();
     const nimbyLayer: LayerEntry = {
       id: 'poi-nimby-facilities',
@@ -240,9 +251,10 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     await act(async () => { presetBtns.find((b) => b.textContent === '清空')!.click(); });
     const lastCall = onNimbyFilterChange.mock.calls.at(-1)![0] as { hidden: string[] };
     expect(new Set(lastCall.hidden)).toEqual(new Set(NIMBY_SUBCATEGORIES));
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
-  it('群組收合：標頭可收合、計數收合後仍可見、狀態記 localStorage 且重開沿用', async () => {
+  it('群組收合：預設摺疊、標頭可展開、計數摺疊後仍可見、狀態記 localStorage 且重開沿用', async () => {
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
     const renderPanel = async () => {
       await act(async () => {
@@ -265,25 +277,34 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     };
     await renderPanel();
 
+    // 預設摺疊：內容不見、aria-expanded 為 false，但計數仍可見
     const hazardSection = host.querySelector('section[aria-label="自然現象"]')!;
-    expect(hazardSection.textContent).toContain('降雨積水模擬圖');
-    const toggle = hazardSection.querySelector<HTMLButtonElement>('button[aria-label="自然現象群組收合"]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    await act(async () => { toggle.click(); });
     expect(hazardSection.textContent).not.toContain('降雨積水模擬圖');
-    // 計數收合後仍可見
     expect(hazardSection.textContent).toContain('已啟用 1／2 層');
+    const toggle = hazardSection.querySelector<HTMLButtonElement>('button[aria-label="自然現象群組展開"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { toggle.click(); });
+    expect(hazardSection.textContent).toContain('降雨積水模擬圖');
     expect(JSON.parse(localStorage.getItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY)!)).toEqual(
-      expect.objectContaining({ hazard: true }),
+      expect.objectContaining({ hazard: false }),
     );
 
-    // 重開沿用：卸載重掛仍收合
+    // 重開沿用：卸載重掛仍展開（使用者自己的選擇）
     await act(async () => { root.unmount(); });
     root = createRoot(host);
     await renderPanel();
     const hazardSection2 = host.querySelector('section[aria-label="自然現象"]')!;
-    expect(hazardSection2.textContent).not.toContain('降雨積水模擬圖');
+    expect(hazardSection2.textContent).toContain('降雨積水模擬圖');
     expect(hazardSection2.textContent).toContain('已啟用 1／2 層');
+
+    // 清掉紀錄重開 → 回到預設摺疊
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+    await renderPanel();
+    const hazardSection3 = host.querySelector('section[aria-label="自然現象"]')!;
+    expect(hazardSection3.textContent).not.toContain('降雨積水模擬圖');
+    expect(hazardSection3.textContent).toContain('已啟用 1／2 層');
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
@@ -405,6 +426,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
   });
 
   it('活動斷層地質敏感區常駐顯著提示與「看有資料的地方」按鈕', async () => {
+    expandAllGroups();
     const onJump = vi.fn();
     const layersWithSensitive: LayerEntry[] = [
       {
@@ -449,5 +471,6 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     expect(jumpBtn.textContent).toBe('看有資料的地方');
     await act(async () => { jumpBtn.click(); });
     expect(onJump).toHaveBeenCalledOnce();
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 });

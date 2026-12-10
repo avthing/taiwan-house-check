@@ -23,7 +23,8 @@
 ### B. 左側圖層群組收合＋全選
 
 7. 每個圖層群組（行政區／自然現象／交通／醫療與生活／嫌惡設施等）各一個
-   收合標頭，預設全部展開，收合狀態記 localStorage（不進 URL）。
+   收合標頭，預設全部摺疊（2026-12-10 11:59 Barry 實測糾正，原 Q3「預設
+   全開」作廢：全開太長、很難看懂），收合狀態記 localStorage（不進 URL）。
 8. 群組標頭保留「已啟用 n/m 層」計數，收合後仍可見。
 9. 每組各一個「全選／全不選」，不要一個總全選（一次開三十幾個圖層地圖會糊掉）。
 10. 左側工作區維持 360px 固定，不跟著拖。
@@ -96,8 +97,8 @@
 - 新增純模組 `src/layerGroupCollapsed.ts`：storage key
   `taiwan-house-check.layerGroupCollapsed`、`loadCollapsedLayerGroups`／
   `saveCollapsedLayerGroups`（只保留已知分類的布林值，無效 JSON 安全退回
-  全部展開；可注入假 storage 測試）。
-- `src/LayerPanel.tsx`：`collapsedGroups` state（預設全部展開）；
+  全部摺疊；可注入假 storage 測試）。
+- `src/LayerPanel.tsx`：`collapsedGroups` state（預設全部摺疊）；
   群組標頭改為收合開關按鈕（`aria-expanded`、caret ▸／▾、圖示、標題、
   「已啟用 n/m 層」計數；標題由 h3 改 span，避免按鈕內嵌標題元素）＋
   各自的「全選／全不選」按鈕（不設總全選）；收合後內容隱藏、計數仍可見。
@@ -130,3 +131,25 @@
 - e2e 拖曳測試未補：位置評分模式可同步開檢視面板，但分數計算需 Worker，
   本機無 Worker 時面板開啟仍可測，留待日後；收合／全選的 e2e 亦需 Worker
   提供的 manifest，本機不覆蓋。
+
+## 後續修正：收合預設改為摺疊（2026-12-10，分支 `feat/layer-collapse-default`）
+
+- 原因：Barry 實測 PR #9 後回饋，預設全開時左側拉得太長、很難看懂；
+  原 Q3「預設全開」作廢，改為預設全部摺疊（只有標頭＋「已啟用 n/m 層」
+  計數可見，點標頭才展開）。
+- 改動：`src/layerGroupCollapsed.ts` 預設值改為全部 `true`（無值／無效 JSON／
+  非物件時安全退回全部摺疊）；`src/LayerPanel.tsx` 註解同步；
+  `tests/layer-group-collapsed.test.ts` 預期值全改為摺疊；
+  `tests/LayerPanel.test.tsx` 收合測試重寫為「預設摺疊、點開後 localStorage
+  記 `false`、重開沿用使用者選擇、清掉紀錄重開回到摺疊」，其餘需看群組
+  內容的測試改為先寫入全部展開的 localStorage 紀錄。
+- 使用者手動展開／摺疊後仍記 localStorage，下次開站沿用自己的選擇；
+  只有第一次使用、localStorage 裡沒有紀錄時才是預設摺疊。其餘十一題
+  共識（每組全選／全不選、嫌惡獨立勾選列、檢視面板拖曳）全部不動。
+- 驗收：`npm run typecheck` 通過；`npm test` 356 passed／5 skipped（與 PR #9
+  基線一致；中途曾因其他測試假設預設展開而掉 7 項，已補為各檔 beforeEach
+  先展開群組，收合預設本身由專屬測試鎖住）；
+  `npm run build:frontend` 通過（13.44s；chunk > 500 kB 警告為既有）；
+  Playwright 8 passed（冒煙 1、版面 6、視覺基線 1）。注意：新 clone 跑
+  視覺基線前須先 `mkdir -p e2e/screenshots`，否則寫入 computed-style.json
+  會 ENOENT（該目錄 gitignored、新 clone 沒有）。

@@ -8,6 +8,7 @@ import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
 import { createBuildingPricePillElement, updateBuildingMarkerTooltipScore } from '../src/BuildingMarker';
 import { DistrictPriceCard, buildDistrictAriaLabel, createDistrictMarkerElement } from '../src/DistrictPriceCard';
 import { LayerPanel } from '../src/LayerPanel';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import { getLayerDisplayName, resolvePanelGroup } from '../src/layerTypes';
 import { buildLivabilityScore, formatLivabilityTooltipSummary } from '../src/livabilityScore';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
@@ -188,6 +189,11 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
+    localStorage.setItem(
+      LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+      JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+    );
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -198,6 +204,7 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     host.remove();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
   function sampleCardData(): DistrictCardData {

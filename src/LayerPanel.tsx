@@ -131,7 +131,7 @@ export function LayerPanel({
   onScenarioChange,
 }: LayerPanelProps) {
   const [expandedInfoIds, setExpandedInfoIds] = useState<Record<string, boolean>>({});
-  /** 圖層群組收合狀態（2026-12-10：預設全部展開，記 localStorage，不進 URL）。 */
+  /** 圖層群組收合狀態（2026-12-10：預設全部摺疊，記 localStorage，不進 URL）。 */
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() =>
     loadCollapsedLayerGroups(PANEL_CATEGORIES.map((c) => c.id)),
   );

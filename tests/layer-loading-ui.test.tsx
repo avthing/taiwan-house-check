@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LayerPanel } from '../src/LayerPanel';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import type { LayerEntry } from '../src/layerTypes';
 
 const layers: LayerEntry[] = [
@@ -43,6 +44,11 @@ describe('圖層載入指示（LayerPanel 列內 spinner／失敗重試）', () 
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
+    localStorage.setItem(
+      LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+      JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+    );
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -52,6 +58,7 @@ describe('圖層載入指示（LayerPanel 列內 spinner／失敗重試）', () 
     await act(() => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
   it('載入中的圖層列出現 spinner 與「載入中…」；失敗的圖層出現失敗提示與重試鈕', async () => {
