@@ -137,6 +137,30 @@ export function normalizeAddressQuery(rawQuery: string, districts: readonly stri
   };
 }
 
+/** 去除查詢開頭的里／鄰段落（例：「崇善里」「3鄰」），門牌索引不含里鄰資訊。
+ * 僅供比對失敗時的 fallback 使用：路名本身可能含「里」（例：大里路、八里大道、大里一街），
+ * 故里段剝除後剩餘文字不得以路／街／巷／弄／段／號開頭，否則視為路名的一部分、不剝除。 */
+export function stripLiLinPrefix(input: string): string {
+  let text = input;
+  const li = /^([\u4e00-\u9fa5]{1,4})里/.exec(text);
+  if (li) {
+    const rest = text.slice(li[0].length);
+    // 里後可能接鄰段（例：3鄰），先跳過鄰段再判斷剩餘是否為完整路名；
+    // 剩餘必須像一段完整路名（至少 2 字＋路／街／巷／弄／大道／段），
+    // 否則「里」很可能是路名本身的一部分（例：大里路、八里大道、大里一街），不剝除
+    const restAfterLin = rest.replace(/^(\d+|[一二三四五六七八九十]+)鄰/, '');
+    if (restAfterLin && /^[\u4e00-\u9fa5]{2,}?(路|街|巷|弄|大道|段)/.test(restAfterLin)) {
+      text = rest;
+    }
+  }
+  // 鄰段：阿拉伯或中文數字＋鄰（例：3鄰、三鄰），通常接在里段之後，也可單獨出現
+  const lin = /^(\d+|[一二三四五六七八九十]+)鄰/.exec(text);
+  if (lin) {
+    text = text.slice(lin[0].length);
+  }
+  return text;
+}
+
 export type RoadIndexEntry = {
   id: string;
   d: string;     // 行政區
@@ -171,16 +195,11 @@ export type SearchCandidate = {
   score: number;
 };
 
-/** 在路名索引中找出最相關的路段（純瀏覽器離線計算）。 */
-export function matchRoads(
+/** 路名索引比對評分（純函式）：相等 100、輸入含路名＋門牌 90＋路名長、路名為輸入前綴 75 起、路名包含輸入 50。 */
+function scoreRoads(
   roads: readonly RoadIndexEntry[],
-  rawQuery: string,
-  limit = 8,
-  districts?: readonly string[],
-): RoadIndexEntry[] {
-  const q = normalizeAddressQuery(rawQuery, districts ?? deriveDistrictsFromRoads(roads));
-  if (q.withoutPrefix.length < 1 && !q.district) return [];
-
+  q: { district: string | null; withoutPrefix: string },
+): { road: RoadIndexEntry; score: number }[] {
   const scored: { road: RoadIndexEntry; score: number }[] = [];
   for (const road of roads) {
     if (q.district && road.d !== q.district) continue;
@@ -201,7 +220,36 @@ export function matchRoads(
       scored.push({ road, score: 50 });
     }
   }
+  return scored;
+}
 
+/** 實際用於比對的查詢：原始正規化結果優先；若完全配對不到路段，再試去掉開頭里／鄰段落後的版本。
+ * 里段只在 fallback 剝除，因為路名本身可能含「里」（例：大里路、八里大道），盲目剝除會破壞原本查得到的路名查詢。 */
+export function resolveSearchQuery(
+  roads: readonly RoadIndexEntry[],
+  rawQuery: string,
+  districts?: readonly string[],
+): { raw: string; normalized: string; district: string | null; withoutPrefix: string } {
+  const q = normalizeAddressQuery(rawQuery, districts ?? deriveDistrictsFromRoads(roads));
+  if (q.withoutPrefix.length < 1 && !q.district) return q;
+  if (scoreRoads(roads, q).length > 0) return q;
+  const stripped = stripLiLinPrefix(q.withoutPrefix);
+  if (stripped === q.withoutPrefix || stripped.length < 1) return q;
+  const retry = { ...q, withoutPrefix: stripped, normalized: (q.district ?? '') + stripped };
+  return scoreRoads(roads, retry).length > 0 ? retry : q;
+}
+
+/** 在路名索引中找出最相關的路段（純瀏覽器離線計算）。 */
+export function matchRoads(
+  roads: readonly RoadIndexEntry[],
+  rawQuery: string,
+  limit = 8,
+  districts?: readonly string[],
+): RoadIndexEntry[] {
+  const q = resolveSearchQuery(roads, rawQuery, districts);
+  if (q.withoutPrefix.length < 1 && !q.district) return [];
+
+  const scored = scoreRoads(roads, q);
   scored.sort((a, b) => b.score - a.score || b.road.n - a.road.n);
   return scored.slice(0, limit).map((s) => s.road);
 }
@@ -216,7 +264,7 @@ export function matchAddressCandidates(
 ): SearchCandidate[] {
   const cityName = options?.cityName ?? '臺北市';
   const districts = options?.districts ?? deriveDistrictsFromRoads(roads);
-  const q = normalizeAddressQuery(rawQuery, districts);
+  const q = resolveSearchQuery(roads, rawQuery, districts);
   if (q.withoutPrefix.length < 2 && !q.district) return [];
 
   const matchedRoads = matchRoads(roads, rawQuery, 12, districts);

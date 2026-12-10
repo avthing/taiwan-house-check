@@ -4,7 +4,7 @@ import {
   deriveDistrictsFromRoads,
   matchAddressCandidates,
   matchRoads,
-  normalizeAddressQuery,
+  resolveSearchQuery,
 } from './addressNormalize';
 import type {
   AddressShardFile,
@@ -117,7 +117,9 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
 
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const q = normalizeAddressQuery(trimmed, districts);
+      // 實際用於比對的查詢（含里／鄰 fallback）：分片載入判斷須與比對用同一份查詢，
+      // 否則含里查詢配對到路名後仍不會載入門牌分片
+      const q = resolveSearchQuery(roadsData.roads, trimmed, districts);
       if (q.withoutPrefix.length < 2 && !q.district) {
         setCandidates([]);
         setNoResult(false);
