@@ -92,7 +92,7 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
 
       <div className={styles.buildingDetailBody}>
         <p className={locStyles.locationScoreNotice} data-testid="location-score-notice" role="note">
-          此位置無成交紀錄，僅環境評分：依周邊設施距離與淹水範圍即時計算，不含任何價格資訊。
+          此位置無成交紀錄，僅環境評分：依周邊設施距離與五種自然災害（淹水、活動斷層、土壤液化、土石流、地質敏感區）即時計算，不含任何價格資訊。
         </p>
 
         {status === 'outside' && (
