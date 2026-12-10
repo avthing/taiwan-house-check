@@ -56,6 +56,41 @@
   outline-offset: 2px;
 }
 
+/* 模式切換（雙模式第一批）：新手／專家兩段式開關，啟用段以群青底色標示。 */
+.modeSwitch {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.modeBtn {
+  border: 0;
+  padding: 0.4rem 0.7rem;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.modeBtn + .modeBtn {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.modeBtn[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.modeBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .gearBtn {
   display: inline-flex;
   align-items: center;
