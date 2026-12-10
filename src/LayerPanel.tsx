@@ -102,6 +102,14 @@ function CategoryIcon({ id }: { id: PanelCategoryId }) {
   }
 }
 
+/** 子類別 → 圖示 key（對照嫌惡圖例，以標籤去括號後對應；加油站取自 poi-fuel 圖例，以 fuel 為代表圖示）。 */
+export function getNimbySubcategoryIconKey(subcategory: string): string | undefined {
+  if (subcategory === '加油站與加氣站') return 'fuel';
+  return (getLayerLegend('poi-nimby-facilities')?.items ?? []).find(
+    (item) => item.label.split('（')[0] === subcategory,
+  )?.iconKey;
+}
+
 /**
  * 全部圖層面板（Phase 4 新版面）：五分類改為上下堆疊的區塊一次呈現，
  * 不再以左側 rail 切換單一分類。工作區收合／inert 由 Workspace 負責，
@@ -147,10 +155,12 @@ export function LayerPanel({
   /** 嫌惡子類別顯示狀態（純顯示，不影響評分；圖層開關由是否可見連動，見 TaipeiMap）。 */
   const nimbyHidden = new Set(nimbyFilter.hidden);
   const nimbyVisible = visibleNimbySubcategories(nimbyFilter);
-  /** 子類別圖示（對照 layerTypes 的嫌惡圖例，以標籤去括號後對應）。 */
-  const nimbyIconBySubcategory = new Map(
-    (getLayerLegend('poi-nimby-facilities')?.items ?? []).map((item) => [item.label.split('（')[0], item.iconKey]),
-  );
+  /** 子類別圖示（對照 layerTypes 的嫌惡圖例；加油站取自 poi-fuel 圖例）。 */
+  const nimbyIconBySubcategory = new Map<string, string>();
+  for (const subcategory of NIMBY_SUBCATEGORIES) {
+    const iconKey = getNimbySubcategoryIconKey(subcategory);
+    if (iconKey) nimbyIconBySubcategory.set(subcategory, iconKey);
+  }
 
   function handleNimbySubcategoryToggle(subcategory: string) {
     onNimbyFilterChange?.(toggleNimbySubcategory(nimbyFilter, subcategory));
@@ -172,11 +182,14 @@ export function LayerPanel({
   }
 
   /**
-   * 嫌惡設施子區段（2026-12-10 Barry 拍板）：11 個子類別拆成圖層清單裡各自
+   * 嫌惡設施子區段（2026-12-10 Barry 拍板）：12 個子類別拆成圖層清單裡各自
    * 獨立的勾選列（與捷運出口、YouBike 同級），不再有總開關；預設只勾計分項目，
    * 快捷 全部／只看計分項目／清空保留。純顯示篩選，不影響評分。
    * 圖層本身的開關由是否可見連動（見 TaipeiMap 的同步 effect）：至少一個
    * 子類別可見時圖層開啟，全不選時圖層關閉。
+   * 加油站（poi-fuel）自 2026-12-10 併入第 12 列：此前為獨立圖層，渲染在
+   * 篩選按鈕上方、與其他 11 類分開；現與其他子類別同列，僅呈現不計分。
+   * 其餘 11 列同理：列是否出現只看子類別清單，不看該類在該市有無點位。
    */
   function renderNimbySubsection(layer: LayerEntry) {
     const opacity = opacities[layer.id] ?? 0.7;
@@ -617,17 +630,20 @@ export function LayerPanel({
 
       {!loading && !manifestError && PANEL_CATEGORIES.map((cat) => {
         const items = layersByCategory.get(cat.id) ?? [];
-        // 嫌惡分類：poi-nimby-facilities 不以一般圖層列呈現，改以 11 個子類別
-        // 獨立列呈現；計數改為「其他圖層啟用數＋可見子類別數／其他圖層數＋11」。
+        // 嫌惡分類：poi-nimby-facilities 不以一般圖層列呈現，改以 12 個子類別
+        // 獨立列呈現；計數改為「其他圖層啟用數＋可見子類別數／其他圖層數＋12」。
+        // 加油站（poi-fuel）亦併入子類別，同樣不以一般圖層列呈現。
         const nimbyLayer = cat.id === 'nimby'
           ? items.find((l) => l.id === 'poi-nimby-facilities')
           : undefined;
-        const displayItems = nimbyLayer ? items.filter((l) => l.id !== 'poi-nimby-facilities') : items;
+        const displayItems = nimbyLayer
+          ? items.filter((l) => l.id !== 'poi-nimby-facilities' && l.id !== 'poi-fuel')
+          : items;
         const enabledCount = nimbyLayer
           ? displayItems.filter((l) => enabledLayerIds.has(l.id)).length + nimbyVisible.length
           : items.filter((l) => enabledLayerIds.has(l.id)).length;
         const totalCount = nimbyLayer ? displayItems.length + NIMBY_SUBCATEGORIES.length : items.length;
-        // 收合＋全選（2026-12-10）：全選只動可互動圖層；嫌惡組另加 11 個子類別。
+        // 收合＋全選（2026-12-10）：全選只動可互動圖層；嫌惡組另加 12 個子類別。
         const collapsed = Boolean(collapsedGroups[cat.id]);
         const interactiveItems = displayItems.filter(isLayerInteractive);
         const hasSelectable = interactiveItems.length > 0 || nimbyLayer !== undefined;

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LayerPanel } from '../src/LayerPanel';
+import { LayerPanel, getNimbySubcategoryIconKey } from '../src/LayerPanel';
 import type { LayerEntry } from '../src/layerTypes';
 import { NIMBY_SUBCATEGORIES, createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
 import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
@@ -174,7 +174,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
-  it('嫌惡設施：11 個子類別為獨立勾選列（預設只勾計分項目）、無總開關、快捷預設保留', async () => {
+  it('嫌惡設施：12 個子類別為獨立勾選列（預設只勾計分項目）、無總開關、快捷預設保留', async () => {
     expandAllGroups();
     const onNimbyFilterChange = vi.fn();
     const nimbyLayer: LayerEntry = {
@@ -192,9 +192,9 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     };
     const gasLayer: LayerEntry = {
       ...nimbyLayer,
-      id: 'poi-gas-stations',
+      id: 'poi-fuel',
       title: '加油站與加氣站',
-      dataUrl: '/data/taipei-20261206/poi-gas-stations.geojson',
+      dataUrl: '/data/taipei-20261206/poi-fuel.geojson',
     };
 
     await act(async () => {
@@ -220,13 +220,14 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     const nimbySection = host.querySelector('section[aria-label="嫌惡設施"]')!;
     // 計數：加油站未啟用＋9 個計分子類別可見，共 9／12。
     expect(nimbySection.textContent).toContain('已啟用 9／12 層');
-    // 11 個子類別各一列、各自勾選；預設只勾計分項目。
+    // 12 個子類別各一列、各自勾選；預設只勾計分項目。
     const subBoxes = [...nimbySection.querySelectorAll<HTMLInputElement>('input[aria-label$="顯示"]')];
-    expect(subBoxes).toHaveLength(11);
+    expect(subBoxes).toHaveLength(12);
     const checkedLabels = subBoxes.filter((b) => b.checked).map((b) => b.getAttribute('aria-label'));
     expect(checkedLabels).toHaveLength(9);
     expect(checkedLabels).not.toContain('矯正機關顯示');
     expect(checkedLabels).not.toContain('機場顯示');
+    expect(checkedLabels).not.toContain('加油站與加氣站顯示');
     expect(nimbySection.textContent).toContain('僅呈現');
     // 不再有嫌惡圖層本身的總開關列。
     expect(nimbySection.textContent).not.toContain('嫌惡設施（變電所、電塔、殯葬、廢棄物、污水等）');
@@ -237,14 +238,37 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     expect(nimbySection.textContent).toContain('透明度 95%');
     expect(nimbySection.textContent).toContain('變電所');
 
+    // 加油站與其他 11 類同列：同一 <ul> 內、篩選按鈕之後，不再是獨立圖層列。
+    const fuelBox = subBoxes.find((b) => b.getAttribute('aria-label') === '加油站與加氣站顯示')!;
+    const substationBox0 = subBoxes.find((b) => b.getAttribute('aria-label') === '變電所顯示')!;
+    expect(fuelBox.closest('ul')).toBe(substationBox0.closest('ul'));
+    const items = [...nimbySection.querySelectorAll('li')];
+    const presetIndex = items.findIndex((li) => li.textContent?.includes('只看計分項目'));
+    const fuelIndex = items.findIndex((li) => li.contains(fuelBox));
+    expect(presetIndex).toBeGreaterThanOrEqual(0);
+    expect(fuelIndex).toBeGreaterThan(presetIndex);
+    // 加油站列圖示對應 fuel（jsdom 無 canvas、畫不出 img，改以對應函式驗證）。
+    expect(getNimbySubcategoryIconKey('加油站與加氣站')).toBe('fuel');
+    expect(getNimbySubcategoryIconKey('變電所')).toBe('substation');
+    expect(getNimbySubcategoryIconKey('寺廟／宮廟')).toBe('temple');
+    expect(getNimbySubcategoryIconKey('不存在的類別')).toBeUndefined();
+
     // 取消勾選變電所 → hidden 多一個變電所。
     const substationBox = subBoxes.find((b) => b.getAttribute('aria-label') === '變電所顯示')!;
     await act(async () => { substationBox.click(); });
     expect(onNimbyFilterChange).toHaveBeenCalledWith(
-      expect.objectContaining({ hidden: expect.arrayContaining(['變電所', '矯正機關', '機場']) }),
+      expect.objectContaining({ hidden: expect.arrayContaining(['變電所', '矯正機關', '機場', '加油站與加氣站']) }),
     );
 
-    // 快捷「全部」→ hidden 全空；「清空」→ 11 個全隱藏。
+    // 勾選加油站 → hidden 移除加油站（走子類別篩選，不走圖層開關）。
+    await act(async () => { fuelBox.click(); });
+    expect(onNimbyFilterChange).toHaveBeenCalledWith(
+      expect.objectContaining({ hidden: expect.arrayContaining(['矯正機關', '機場']) }),
+    );
+    const fuelCall = onNimbyFilterChange.mock.calls.at(-1)![0] as { hidden: string[] };
+    expect(fuelCall.hidden).not.toContain('加油站與加氣站');
+
+    // 快捷「全部」→ hidden 全空；「清空」→ 12 個全隱藏。
     const presetBtns = [...nimbySection.querySelectorAll<HTMLButtonElement>('button')];
     await act(async () => { presetBtns.find((b) => b.textContent === '全部')!.click(); });
     expect(onNimbyFilterChange).toHaveBeenCalledWith({ hidden: [] });
@@ -356,7 +380,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
-  it('嫌惡組全選／全不選：同時動其他圖層與 11 個子類別，圖層本身不走 onToggleLayer', async () => {
+  it('嫌惡組全選／全不選：12 個子類別全走篩選（加油站亦然），圖層本身不走 onToggleLayer', async () => {
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
     const onToggleLayer = vi.fn();
     const onNimbyFilterChange = vi.fn();
@@ -375,9 +399,9 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     };
     const gasLayer: LayerEntry = {
       ...nimbyLayer,
-      id: 'poi-gas-stations',
+      id: 'poi-fuel',
       title: '加油站與加氣站',
-      dataUrl: '/data/taipei-20261206/poi-gas-stations.geojson',
+      dataUrl: '/data/taipei-20261206/poi-fuel.geojson',
     };
     const renderPanel = async (enabled: Set<string>, filter: { hidden: string[] }) => {
       await act(async () => {
@@ -401,25 +425,25 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
       });
     };
 
-    // 預設（9 可見、加油站未開）→ 全選：開加油站＋全部子類別
+    // 預設（9 可見、加油站未開）→ 全選：全部子類別顯示，不動任何圖層開關。
     await renderPanel(new Set(['poi-nimby-facilities']), createDefaultNimbyDisplayFilter());
     const nimbySection = host.querySelector('section[aria-label="嫌惡設施"]')!;
     const selectAllBtn = [...nimbySection.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => b.textContent === '全選')!;
     await act(async () => { selectAllBtn.click(); });
-    expect(onToggleLayer).toHaveBeenCalledTimes(1);
-    expect(onToggleLayer).toHaveBeenCalledWith('poi-gas-stations');
+    expect(onToggleLayer).not.toHaveBeenCalled();
     expect(onToggleLayer).not.toHaveBeenCalledWith('poi-nimby-facilities');
+    expect(onToggleLayer).not.toHaveBeenCalledWith('poi-fuel');
     expect(onNimbyFilterChange).toHaveBeenCalledWith({ hidden: [] });
 
-    // 全開 → 全不選：關加油站＋隱藏 11 個子類別
+    // 全開 → 全不選：隱藏 12 個子類別，不動任何圖層開關。
     onToggleLayer.mockClear();
     onNimbyFilterChange.mockClear();
-    await renderPanel(new Set(['poi-nimby-facilities', 'poi-gas-stations']), { hidden: [] });
+    await renderPanel(new Set(['poi-nimby-facilities', 'poi-fuel']), { hidden: [] });
     const selectNoneBtn = [...host.querySelector('section[aria-label="嫌惡設施"]')!.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => b.textContent === '全不選')!;
     await act(async () => { selectNoneBtn.click(); });
-    expect(onToggleLayer).toHaveBeenCalledWith('poi-gas-stations');
+    expect(onToggleLayer).not.toHaveBeenCalled();
     const lastCall = onNimbyFilterChange.mock.calls.at(-1)![0] as { hidden: string[] };
     expect(new Set(lastCall.hidden)).toEqual(new Set(NIMBY_SUBCATEGORIES));
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);

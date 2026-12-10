@@ -1406,20 +1406,33 @@ export function TaipeiMap() {
   }, [nimbyDisplayFilter, mapReadyTick, enabledLayerIds, manifestLayers, cityId]);
 
   // 嫌惡圖層開關連動（2026-12-10：子類別拆成獨立勾選列後，圖層本身不再有
-  // 勾選框）：至少一個子類別可見時圖層開啟，全不選時圖層關閉；圖層未提供
-  // （manifest 無此圖層）時不動。單向收斂，設定後下一輪 effect 即為 no-op。
+  // 勾選框）：至少一個子類別可見時圖層開啟，全不選時圖層關閉。加油站（poi-fuel）
+  // 自 2026-12-10 併入第 12 個子類別，改由同一篩選驅動，不再走獨立圖層開關。
+  // 圖層未提供（manifest 無此圖層）時不動。一次算出新集合再寫回，設定後下一輪
+  // effect 即為 no-op。
   useEffect(() => {
-    const available = manifestLayers.some(
-      (l) => l.id === 'poi-nimby-facilities' && (l.status === 'available' || l.status === 'degraded'),
-    );
-    if (!available) return;
-    const visibleCount = visibleNimbySubcategories(nimbyDisplayFilter).length;
-    const enabled = enabledLayerIds.has('poi-nimby-facilities');
-    if (visibleCount > 0 && !enabled) {
-      mapStore.getState().setEnabledLayerIds([...enabledLayerIds, 'poi-nimby-facilities']);
-    } else if (visibleCount === 0 && enabled) {
-      mapStore.getState().setEnabledLayerIds([...enabledLayerIds].filter((id) => id !== 'poi-nimby-facilities'));
+    const isAvailable = (layerId: string) =>
+      manifestLayers.some(
+        (l) => l.id === layerId && (l.status === 'available' || l.status === 'degraded'),
+      );
+    const visible = visibleNimbySubcategories(nimbyDisplayFilter);
+    const want = new Map<string, boolean>([
+      ['poi-nimby-facilities', visible.length > 0],
+      ['poi-fuel', visible.includes('加油站與加氣站')],
+    ]);
+    const next = new Set(enabledLayerIds);
+    let changed = false;
+    for (const [layerId, shouldEnable] of want) {
+      if (!isAvailable(layerId)) continue;
+      if (shouldEnable && !next.has(layerId)) {
+        next.add(layerId);
+        changed = true;
+      } else if (!shouldEnable && next.has(layerId)) {
+        next.delete(layerId);
+        changed = true;
+      }
     }
+    if (changed) mapStore.getState().setEnabledLayerIds([...next]);
   }, [nimbyDisplayFilter, enabledLayerIds, manifestLayers]);
 
   // 掛載／更新 12 張行政區均價互動卡片（MapLibre Marker）
