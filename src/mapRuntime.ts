@@ -200,6 +200,12 @@ export function mountMapRuntime(
     actions.bumpMapReadyTick();
   });
 
+  // 開發模式專用：Playwright 冒煙測試以此驗證條件找房編號打點
+  // （source／圖層存在與否、座標投影）。正式建置不掛載。
+  if (import.meta.env.DEV) {
+    (window as unknown as { __thcMap?: MapLibreMap }).__thcMap = instance;
+  }
+
   return () => {
     for (const item of refs.districtMarkers.current) item.marker.remove();
     refs.districtMarkers.current = [];
@@ -219,6 +225,10 @@ export function mountMapRuntime(
     refs.hoveredIconFeatureId.current = null;
     refs.map.current = null;
     instance.remove();
+    if (import.meta.env.DEV) {
+      const win = window as unknown as { __thcMap?: MapLibreMap };
+      if (win.__thcMap === instance) delete win.__thcMap;
+    }
     if (basemapUrl) removeProtocol('pmtiles');
   };
 }

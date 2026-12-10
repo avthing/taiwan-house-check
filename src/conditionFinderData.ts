@@ -1,0 +1,444 @@
+/**
+ * 條件找房跨市資料載入（fetch 層）：
+ * 各市 manifest → 逐棟 index → 全部分檔（並行、上限 4 路）→ 投影為輕量紀錄；
+ * POI 圖層（學校／市場／藥局／超商）按需載入並建成格網索引。
+ *
+ * 傳輸成本（2026-12-10 以公開包實測，未壓縮位元組）：
+ * 臺北 21.1MB、新北 43.8MB、桃園 26.2MB、臺中 18.9MB、臺南 13.4MB、
+ * 高雄 23.6MB、新竹市 3.9MB、新竹縣 5.2MB、基隆無逐棟資料；
+ * 8 市合計約 156MB（gzip 傳輸約 1/4）。全台預設搜尋是一次明確的使用者操作，
+ * 以逐市串流＋進度＋取消＋工作階段快取緩解；記憶體內比對＋排序 48,893 棟
+ * 實測僅約 8ms（見 condition-finder.test.ts），瓶頸在傳輸與 JSON.parse。
+ *
+ * 本模組不碰單城 PricePointsStore（切換城市會清空它）；搜尋資料走自己的
+ * 工作階段快取（cityId＋releaseId＋寺廟偏好為鍵），第二次搜尋不再重抓。
+ */
+import { getCityConfig } from './cityConfig';
+import type { LngLat } from './focusMode';
+import type {
+  BuildingPointsDistrictGeoJson,
+  BuildingPointsIndex,
+} from './buildingPointsTypes';
+import type { LayerManifest } from './layerTypes';
+import {
+  FINDER_FACILITY_LIST,
+  PoiGridIndex,
+  buildFinderReason,
+  buildSale591Url,
+  formatFinderCoordinates,
+  isSale591DistrictLevel,
+  matchedFinderFacilities,
+  projectFinderBuilding,
+  searchWithRelaxation,
+} from './conditionFinder';
+import type {
+  FinderBuilding,
+  FinderCriteria,
+  FinderFacilityId,
+  FinderPoiIndexes,
+  FinderResultItem as FinderResultItemType,
+} from './conditionFinder';
+
+export type { FinderResultItemType as FinderResultItem };
+
+export type FinderCityLoadStatus = 'ok' | 'no-data' | 'error';
+
+export type FinderLoadProgress = {
+  loadedCities: number;
+  totalCities: number;
+  loadedDistricts: number;
+  totalDistricts: number;
+  loadedBuildings: number;
+  /** 已載入的原始分檔位元組（未壓縮 JSON 大小，供進度顯示）。 */
+  loadedBytes: number;
+  currentCityName: string | null;
+  doneCityIds: string[];
+  skippedCityNames: string[];
+};
+
+export type FinderSearchOutcome = {
+  results: FinderResultItemType[];
+  /** 放寬階段（0＝未放寬；-1＝全部放寬後仍零結果）。 */
+  stage: number;
+  relaxedDescription: string;
+  /** 參與比對的建物總數。 */
+  searchedBuildings: number;
+  /** 搜尋到的城市數（不含跳過的基隆／無資料城市）。 */
+  searchedCities: number;
+  /** 基隆被勾選時提示無逐棟資料未納入；未勾選為 null。 */
+  keelungNotice: string | null;
+  /** POI 圖層載入失敗的設施標籤（該條件以無結果計，見開發紀錄）。 */
+  poiWarnings: string[];
+};
+
+const DISTRICT_FETCH_CONCURRENCY = 4;
+
+/** 工作階段快取：manifest（每市一份）。 */
+const manifestCache = new Map<string, Promise<LayerManifest | null>>();
+
+/** 工作階段快取：已投影的建物（鍵：cityId:releaseId:temple|default）。 */
+const cityBuildingsCache = new Map<string, Promise<FinderBuilding[]>>();
+
+/** 工作階段快取：POI 原始點位（鍵：cityId:layerId，含 subcategory）。 */
+const poiPointsCache = new Map<
+  string,
+  Promise<{ points: LngLat[]; subcategories: (string | null)[] } | null>
+>();
+
+function layersUrlForCity(cityId: string): string {
+  return cityId === 'taipei' ? '/api/layers' : `/api/layers?city=${encodeURIComponent(cityId)}`;
+}
+
+function resolveUrl(dataUrl: string): string {
+  if (typeof window === 'undefined') return dataUrl;
+  try {
+    return new URL(dataUrl, window.location.origin).href;
+  } catch {
+    return dataUrl;
+  }
+}
+
+async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as unknown;
+}
+
+/** 取回某市 manifest（附 promise 快取；失敗回傳 null，由呼叫端降級處理）。 */
+export function fetchFinderManifest(cityId: string, signal: AbortSignal): Promise<LayerManifest | null> {
+  const cached = manifestCache.get(cityId);
+  if (cached) return cached;
+  const pending = (async (): Promise<LayerManifest | null> => {
+    try {
+      const manifest = (await fetchJson(layersUrlForCity(cityId), signal)) as Partial<LayerManifest>;
+      if (!manifest || !Array.isArray(manifest.layers)) return null;
+      return manifest as LayerManifest;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      return null;
+    }
+  })();
+  manifestCache.set(cityId, pending);
+  pending.catch(() => {
+    manifestCache.delete(cityId);
+  });
+  return pending;
+}
+
+function pricePointsIndexUrl(manifest: LayerManifest | null): string | null {
+  const layer = manifest?.layers.find(
+    (l) => l.id === 'price-points' && (l.status === 'available' || l.status === 'degraded') && typeof l.dataUrl === 'string',
+  );
+  return layer?.dataUrl ?? null;
+}
+
+function poiLayerUrl(manifest: LayerManifest | null, layerId: string): string | null {
+  const layer = manifest?.layers.find(
+    (l) => l.id === layerId && (l.status === 'available' || l.status === 'degraded') && typeof l.dataUrl === 'string',
+  );
+  return layer?.dataUrl ?? null;
+}
+
+/** 並行 worker pool（上限 concurrency 路；signal 中斷時拋出 AbortError）。 */
+async function runPool<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+  signal: AbortSignal,
+): Promise<void> {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      signal.throwIfAborted();
+      const item = items[next];
+      next += 1;
+      await worker(item);
+    }
+  });
+  await Promise.all(runners);
+}
+
+/**
+ * 載入單一城市全部逐棟分檔並投影為輕量紀錄。
+ * 回傳 { status, buildings }：無逐棟圖層（基隆）為 'no-data'；
+ * manifest／index／分檔失敗為 'error'（呼叫端降級為跳過該市並記錄）。
+ */
+export async function loadFinderCityBuildings(
+  cityId: string,
+  includeTempleNimby: boolean,
+  signal: AbortSignal,
+  onDistrict?: (loadedDistricts: number, totalDistricts: number, loadedBuildings: number, loadedBytes: number) => void,
+): Promise<{ status: FinderCityLoadStatus; buildings: FinderBuilding[] }> {
+  const city = getCityConfig(cityId);
+  const cacheKey = `${cityId}:${city.releaseId}:${includeTempleNimby ? 'temple' : 'default'}`;
+  const cached = cityBuildingsCache.get(cacheKey);
+  if (cached) {
+    const buildings = await cached;
+    return { status: 'ok', buildings };
+  }
+
+  const pending = (async (): Promise<{ foundIndex: boolean; buildings: FinderBuilding[] }> => {
+    const manifest = await fetchFinderManifest(cityId, signal);
+    const indexUrl = pricePointsIndexUrl(manifest);
+    if (!indexUrl) return { foundIndex: false, buildings: [] };
+    const index = (await fetchJson(resolveUrl(indexUrl), signal)) as BuildingPointsIndex;
+    if (!index || !Array.isArray(index.districts)) return { foundIndex: false, buildings: [] };
+    const buildings: FinderBuilding[] = [];
+    let loadedDistricts = 0;
+    let loadedBytes = 0;
+    await runPool(
+      index.districts,
+      DISTRICT_FETCH_CONCURRENCY,
+      async (district) => {
+        const res = await fetch(resolveUrl(district.dataUrl), { signal });
+        if (!res.ok) return;
+        const text = await res.text();
+        loadedBytes += new TextEncoder().encode(text).byteLength;
+        const fc = JSON.parse(text) as BuildingPointsDistrictGeoJson;
+        for (const f of fc.features) {
+          buildings.push(
+            projectFinderBuilding(
+              {
+                id: f.properties.id,
+                cityId,
+                cityName: city.name,
+                district: f.properties.district,
+                districtSlug: district.slug,
+                lng: f.geometry.coordinates[0],
+                lat: f.geometry.coordinates[1],
+                address: f.properties.address,
+                latest: f.properties.latest,
+                latestAny: f.properties.latestAny ?? null,
+                livability: f.properties.livability,
+              },
+              includeTempleNimby,
+            ),
+          );
+        }
+        loadedDistricts += 1;
+        onDistrict?.(loadedDistricts, index.districts.length, buildings.length, loadedBytes);
+      },
+      signal,
+    );
+    return { foundIndex: true, buildings };
+  })();
+
+  const buildingPromise = pending.then((r) => r.buildings);
+  cityBuildingsCache.set(cacheKey, buildingPromise);
+  try {
+    const { foundIndex, buildings } = await pending;
+    if (!foundIndex) {
+      cityBuildingsCache.delete(cacheKey);
+      return { status: 'no-data', buildings: [] };
+    }
+    if (buildings.length === 0) {
+      cityBuildingsCache.delete(cacheKey);
+      return { status: 'error', buildings: [] };
+    }
+    return { status: 'ok', buildings };
+  } catch (error) {
+    cityBuildingsCache.delete(cacheKey);
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    return { status: 'error', buildings: [] };
+  }
+}
+
+/** 載入某市某 POI 圖層的原始點位（含 subcategory；失敗回傳 null）。 */
+function fetchFinderPoiPoints(
+  cityId: string,
+  layerId: string,
+  signal: AbortSignal,
+): Promise<{ points: LngLat[]; subcategories: (string | null)[] } | null> {
+  const cacheKey = `${cityId}:${layerId}`;
+  const cached = poiPointsCache.get(cacheKey);
+  if (cached) return cached;
+  const pending = (async () => {
+    try {
+      const manifest = await fetchFinderManifest(cityId, signal);
+      const dataUrl = poiLayerUrl(manifest, layerId);
+      if (!dataUrl) return null;
+      const data = await fetchJson(resolveUrl(dataUrl), signal);
+      const features = (data as { features?: unknown }).features;
+      if (!Array.isArray(features)) return null;
+      const points: LngLat[] = [];
+      const subcategories: (string | null)[] = [];
+      for (const feature of features) {
+        const f = feature as {
+          geometry?: { type?: string; coordinates?: unknown };
+          properties?: { subcategory?: unknown };
+        };
+        if (!f.geometry || f.geometry.type !== 'Point' || !Array.isArray(f.geometry.coordinates)) continue;
+        const [lng, lat] = f.geometry.coordinates as [unknown, unknown];
+        if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+        points.push([lng, lat]);
+        subcategories.push(typeof f.properties?.subcategory === 'string' ? f.properties.subcategory : null);
+      }
+      return { points, subcategories };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      return null;
+    }
+  })();
+  poiPointsCache.set(cacheKey, pending);
+  pending.catch(() => {
+    poiPointsCache.delete(cacheKey);
+  });
+  return pending;
+}
+
+/** 為指定設施建格網索引（同圖層多設施共用一次抓取，再依 subcategory 過濾）。 */
+export async function loadFinderPoiIndex(
+  cityId: string,
+  facilityId: FinderFacilityId,
+  signal: AbortSignal,
+): Promise<PoiGridIndex | null> {
+  const meta = FINDER_FACILITY_LIST.find((f) => f.id === facilityId);
+  if (!meta || meta.source !== 'poi' || !meta.poiLayerId) return null;
+  const loaded = await fetchFinderPoiPoints(cityId, meta.poiLayerId, signal);
+  if (!loaded) return null;
+  const points = meta.poiSubcategory
+    ? loaded.points.filter((_, i) => loaded.subcategories[i] === meta.poiSubcategory)
+    : loaded.points;
+  return new PoiGridIndex(points);
+}
+
+/** 測試用：清空工作階段快取。 */
+export function clearFinderCaches(): void {
+  manifestCache.clear();
+  cityBuildingsCache.clear();
+  poiPointsCache.clear();
+}
+
+export type FinderSearchCallbacks = {
+  /** 每完成一個城市呼叫一次（附當下部分 Top 10，僅第 0 階段）。 */
+  onProgress: (progress: FinderLoadProgress, partialResults: FinderResultItemType[]) => void;
+};
+
+/**
+ * 執行一次條件找房搜尋（Orchestration）：
+ * 1. POI 索引先載（小檔，與分檔並行前置）。
+ * 2. 各市分檔逐市串流載入；每完成一市，以第 0 階段重算部分 Top 10 回報。
+ * 3. 全部完成後走放寬階梯，取第一個有結果的階段。
+ * 基隆無逐棟資料：勾選時跳過並回傳提示，不假裝有結果。
+ */
+export async function runFinderSearch(
+  criteria: FinderCriteria,
+  callbacks: FinderSearchCallbacks,
+  signal: AbortSignal,
+): Promise<FinderSearchOutcome> {
+  const selectedCities = criteria.cities.filter((id) => id !== 'keelung');
+  const keelungNotice = criteria.cities.includes('keelung')
+    ? '基隆市目前無逐棟成交資料，本次搜尋未納入基隆市。'
+    : null;
+
+  const poiFacilities = criteria.facilities.filter(
+    (f) => FINDER_FACILITY_LIST.find((m) => m.id === f)?.source === 'poi',
+  );
+  const poiIndexes: FinderPoiIndexes = new Map();
+  const poiWarnings: string[] = [];
+  await Promise.all(
+    selectedCities.map(async (cityId) => {
+      const perCity = new Map<FinderFacilityId, PoiGridIndex>();
+      await Promise.all(
+        poiFacilities.map(async (facilityId) => {
+          signal.throwIfAborted();
+          const index = await loadFinderPoiIndex(cityId, facilityId, signal);
+          if (index) perCity.set(facilityId, index);
+        }),
+      );
+      if (perCity.size > 0) poiIndexes.set(cityId, perCity);
+    }),
+  );
+  for (const facilityId of poiFacilities) {
+    const loadedSomewhere = selectedCities.some((cityId) => poiIndexes.get(cityId)?.has(facilityId));
+    if (!loadedSomewhere) {
+      const label = FINDER_FACILITY_LIST.find((m) => m.id === facilityId)?.label ?? facilityId;
+      poiWarnings.push(`${label}圖層載入失敗，該條件改以無結果計`);
+    }
+  }
+
+  const allBuildings: FinderBuilding[] = [];
+  const progress: FinderLoadProgress = {
+    loadedCities: 0,
+    totalCities: selectedCities.length,
+    loadedDistricts: 0,
+    totalDistricts: 0,
+    loadedBuildings: 0,
+    loadedBytes: 0,
+    currentCityName: null,
+    doneCityIds: [],
+    skippedCityNames: [],
+  };
+
+  // 分檔進度彙整（各市回報為該市累計值，轉為全市合計）。
+  const districtTotals = new Map<string, number>();
+  const districtLoaded = new Map<string, number>();
+  const bytesLoaded = new Map<string, number>();
+  let lastPartialResults: FinderResultItemType[] = [];
+  const recomputeProgress = (): void => {
+    progress.loadedDistricts = [...districtLoaded.values()].reduce((a, b) => a + b, 0);
+    progress.totalDistricts = [...districtTotals.values()].reduce((a, b) => a + b, 0);
+    progress.loadedBytes = [...bytesLoaded.values()].reduce((a, b) => a + b, 0);
+  };
+
+  for (const cityId of selectedCities) {
+    signal.throwIfAborted();
+    const city = getCityConfig(cityId);
+    progress.currentCityName = city.name;
+    const { status, buildings } = await loadFinderCityBuildings(
+      cityId,
+      criteria.includeTempleNimby,
+      signal,
+      (loadedDistricts, totalDistricts, _loadedBuildings, loadedBytes) => {
+        districtTotals.set(cityId, totalDistricts);
+        districtLoaded.set(cityId, loadedDistricts);
+        bytesLoaded.set(cityId, loadedBytes);
+        recomputeProgress();
+        callbacks.onProgress({ ...progress }, lastPartialResults);
+      },
+    );
+    if (status === 'ok') {
+      allBuildings.push(...buildings);
+      progress.loadedCities += 1;
+      progress.loadedBuildings = allBuildings.length;
+      progress.doneCityIds.push(cityId);
+    } else {
+      progress.skippedCityNames.push(city.name);
+    }
+    progress.currentCityName = null;
+    const partial = searchWithRelaxation(allBuildings, criteria, poiIndexes, 10);
+    lastPartialResults = partial.results.map((building, i) =>
+      toResultItem(building, i, partial.criteria, poiIndexes),
+    );
+    callbacks.onProgress({ ...progress }, lastPartialResults);
+  }
+
+  const final = searchWithRelaxation(allBuildings, criteria, poiIndexes, 10);
+  return {
+    results: final.results.map((building, i) => toResultItem(building, i, final.criteria, poiIndexes)),
+    stage: final.stage,
+    relaxedDescription: final.relaxedDescription,
+    searchedBuildings: allBuildings.length,
+    searchedCities: progress.loadedCities,
+    keelungNotice,
+    poiWarnings,
+  };
+}
+
+function toResultItem(
+  building: FinderBuilding,
+  index: number,
+  stageCriteria: FinderCriteria,
+  poiIndexes: FinderPoiIndexes,
+): FinderResultItemType {
+  const matchedFacilities = matchedFinderFacilities(building, stageCriteria, poiIndexes);
+  return {
+    building,
+    rank: index + 1,
+    reason: buildFinderReason(building, stageCriteria, matchedFacilities),
+    matchedFacilities,
+    sale591Url: buildSale591Url(building.cityId, building.district),
+    sale591DistrictLevel: isSale591DistrictLevel(building.cityId, building.district),
+    coordinates: formatFinderCoordinates(building.lng, building.lat),
+  };
+}

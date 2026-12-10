@@ -1,0 +1,236 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+/**
+ * 條件找房冒煙測試（Playwright）。
+ * 以 page.route 攔截 /api 與 /data，餵入小型合成資料（臺北 3 棟），
+ * 不依賴 wrangler dev（8787）；manifest 不含 basemap 圖層，地圖以空白
+ * style 載入（mapRuntime 無 basemap 時用空 style，load 事件仍會觸發）。
+ * 驗收：開條件表單 → 填一組條件 → 看到 Top 10（此處 Top 3）→ 地圖打點出現 → 點列／點打點開周邊檢視。
+ */
+
+function measurements(mrtDistanceM: number | null) {
+  return {
+    transit: {
+      mrtNearestName: '捷運站',
+      mrtDistanceM,
+      busNearestName: '公車站',
+      busDistanceM: 150,
+      busBonus: 5,
+    },
+    living: { storeCount500: 20, nearestName: '全家', nearestDistanceM: 120 },
+    medical: {
+      nearestName: '醫院',
+      nearestKind: 'hospital',
+      nearestDistanceM: 800,
+      hospitalDistanceM: 800,
+      clinicDistanceM: 300,
+    },
+    park: { nearestName: '公園', nearestDistanceM: 250, count800: 12 },
+    hazard: { worstScenario: null, depthLevel: null, minDepthCm: null, deduction: 0, liquefactionScored: false },
+    nimby: {
+      nearestName: null,
+      nearestKind: null,
+      distanceM: null,
+      standardDistanceM: null,
+      towerDistanceM: null,
+      templeDistanceM: null,
+      deduction: 0,
+    },
+  };
+}
+
+function makeFeature(id: string, district: string, address: string, lng: number, lat: number, unitPrice: number, score: number) {
+  return {
+    type: 'Feature',
+    properties: {
+      id,
+      address,
+      district,
+      count: 2,
+      nonSpecialCount: 2,
+      avgUnitPriceWan: unitPrice,
+      buildingType: '住宅大樓',
+      buildingCategory: 'highrise',
+      totalFloors: 12,
+      hasElevator: true,
+      builtYearMonth: '11001',
+      ageYears: 5,
+      ageTier: 'under10',
+      latest: { date: '2026-01-19', unitPriceWan: unitPrice, totalPriceWan: unitPrice * 30 },
+      livability: {
+        score,
+        scoreWithTemple: score,
+        items: [{ key: 'transit', points: 90 }],
+        measurements: measurements(400),
+        weights: { transit: 30, living: 25, medical: 15, park: 10 },
+      },
+      transactions: [],
+    },
+    geometry: { type: 'Point', coordinates: [lng, lat] },
+  };
+}
+
+function manifestFor(cityId: string) {
+  const layers: Record<string, unknown>[] = [];
+  if (cityId === 'taipei') {
+    layers.push({ id: 'price-points', status: 'available', serviceType: 'static', dataUrl: `/data/${cityId}-x/price-points/index.json` });
+  }
+  layers.push({ id: 'poi-schools', status: 'available', serviceType: 'static', dataUrl: `/data/${cityId}-x/poi/schools.geojson` });
+  layers.push({ id: 'poi-stores', status: 'available', serviceType: 'static', dataUrl: `/data/${cityId}-x/poi/stores.geojson` });
+  layers.push({ id: 'poi-pharmacy', status: 'available', serviceType: 'static', dataUrl: `/data/${cityId}-x/poi/pharmacy.geojson` });
+  return { schemaVersion: 1, releaseId: `${cityId}-x`, layers };
+}
+
+async function mockFinderData(page: Page) {
+  await page.route('**/api/layers*', async (route) => {
+    const url = new URL(route.request().url());
+    const cityId = url.searchParams.get('city') ?? 'taipei';
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifestFor(cityId)) });
+  });
+  await page.route('**/data/*/price-points/index.json', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: '1',
+        period: '2025 Q4～2026 Q3',
+        totalBuildings: 3,
+        totalTransactions: 0,
+        maxTransactionsPerBuilding: 1,
+        specialKeywords: [],
+        districts: [
+          { district: '大安區', slug: 'daan', buildingCount: 2, dataUrl: '/data/taipei-x/price-points/daan.geojson', transactionCount: 2, bbox: null },
+          { district: '中山區', slug: 'zhongshan', buildingCount: 1, dataUrl: '/data/taipei-x/price-points/zhongshan.geojson', transactionCount: 1, bbox: null },
+        ],
+      }),
+    });
+  });
+  await page.route('**/data/*/price-points/daan.geojson', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        type: 'FeatureCollection',
+        metadata: { district: '大安區', slug: 'daan', period: 'p', buildingCount: 2, transactionCount: 0, bbox: null },
+        features: [
+          makeFeature('t1', '大安區', '臺北市大安區測試路1號', 121.5435, 25.042, 80, 82),
+          // t2 刻意與 t1 拉開（約 4km），避免預設縮放下編號打點重疊、點擊判讀不清
+          makeFeature('t2', '大安區', '臺北市大安區測試路2號', 121.585, 25.06, 55, 70),
+        ],
+      }),
+    });
+  });
+  await page.route('**/data/*/price-points/zhongshan.geojson', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        type: 'FeatureCollection',
+        metadata: { district: '中山區', slug: 'zhongshan', period: 'p', buildingCount: 1, transactionCount: 0, bbox: null },
+        features: [
+          makeFeature('t3', '中山區', '臺北市中山區測試路3號', 121.5, 25.075, 65, 78),
+        ],
+      }),
+    });
+  });
+  await page.route('**/data/*/poi/*.geojson', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', properties: { id: 'p1', name: '學校', subcategory: '學校' }, geometry: { type: 'Point', coordinates: [121.544, 25.0425] } },
+        ],
+      }),
+    });
+  });
+}
+
+async function openFinderAndSearch(page: Page, fill: (page: Page) => Promise<void>) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockFinderData(page);
+  await page.goto('/');
+  await expect(page.locator('.map-frame canvas').first()).toBeVisible();
+  await page.getByRole('tab', { name: '條件找房' }).click();
+  await fill(page);
+  await page.getByRole('button', { name: '找地點' }).click();
+}
+
+test('條件找房：填條件後看到 Top 3，地圖出現 3 個編號打點', async ({ page }) => {
+  await openFinderAndSearch(page, async (p) => {
+    await p.getByLabel('單價上限（萬／坪）').fill('90');
+    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+  });
+  await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
+  await expect(page.getByText('總分 82 分').first()).toBeVisible();
+  // 預設九市全勾，基隆無逐棟資料應明確提示
+  await expect(page.getByText('基隆市目前無逐棟成交資料')).toBeVisible();
+
+  // 地圖打點：source 與圖層存在、3 個編號點（DEV 專用 __thcMap 驗證）
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const m = (window as unknown as { __thcMap?: { getSource: (id: string) => unknown; getLayer: (id: string) => unknown } }).__thcMap;
+        if (!m) return null;
+        const src = m.getSource('src-finder-results') as
+          | { serialize?: () => { data?: { features?: unknown[] } }; _data?: { features?: unknown[] } }
+          | undefined;
+        if (!src) return null;
+        const data = src.serialize?.().data ?? src._data;
+        return { hasLayer: Boolean(m.getLayer('overlay-finder-results')), count: data?.features?.length ?? null };
+      }),
+    )
+    .toEqual({ hasLayer: true, count: 3 });
+});
+
+test('條件找房：點結果列飛到地點並開啟周邊檢視', async ({ page }) => {
+  await openFinderAndSearch(page, async (p) => {
+    await p.getByLabel('單價上限（萬／坪）').fill('90');
+    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+  });
+  await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
+  await page.getByRole('button', { name: /第 1 名：臺北市/ }).click();
+  const inspector = page.locator('aside[aria-label="檢視面板"]');
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toContainText('臺北市大安區測試路1號');
+});
+
+test('條件找房：點地圖編號點開啟該地點周邊檢視', async ({ page }) => {
+  await openFinderAndSearch(page, async (p) => {
+    await p.getByLabel('單價上限（萬／坪）').fill('90');
+    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+  });
+  await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
+  // 注意：不在此先點結果列飛往——飛到 16.5 倍率後第 2 名會移出可見地圖範圍；
+  // 直接在預設視角（12.5）點第 2 名編號點，編號打點在任何縮放都可點。
+  // 另：地圖 style 需先完成載入（mock 環境空 style 約 2 秒），否則打點尚未渲染、點擊無效。
+  await page.waitForFunction(() => {
+    const m = (window as unknown as { __thcMap?: { isStyleLoaded: () => boolean; queryRenderedFeatures: (opts: { layers: string[] }) => unknown[] } }).__thcMap;
+    return Boolean(m) && m.isStyleLoaded() && m.queryRenderedFeatures({ layers: ['overlay-finder-results'] }).length > 0;
+  });
+  const inspector = page.locator('aside[aria-label="檢視面板"]');
+  const point = await page.evaluate(() => {
+    const m = (window as unknown as {
+      __thcMap?: {
+        project: (lngLat: [number, number]) => { x: number; y: number };
+        getCanvas: () => { getBoundingClientRect: () => { left: number; top: number } };
+      };
+    }).__thcMap;
+    if (!m) throw new Error('__thcMap 不可用');
+    const p = m.project([121.585, 25.06]);
+    const rect = m.getCanvas().getBoundingClientRect();
+    return { x: rect.left + p.x, y: rect.top + p.y };
+  });
+  await page.mouse.click(point.x, point.y);
+  await expect(inspector).toContainText('臺北市大安區測試路2號');
+});
+
+test('條件找房：條件太嚴時放寬捷運距離並說明', async ({ page }) => {
+  await openFinderAndSearch(page, async (p) => {
+    await p.getByLabel('捷運站距離上限（公尺）').fill('200');
+  });
+  await expect(page.getByText('捷運距離放寬至 400 公尺')).toBeVisible();
+  await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
+});
