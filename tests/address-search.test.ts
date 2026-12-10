@@ -7,6 +7,8 @@ import {
   matchAddressCandidates,
   normalizeAddressQuery,
   normalizeHouseNumber,
+  resolveSearchQuery,
+  stripLiLinPrefix,
 } from '../src/addressNormalize';
 import type { AddressShardFile, RoadIndexEntry } from '../src/addressNormalize';
 
@@ -73,6 +75,70 @@ describe('門牌地址正規化、座標轉換與離線比對（3.4）', () => {
       kind: 'road',
       label: '臺北市信義區市府路',
     });
+  });
+
+  it('Barry 回報案例：地址含里／鄰段落仍能找到門牌（里段只在比對失敗時剝除）', () => {
+    const tainanRoads: RoadIndexEntry[] = [
+      { id: 'tn0001', d: '東區', r: '崇善東路', k: '崇善東路', s: 's01', lng: 120.2315, lat: 22.9674, n: 100 },
+    ];
+    const shards = new Map<string, AddressShardFile>([
+      ['s01', { tn0001: [['5號', 120.2315, 22.9674]] }],
+    ]);
+    const opts = { cityName: '臺南市', districts: ['東區'] } as const;
+
+    // 正式站重現（2026-12-10）：五種輸入皆應以該門牌為第 1 筆
+    const queries = [
+      '臺南市東區崇善東路5號',
+      '701臺南市東區崇善東路5號',
+      '臺南市東區崇善里崇善東路5號',
+      '701臺南市東區崇善里崇善東路5號',
+      '崇善東路5號',
+    ];
+    for (const query of queries) {
+      const res = matchAddressCandidates(tainanRoads, shards, query, 8, opts);
+      expect(res[0]).toMatchObject({
+        kind: 'address',
+        label: '臺南市東區崇善東路5號',
+        lng: 120.2315,
+        lat: 22.9674,
+      });
+    }
+
+    // 里＋鄰同時出現也應找到
+    const withLin = matchAddressCandidates(tainanRoads, shards, '臺南市東區崇善里3鄰崇善東路5號', 8, opts);
+    expect(withLin[0]).toMatchObject({ kind: 'address', label: '臺南市東區崇善東路5號' });
+    const withLinOnly = matchAddressCandidates(tainanRoads, shards, '臺南市東區12鄰崇善東路5號', 8, opts);
+    expect(withLinOnly[0]).toMatchObject({ kind: 'address', label: '臺南市東區崇善東路5號' });
+
+    // resolveSearchQuery 對含里查詢回傳剝除後的 effective query
+    expect(resolveSearchQuery(tainanRoads, '臺南市東區崇善里崇善東路5號', ['東區'])).toMatchObject({
+      district: '東區',
+      withoutPrefix: '崇善東路5號',
+    });
+  });
+
+  it('里／鄰剝除不得誤吃路名本身含「里」的路段（九市真實路名實測）', () => {
+    // 盲目剝除會破壞的真實路名查詢：剝除函式本身不得改動它們
+    expect(stripLiLinPrefix('大里路1號')).toBe('大里路1號');
+    expect(stripLiLinPrefix('八里大道1號')).toBe('八里大道1號');
+    expect(stripLiLinPrefix('大里一街1號')).toBe('大里一街1號');
+    expect(stripLiLinPrefix('五里路1號')).toBe('五里路1號');
+    expect(stripLiLinPrefix('金包里街1號')).toBe('金包里街1號');
+    // 正常里／鄰段落應剝除
+    expect(stripLiLinPrefix('崇善里崇善東路5號')).toBe('崇善東路5號');
+    expect(stripLiLinPrefix('崇善里3鄰崇善東路5號')).toBe('崇善東路5號');
+    expect(stripLiLinPrefix('12鄰崇善東路5號')).toBe('崇善東路5號');
+    expect(stripLiLinPrefix('崇善東路5號')).toBe('崇善東路5號');
+
+    // 端到端：大里路查詢不受 fallback 影響，仍精準命中門牌
+    const taichungRoads: RoadIndexEntry[] = [
+      { id: 'tc0001', d: '大里區', r: '大里路', k: '大里路', s: 's01', lng: 120.68, lat: 24.1, n: 100 },
+    ];
+    const shards = new Map<string, AddressShardFile>([
+      ['s01', { tc0001: [['1號', 120.68, 24.1]] }],
+    ]);
+    const res = matchAddressCandidates(taichungRoads, shards, '臺中市大里區大里路1號', 8, { cityName: '臺中市', districts: ['大里區'] });
+    expect(res[0]).toMatchObject({ kind: 'address', label: '臺中市大里區大里路1號' });
   });
 
   it('多城市回歸：臺中五權路候選標籤為臺中市（不得寫死臺北市），九市前綴皆可剝除', () => {
