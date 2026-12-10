@@ -281,7 +281,7 @@ it('啟用位置評分後點在建物座標上：開位置評分面板（不開�
 
   const panel = host.querySelector('[data-location-score-panel="true"]');
   expect(panel).toBeTruthy();
-  expect(panel!.textContent).toContain('此位置無成交紀錄，僅環境評分');
+  expect(panel!.textContent).toContain('僅環境評分，不含價格資訊');
   expect(panel!.textContent).toContain('大安區');
   // 無淹水圖層 → 自然災害列為未計入
   expect(panel!.textContent).toContain('自然災害：資料未提供，未計入總分');
@@ -340,6 +340,6 @@ it('門牌搜尋選到無成交建物的地址：直接進入該門牌的位置�
   const panel = host.querySelector('[data-location-score-panel="true"]');
   expect(panel).toBeTruthy();
   expect(panel!.textContent).toContain('測試路99號');
-  expect(panel!.textContent).toContain('此位置無成交紀錄，僅環境評分');
+  expect(panel!.textContent).toContain('僅環境評分，不含價格資訊');
   expect(host.querySelector('[data-building-id]')).toBeNull();
 });

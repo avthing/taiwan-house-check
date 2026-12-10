@@ -11,8 +11,10 @@ import type { BuildingPointProperties } from './buildingPointsTypes';
 import { isPriceRangeActive, matchesPriceRange } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
-import { FOCUS_RADII_M } from './focusMode';
+import type { LivabilityWeights } from './livabilityScore';
+import type { UiMode } from './modePreference';
 import type { PoiRadiusSummary } from './focusMode';
+import { PoiRadiusTable } from './PoiRadiusTable';
 import headerStyles from './BuildingPriceDetailHeader.module.css';
 import styles from './BuildingDetail.module.css';
 
@@ -23,13 +25,17 @@ export type BuildingPriceDetailProps = {
   showScore?: boolean;
   /** 使用者設定：寺廟／宮廟是否列入嫌惡設施計分（傳給評分面板切換顯示分數）。 */
   includeTempleNimby?: boolean;
+  /** 四面向權重（設定頁偏好；未傳時用建物預設權重）。 */
+  weights?: LivabilityWeights;
   /** 專注模式圈內設施統計（undefined＝不顯示此區塊；null＝計算中；陣列＝各 POI 類別累計數量）。 */
   poiSummary?: PoiRadiusSummary[] | null;
+  /** 介面模式：新手不顯示「最近設施」表，專家預設收合；未傳時視為專家。 */
+  mode?: UiMode;
   onClose: () => void;
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, poiSummary, onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, poiSummary, mode = 'expert', onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -159,32 +165,10 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
       </div>
 
       {poiSummary !== undefined && (
-        <div className={styles.buildingDetailPoiSummary} aria-label="周邊設施距離統計">
-          <h3 className={styles.buildingDetailPoiTitle}>周邊設施（直線距離）</h3>
-          {poiSummary === null ? (
-            <p className={styles.buildingDetailPoiNote}>設施數量計算中…</p>
-          ) : poiSummary.length === 0 ? (
-            <p className={styles.buildingDetailPoiNote}>此城市未提供設施點位圖層</p>
-          ) : (
-            <ul className={styles.buildingDetailPoiList}>
-              {poiSummary.map((item) => (
-                <li key={item.layerId} className={styles.buildingDetailPoiRow}>
-                  <span className={styles.buildingDetailPoiName}>{item.title}</span>
-                  <span className={styles.buildingDetailPoiCounts}>
-                    {FOCUS_RADII_M.map((radius, i) => (
-                      <span key={radius} className={styles.buildingDetailPoiCount}>
-                        {radius}m 內 <strong>{item.counts[i] ?? 0}</strong>
-                      </span>
-                    ))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <PoiRadiusTable poiSummary={poiSummary} mode={mode} />
       )}
 
-      {showScore && building.livability && <LivabilityScorePanel score={building.livability} includeTempleNimby={includeTempleNimby} />}
+      {showScore && building.livability && <LivabilityScorePanel score={building.livability} includeTempleNimby={includeTempleNimby} weights={weights} />}
 
       <div className={styles.buildingDetailTableWrap} tabIndex={0} aria-label="成交明細表格捲動區">
         <table className={styles.buildingDetailTable}>

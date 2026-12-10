@@ -6,13 +6,17 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsPanel } from '../src/SettingsPanel';
 import { LivabilityScorePanel } from '../src/LivabilityScorePanel';
-import { buildLivabilityScore } from '../src/livabilityScore';
+import { buildLivabilityScore, DEFAULT_LIVABILITY_WEIGHTS } from '../src/livabilityScore';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
 import {
   INCLUDE_TEMPLE_NIMBY_STORAGE_KEY,
+  LIVABILITY_WEIGHTS_STORAGE_KEY,
   loadIncludeTempleNimby,
+  loadLivabilityWeights,
   saveIncludeTempleNimby,
+  saveLivabilityWeights,
 } from '../src/scoringPreferences';
+import { mapStore, resetMapStore, useMapStore } from '../src/store/mapStore';
 
 function sampleMeasurements(): LivabilityMeasurements {
   return {
@@ -42,12 +46,16 @@ describe('設定頁與寺廟計分偏好', () => {
     document.body.append(container);
     root = createRoot(container);
     window.localStorage.removeItem(INCLUDE_TEMPLE_NIMBY_STORAGE_KEY);
+    window.localStorage.removeItem(LIVABILITY_WEIGHTS_STORAGE_KEY);
+    resetMapStore('');
   });
 
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
     window.localStorage.removeItem(INCLUDE_TEMPLE_NIMBY_STORAGE_KEY);
+    window.localStorage.removeItem(LIVABILITY_WEIGHTS_STORAGE_KEY);
+    resetMapStore('');
   });
 
   it('設定面板含「評分偏好」區塊與寺廟開關，撥動時回呼新值', () => {
@@ -109,5 +117,122 @@ describe('設定頁與寺廟計分偏好', () => {
       root.render(<LivabilityScorePanel score={score} includeTempleNimby />);
     });
     expect(container.querySelector('[data-testid="livability-total"]')?.textContent).toBe(String(score.scoreWithTemple));
+  });
+
+  it('設定頁含權重滑桿（與寺廟開關同在「評分偏好」區），撥動時回呼新值', () => {
+    const onChange = vi.fn();
+    act(() => {
+      root.render(
+        <SettingsPanel
+          open
+          includeTempleNimby={false}
+          onIncludeTempleNimbyChange={() => {}}
+          livabilityWeights={{ ...DEFAULT_LIVABILITY_WEIGHTS }}
+          onLivabilityWeightsChange={onChange}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(container.textContent).toContain('權重調整（預設）');
+    const transitSlider = container.querySelector<HTMLInputElement>('input[aria-label="交通權重"]');
+    expect(transitSlider).not.toBeNull();
+    expect(transitSlider?.value).toBe('30');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="生活機能權重"]')?.value).toBe('25');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="醫療權重"]')?.value).toBe('15');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="公園權重"]')?.value).toBe('10');
+    act(() => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      nativeSetter.call(transitSlider!, '0');
+      transitSlider!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith({ transit: 0, living: 25, medical: 15, park: 10 });
+  });
+
+  it('權重已自訂時顯示「回復預設權重」，按下回呼預設權重', () => {
+    const onChange = vi.fn();
+    act(() => {
+      root.render(
+        <SettingsPanel
+          open
+          includeTempleNimby={false}
+          onIncludeTempleNimbyChange={() => {}}
+          livabilityWeights={{ transit: 0, living: 25, medical: 15, park: 10 }}
+          onLivabilityWeightsChange={onChange}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(container.textContent).toContain('權重調整（已自訂）');
+    const reset = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('回復預設權重'));
+    expect(reset).toBeDefined();
+    act(() => {
+      reset!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_LIVABILITY_WEIGHTS });
+  });
+
+  it('設定頁含「評分方式」區：給分標準與「為何附近有超商分數仍偏低」說明', () => {
+    act(() => {
+      root.render(
+        <SettingsPanel
+          open
+          includeTempleNimby={false}
+          onIncludeTempleNimbyChange={() => {}}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(container.textContent).toContain('評分方式');
+    expect(container.textContent).toContain('500 公尺內超商／超市／市場總家數');
+    expect(container.textContent).toContain('為何附近明明有超商，分數卻偏低');
+    expect(container.textContent).toContain('1–4 家 20 分');
+  });
+
+  it('權重偏好存 localStorage 後重新讀取仍在（重新進站沿用）；格式不符時退回預設', () => {
+    expect(loadLivabilityWeights()).toEqual({ ...DEFAULT_LIVABILITY_WEIGHTS });
+    saveLivabilityWeights({ transit: 0, living: 25, medical: 15, park: 10 });
+    expect(window.localStorage.getItem(LIVABILITY_WEIGHTS_STORAGE_KEY)).toBe(
+      JSON.stringify({ transit: 0, living: 25, medical: 15, park: 10 }),
+    );
+    expect(loadLivabilityWeights()).toEqual({ transit: 0, living: 25, medical: 15, park: 10 });
+    window.localStorage.setItem(LIVABILITY_WEIGHTS_STORAGE_KEY, '{"transit":999}');
+    expect(loadLivabilityWeights()).toEqual({ ...DEFAULT_LIVABILITY_WEIGHTS });
+  });
+
+  it('設定頁調整權重滑桿後評分面板總分即時重算（store 連動）', async () => {
+    const score = buildLivabilityScore(sampleMeasurements(), {});
+    function SettingsAndPanel() {
+      const weights = useMapStore((s) => s.livabilityWeights);
+      return (
+        <>
+          <SettingsPanel
+            open
+            includeTempleNimby={false}
+            onIncludeTempleNimbyChange={() => {}}
+            livabilityWeights={weights}
+            onLivabilityWeightsChange={(next) => mapStore.getState().setLivabilityWeights(next)}
+            onClose={() => {}}
+          />
+          <LivabilityScorePanel score={score} weights={weights} />
+        </>
+      );
+    }
+    await act(async () => {
+      root.render(<SettingsAndPanel />);
+    });
+    const totalEl = container.querySelector('[data-testid="livability-total"]')!;
+    const before = Number(totalEl.textContent);
+    const slider = container.querySelector<HTMLInputElement>('input[aria-label="交通權重"]')!;
+    expect(slider).toBeTruthy();
+    await act(async () => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      nativeSetter.call(slider, '0');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const after = Number(container.querySelector('[data-testid="livability-total"]')!.textContent);
+    // 交通原為滿分面向，權重歸零後總分應下降（重新正規化其餘面向）
+    expect(after).toBeLessThan(before);
+    expect(container.textContent).toContain('已自訂');
+    expect(loadLivabilityWeights().transit).toBe(0);
   });
 });

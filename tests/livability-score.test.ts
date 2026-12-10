@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LIVABILITY_WEIGHTS,
+  buildFactorReason,
+  buildHazardContributingReasons,
+  buildHazardSubLines,
+  buildHazardZeroReason,
   buildLivabilityScore,
+  buildNimbyReason,
   computeLivabilityTotal,
   floodDeduction,
   floodScenarioDisplayLabel,
@@ -282,5 +287,126 @@ describe('buildLivabilityScore 組裝評分物件', () => {
     expect(score.score).toBeGreaterThan(0);
     expect(Number.isFinite(score.score)).toBe(true);
     expect(withoutMedical.score).toBeGreaterThan(0);
+  });
+});
+
+describe('一行原因（檢視面板文字重寫，2026-12-10 八題共識 Q1／Q4）', () => {
+  it('加分面向：只陳述量測事實，不重述計分規則', () => {
+    const m = sampleMeasurements();
+    expect(buildFactorReason('transit', m)).toBe('最近捷運出入口「捷運忠孝復興站」約 250 公尺；公車站 80 公尺內，加 10 分');
+    expect(buildFactorReason('living', m)).toBe('500 公尺內超商／超市／市場共 12 家');
+    expect(buildFactorReason('medical', m)).toBe('最近診所「某診所」約 300 公尺');
+    expect(buildFactorReason('park', m)).toBe('最近公園「敦安公園」約 200 公尺；800 公尺內共 9 處');
+  });
+
+  it('交通：無捷運城市以公車為主分，台鐵加分如實附註', () => {
+    const m = sampleMeasurements();
+    m.transit = {
+      mrtNearestName: null,
+      mrtDistanceM: null,
+      busNearestName: '崇善東路口',
+      busDistanceM: 120,
+      busBonus: 0,
+      busPrimary: true,
+      railNearestName: '臺南車站',
+      railDistanceM: 800,
+    };
+    expect(buildFactorReason('transit', m)).toBe('最近公車站約 120 公尺；台鐵站「臺南車站」800 公尺內，加 5 分');
+  });
+
+  it('災害子項：有扣分各列一行；0 分合併成一句（決策 Q4 範例：液化扣分、其餘皆無影響）', () => {
+    const hazard: LivabilityMeasurements['hazard'] = {
+      worstScenario: null,
+      depthLevel: null,
+      minDepthCm: null,
+      deduction: 4,
+      floodScored: true,
+      faultDistanceM: 1200,
+      liquefactionLevel: 'medium',
+      liquefactionScored: true,
+      debrisFlowRisk: null,
+      debrisFlowScored: true,
+      sensitiveLandslide: false,
+      sensitiveScored: true,
+    };
+    const lines = buildHazardSubLines(hazard);
+    expect(lines.find((l) => l.id === 'liquefaction')).toEqual({
+      id: 'liquefaction',
+      label: '土壤液化',
+      deduction: 4,
+      reason: '中潛勢',
+      noData: false,
+    });
+    expect(lines.find((l) => l.id === 'flood')?.reason).toBe('不在淹水模擬範圍內');
+    expect(lines.find((l) => l.id === 'fault')?.reason).toBe('最近斷層線約 1.2 公里，超過 500 公尺');
+    expect(buildHazardZeroReason(lines)).toBe('淹水、活動斷層、土石流、地質敏感區皆無影響');
+    expect(buildHazardContributingReasons(hazard)).toBe('土壤液化：中潛勢');
+  });
+
+  it('災害子項：無資料如實標示、不補零；合併行註明無資料', () => {
+    const hazard: LivabilityMeasurements['hazard'] = {
+      worstScenario: '24h650',
+      depthLevel: null,
+      minDepthCm: null,
+      deduction: 20,
+      liquefactionScored: false,
+    };
+    const lines = buildHazardSubLines(hazard);
+    expect(lines.find((l) => l.id === 'flood')?.deduction).toBe(20);
+    expect(lines.find((l) => l.id === 'liquefaction')?.noData).toBe(true);
+    expect(lines.find((l) => l.id === 'fault')?.noData).toBe(true);
+    expect(buildHazardZeroReason(lines)).toBeNull();
+  });
+
+  it('災害共用上限：原始合計超過 20 時子項照列、總扣分封頂 20', () => {
+    const hazard: LivabilityMeasurements['hazard'] = {
+      worstScenario: '24h650',
+      depthLevel: null,
+      minDepthCm: 250,
+      deduction: 20,
+      faultDistanceM: 50,
+      liquefactionLevel: 'high',
+      liquefactionScored: true,
+      debrisFlowRisk: 'high',
+      debrisFlowScored: true,
+      sensitiveLandslide: true,
+      sensitiveScored: true,
+    };
+    const lines = buildHazardSubLines(hazard);
+    const rawSum = lines.reduce((sum, l) => sum + l.deduction, 0);
+    expect(rawSum).toBeGreaterThan(20);
+    expect(lines.find((l) => l.id === 'flood')?.deduction).toBe(20);
+    expect(lines.find((l) => l.id === 'fault')?.deduction).toBe(8);
+  });
+
+  it('嫌惡原因：單組報設施名、多組報各組距離、0 分報不扣分原因、寺廟預設不列入附註', () => {
+    const m = sampleMeasurements();
+    expect(buildNimbyReason(m.nimby, false)).toBe('最近加油站約 450 公尺');
+    m.nimby = {
+      nearestName: '高壓電塔',
+      nearestKind: '高壓電塔',
+      distanceM: 80,
+      standardDistanceM: 250,
+      towerDistanceM: 80,
+      deduction: 15,
+    };
+    expect(buildNimbyReason(m.nimby, false)).toBe('標準組最近約 250 公尺、高壓電塔最近約 80 公尺');
+    m.nimby = {
+      nearestName: '測試宮',
+      nearestKind: '寺廟／宮廟',
+      distanceM: 80,
+      standardDistanceM: null,
+      towerDistanceM: null,
+      templeDistanceM: 80,
+      deduction: 0,
+    };
+    expect(buildNimbyReason(m.nimby, false)).toBe('最近寺廟／宮廟約 80 公尺，預設不列入計分');
+    expect(buildNimbyReason(m.nimby, true)).toBe('最近寺廟／宮廟約 80 公尺');
+    m.nimby = { nearestName: '測試機場', nearestKind: '機場', distanceM: 300, deduction: 0 };
+    expect(buildNimbyReason(m.nimby, false)).toBe('最近機場約 300 公尺，僅呈現不扣分');
+    // 舊版量測回推亦不得把機場算進標準組：總分層級嫌惡扣分須為 0（回歸）
+    expect(buildLivabilityScore(m, {}).items.find((i) => i.key === 'nimby')?.points).toBe(0);
+    m.nimby = { nearestName: null, nearestKind: null, distanceM: null, deduction: 0 };
+    expect(buildNimbyReason(m.nimby, false)).toBeNull();
   });
 });

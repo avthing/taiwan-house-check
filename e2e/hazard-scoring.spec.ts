@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
  * 不依賴 wrangler dev（8787）；manifest 不含 basemap 圖層，地圖以空白
  * style 載入（mapRuntime 無 basemap 時用空 style，load 事件仍會觸發）。
  * 驗收：
- * 1. 點建物開檢視面板，展開「自然災害」看到逐項扣分明細與共用上限封頂說明。
+ * 1. 點建物開檢視面板，災害子項各列一行（不需展開），0 分／無資料合併成一句，共用上限封頂說明在扣分標題。
  * 2. 「位置評分」模式點地圖任意位置，即時重算的災害明細與儲存值一致（四災皆扣、合計封頂 20）。
  * 3. 「全部圖層」→「自然現象」群組：土石流／地質敏感區圖層勾選後地圖出現圖層、取消後隱藏。
  */
@@ -218,7 +218,7 @@ async function clickMapAt(page: Page, lng: number, lat: number) {
   await page.mouse.click(point.x, point.y);
 }
 
-test('檢視面板：點建物展開自然災害，看到逐項扣分明細與共用上限封頂', async ({ page }) => {
+test('檢視面板：點建物看到自然災害逐項一行扣分明細與共用上限封頂', async ({ page }) => {
   await openPage(page);
   // 評分模式由 district-score 圖層開關控制，預設關閉；先在圖層面板開啟
   await page.getByRole('tab', { name: '全部圖層' }).click();
@@ -237,12 +237,19 @@ test('檢視面板：點建物展開自然災害，看到逐項扣分明細與�
   const inspector = page.locator('aside[aria-label="檢視面板"]');
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText('臺北市大安區測試路1號');
-  await inspector.getByRole('button', { name: /自然災害/ }).click();
-  await expect(inspector).toContainText('活動斷層扣 8 分');
-  await expect(inspector).toContainText('土壤液化扣 8 分（高潛勢）');
-  await expect(inspector).toContainText('土石流扣 8 分（高風險，落在影響範圍內）');
-  await expect(inspector).toContainText('地質敏感區：位於山崩與地滑敏感區內，扣 6 分');
-  await expect(inspector).toContainText('合計扣 20 分（原始合計 30 分，已達淹水＋四種災害共用上限 20 分）');
+  // 檢視面板重寫：災害子項各列一行（純文字、不需展開）；無資料的淹水合併成一句
+  await expect(inspector).toContainText('活動斷層');
+  await expect(inspector).toContainText('最近斷層線約 50 公尺');
+  await expect(inspector).toContainText('土壤液化');
+  await expect(inspector).toContainText('高潛勢');
+  await expect(inspector).toContainText('土石流');
+  await expect(inspector).toContainText('高風險，落在影響範圍內');
+  await expect(inspector).toContainText('地質敏感區');
+  await expect(inspector).toContainText('扣 6 分');
+  await expect(inspector).toContainText('位於山崩與地滑敏感區內');
+  await expect(inspector).toContainText('其他災害');
+  await expect(inspector).toContainText('淹水無資料');
+  await expect(inspector).toContainText('災害原始合計 30 分，已達上限 20 分');
 });
 
 test('位置評分：點地圖任意位置，即時重算的災害明細與封頂一致', async ({ page }) => {
@@ -256,12 +263,20 @@ test('位置評分：點地圖任意位置，即時重算的災害明細與封�
   const inspector = page.locator('aside[aria-label="檢視面板"]');
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText('位置評分');
-  await inspector.getByRole('button', { name: /自然災害/ }).click();
-  await expect(inspector).toContainText('活動斷層扣 8 分');
-  await expect(inspector).toContainText('土壤液化扣 8 分（高潛勢）');
-  await expect(inspector).toContainText('土石流扣 8 分（高風險，落在影響範圍內）');
-  await expect(inspector).toContainText('地質敏感區：位於山崩與地滑敏感區內，扣 6 分');
-  await expect(inspector).toContainText('合計扣 20 分（原始合計 30 分，已達淹水＋四種災害共用上限 20 分）');
+  // 檢視面板重寫：災害子項各列一行（純文字、不需展開）；無資料的淹水合併成一句
+  // 位置評分為即時量測，點擊落點與建物錨點略有偏移，斷層距離不斷言精確值
+  await expect(inspector).toContainText('活動斷層');
+  await expect(inspector).toContainText('最近斷層線約');
+  await expect(inspector).toContainText('土壤液化');
+  await expect(inspector).toContainText('高潛勢');
+  await expect(inspector).toContainText('土石流');
+  await expect(inspector).toContainText('高風險，落在影響範圍內');
+  await expect(inspector).toContainText('地質敏感區');
+  await expect(inspector).toContainText('扣 6 分');
+  await expect(inspector).toContainText('位於山崩與地滑敏感區內');
+  await expect(inspector).toContainText('其他災害');
+  await expect(inspector).toContainText('淹水無資料');
+  await expect(inspector).toContainText('災害原始合計 30 分，已達上限 20 分');
 });
 
 test('圖層開關：土石流／地質敏感區勾選後地圖出現圖層、取消後隱藏', async ({ page }) => {

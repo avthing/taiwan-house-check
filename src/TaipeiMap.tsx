@@ -330,6 +330,8 @@ export function TaipeiMap() {
   const scoreModeEnabled = enabledLayerIds.has('district-score');
   // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，Phase 3 改由 store 持有；預設不列入）
   const includeTempleNimby = useMapStore((s) => s.includeTempleNimby);
+  // 評分偏好：四面向權重（設定頁滑桿，2026-12-10 自檢視面板移入；預設 30／25／15／10）
+  const livabilityWeights = useMapStore((s) => s.livabilityWeights);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
@@ -2194,6 +2196,7 @@ export function TaipeiMap() {
             <VerdictCard
               building={selectedBuilding}
               includeTempleNimby={includeTempleNimby}
+              weights={livabilityWeights}
               onClose={() => setSelectedBuilding(null)}
             >
               <BuildingPriceDetail
@@ -2202,7 +2205,9 @@ export function TaipeiMap() {
                 priceFilter={priceFilter}
                 showScore={scoreModeEnabled}
                 includeTempleNimby={includeTempleNimby}
+                weights={livabilityWeights}
                 poiSummary={focusPoiSummary}
+                mode={mode}
                 onClose={() => setSelectedBuilding(null)}
               />
             </VerdictCard>
@@ -2213,7 +2218,9 @@ export function TaipeiMap() {
               priceFilter={priceFilter}
               showScore={scoreModeEnabled}
               includeTempleNimby={includeTempleNimby}
+              weights={livabilityWeights}
               poiSummary={focusPoiSummary}
+              mode={mode}
               onClose={() => setSelectedBuilding(null)}
             />
           )}
@@ -2224,7 +2231,9 @@ export function TaipeiMap() {
             status={locationStatus}
             score={locationScore}
             includeTempleNimby={includeTempleNimby}
+            weights={livabilityWeights}
             poiSummary={locationPoiSummary}
+            mode={mode}
             onClose={closeLocationScore}
           />
         </Inspector>
@@ -2234,6 +2243,8 @@ export function TaipeiMap() {
         open={settingsOpen}
         includeTempleNimby={includeTempleNimby}
         onIncludeTempleNimbyChange={(next) => mapStore.getState().setIncludeTempleNimby(next)}
+        livabilityWeights={livabilityWeights}
+        onLivabilityWeightsChange={(next) => mapStore.getState().setLivabilityWeights(next)}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

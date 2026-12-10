@@ -104,3 +104,53 @@
   accent-color: var(--accent, #1f6f78);
   cursor: pointer;
 }
+
+.settingsWeights {
+  margin-top: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: #fbfdfe;
+}
+
+.settingsWeightsLabel {
+  margin: 0 0 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #33565e;
+}
+
+.settingsWeightRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+  font-size: 0.85rem;
+  color: #33565f;
+  cursor: pointer;
+}
+
+.settingsWeightRow input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent, #1f6f78);
+}
+
+.settingsWeightValue {
+  flex: none;
+  width: 2.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #557078;
+}
+
+.settingsWeightReset {
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+  color: #0369a1;
+  background: none;
+  border: 1px solid #7dd3fc;
+  border-radius: 0.35rem;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+}
