@@ -13,6 +13,7 @@ import type { PriceFilterState } from './priceFilter';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
 import { FOCUS_RADII_M } from './focusMode';
 import type { PoiRadiusSummary } from './focusMode';
+import headerStyles from './BuildingPriceDetailHeader.module.css';
 
 export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
@@ -79,23 +80,23 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
       data-building-id={building.id}
     >
       <div className="building-detail-handle" aria-hidden="true" />
-      <header className="building-detail-header">
-        <div className="building-detail-title-wrap">
-          <h2 className="building-detail-title">{building.address}</h2>
-          <p className="building-detail-subtitle">
+      <header className={headerStyles.header} data-theme="survey-a">
+        <div className={headerStyles.titleWrap}>
+          <h2 className={headerStyles.title}>{building.address}</h2>
+          <p className={headerStyles.subtitle}>
             <span>{period ?? '近 4 季'} 住宅成屋</span>
-            <span className="building-detail-pill">
+            <span className={headerStyles.pill}>
               {rangeFilterActive
                 ? `符合 ${matchingTransactions.length}／共 ${sortedTransactions.length} 筆`
                 : `共 ${sortedTransactions.length} 筆`}
             </span>
-            <span className="building-detail-pill is-local">實價登錄彙總</span>
+            <span className={`${headerStyles.pill} ${headerStyles.pillLocal}`}>實價登錄彙總</span>
           </p>
         </div>
         <button
           ref={closeBtnRef}
           type="button"
-          className="building-detail-close"
+          className={headerStyles.close}
           aria-label="關閉成交明細"
           onClick={onClose}
         >
