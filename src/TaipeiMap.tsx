@@ -102,8 +102,17 @@ import { ConditionFinderPanel } from './ConditionFinderPanel';
 import type { FinderStatus } from './ConditionFinderPanel';
 import { createDefaultFinderCriteria } from './conditionFinder';
 import type { FinderCriteria, FinderResultItem } from './conditionFinder';
+import {
+  clearSavedFinderState,
+  readSavedFinderState,
+  saveFinderState,
+} from './conditionFinderData';
 import { runFinderSearch } from './conditionFinderData';
-import type { FinderLoadProgress, FinderSearchOutcome } from './conditionFinderData';
+import type {
+  FinderLoadProgress,
+  FinderPersistedState,
+  FinderSearchOutcome,
+} from './conditionFinderData';
 import type { BuildingSearchFilterState } from './searchFilter';
 
 const taipeiCenter = DEFAULT_MAP_CENTER satisfies LngLatLike;
@@ -199,17 +208,39 @@ export function TaipeiMap() {
   /** 左側工作區是否展開（開合狀態存 localStorage，沿用舊抽屜 key；分頁預設探索篩選，不持久化）。 */
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(readInitialWorkspaceOpen);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explore');
-  /** 條件找房狀態（元件狀態，不進 store、不進 URL，符合 Phase 3「選取明細不進 URL」的決定）。 */
-  const [finderCriteria, setFinderCriteria] = useState<FinderCriteria>(() => ({
-    ...createDefaultFinderCriteria(),
-    cities: CITY_CONFIGS.map((c) => c.id),
-  }));
-  const [finderStatus, setFinderStatus] = useState<FinderStatus>('idle');
+  /**
+   * 條件找房狀態（元件狀態，不進 store、不進 URL，符合 Phase 3「選取明細不進 URL」的決定）。
+   * 但結果與條件會存 localStorage：重新整理後恢復（2026-12-10 跨縣市點擊 bug 後補，
+   * Barry 實測回報重新整理後搜尋結果消失）；形狀不符的存檔視為無存檔。
+   */
+  const [savedFinderState] = useState<FinderPersistedState | null>(readSavedFinderState);
+  const [finderCriteria, setFinderCriteria] = useState<FinderCriteria>(
+    () =>
+      savedFinderState?.criteria ?? {
+        ...createDefaultFinderCriteria(),
+        cities: CITY_CONFIGS.map((c) => c.id),
+      },
+  );
+  const [finderStatus, setFinderStatus] = useState<FinderStatus>(
+    () => (savedFinderState ? 'done' : 'idle'),
+  );
   const [finderProgress, setFinderProgress] = useState<FinderLoadProgress | null>(null);
-  const [finderResults, setFinderResults] = useState<FinderResultItem[]>([]);
-  const [finderOutcome, setFinderOutcome] = useState<FinderSearchOutcome | null>(null);
+  const [finderResults, setFinderResults] = useState<FinderResultItem[]>(
+    () => savedFinderState?.outcome.results ?? [],
+  );
+  const [finderOutcome, setFinderOutcome] = useState<FinderSearchOutcome | null>(
+    () => savedFinderState?.outcome ?? null,
+  );
   const [finderError, setFinderError] = useState<string | null>(null);
   const [finderSelectedRank, setFinderSelectedRank] = useState<number | null>(null);
+  /** 條件找房結果存 localStorage：搜尋完成即存、清除或失敗即刪，重新整理後恢復。 */
+  useEffect(() => {
+    if (finderStatus === 'done' && finderOutcome) {
+      saveFinderState({ criteria: finderCriteria, outcome: finderOutcome });
+    } else if (finderStatus === 'idle' || finderStatus === 'error') {
+      clearSavedFinderState();
+    }
+  }, [finderStatus, finderCriteria, finderOutcome]);
   /** 圖層狀態（Phase 3：改由 store 持有，見 src/store/mapStore.ts）。 */
   const enabledLayerIds = useMapStore((s) => s.enabledLayerIds);
   const showPriceFill = useMapStore((s) => s.showPriceFill);
@@ -1529,6 +1560,12 @@ export function TaipeiMap() {
     };
     if (typeof instance.on === 'function') instance.on('click', circleLayerId, onPinClick);
     return () => {
+      // 切換城市會銷毀地圖實例（style 已為 null）：若此 cleanup 抓到的實例
+      // 已不是目前的地圖（被銷毀或被新實例取代），圖層隨實例消失，無需再清；
+      // 直接對它呼叫 getLayer／removeLayer 會拋 TypeError，而 App 當時無
+      // error boundary 接住，React 會整棵樹卸載 → 整頁空白
+      // （2026-12-10 條件找房跨縣市點擊 bug：新竹市→臺北市、臺北市→新北市 2/2 重現）。
+      if (map.current !== instance) return;
       if (typeof instance.off === 'function') instance.off('click', circleLayerId, onPinClick);
       if (canRemoveLayer) {
         if (instance.getLayer(labelLayerId)) instance.removeLayer(labelLayerId);
