@@ -82,9 +82,9 @@ describe('位置環境評分面板（LocationScorePanel）', () => {
     expect(host.querySelector('[data-testid="livability-total"]')).toBeNull();
   });
 
-  it('淹水資料未提供時：自然災害標為未計入並列出註記', async () => {
+  it('自然災害資料全數未提供時：自然災害標為未計入並列出註記', async () => {
     const raw = buildLivabilityScore(sampleMeasurements(), {});
-    const marked = markUnavailableFactors(raw, { floodAvailable: false });
+    const marked = markUnavailableFactors(raw, { hazardAvailable: false });
     await act(async () => {
       root.render(
         <LocationScorePanel

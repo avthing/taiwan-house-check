@@ -212,13 +212,15 @@ type RawRing = {
   absArea: number;
 };
 
+export type { RawRing };
+
 /**
  * 以「涵蓋深度」組裝多邊形：被偶數個其他環涵蓋者為外環、奇數者為洞環，
  * 洞環歸入涵蓋它的最小外環。此法不依賴來源檔的環方向慣例——第三代 SHP 各市
  * 匯出工具不一（同記錄內 CW／CCW 混雜），以方向判內外會誤組（實測基隆檔）。
  * 回傳 TWD97 座標的多邊形與平面淨面積（m²，外環扣洞環）。
  */
-function assemblePolygons(rings: RawRing[]): { polygons: PolygonCoords[]; areaM2: number } {
+export function assemblePolygons(rings: RawRing[]): { polygons: PolygonCoords[]; areaM2: number } {
   const contains = (outer: RawRing, inner: RawRing): boolean =>
     inner.bbox.minX >= outer.bbox.minX && inner.bbox.maxX <= outer.bbox.maxX
     && inner.bbox.minY >= outer.bbox.minY && inner.bbox.maxY <= outer.bbox.maxY
@@ -267,7 +269,7 @@ function assemblePolygons(rings: RawRing[]): { polygons: PolygonCoords[]; areaM2
  * 支援 ShapeType 5（Polygon）與 15（PolygonZ，臺中部分情境檔）：兩者 XY 段版式相同，
  * PolygonZ 的 Z／M 陣列位於點位之後，本轉換僅取平面座標、依記錄長度略過其餘區段。
  */
-function parseShpRecordRings(buf: Buffer): RawRing[][] {
+export function parseShpRecordRings(buf: Buffer): RawRing[][] {
   const records: RawRing[][] = [];
   let offset = 100;
 

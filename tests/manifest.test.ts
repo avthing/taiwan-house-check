@@ -74,4 +74,19 @@ describe('圖層清單驗證', () => {
     layer.serviceType = 'wms';
     expect(validateManifest(manifest, id, new Set(['https://example.test/wms']))).toEqual(manifest);
   });
+
+  it('scoringDataUrl：同 release 版本化路徑通過，跨 release／路徑逃逸拒絕，null 可省略', () => {
+    const manifest = manifestFixture();
+    const layer = manifest.layers[0];
+    layer.scoringDataUrl = `/data/${id}/hazard-fault.geojson`;
+    expect(validateManifest(manifest, id)).toEqual(manifest);
+    layer.scoringDataUrl = `/data/taipei-002/hazard-fault.geojson`;
+    expect(validateManifest(manifest, id)).toBeNull();
+    layer.scoringDataUrl = `/data/${id}/../hazard-fault.geojson`;
+    expect(validateManifest(manifest, id)).toBeNull();
+    layer.scoringDataUrl = null;
+    expect(validateManifest(manifest, id)).toEqual(manifest);
+    delete layer.scoringDataUrl;
+    expect(validateManifest(manifest, id)).toEqual(manifest);
+  });
 });

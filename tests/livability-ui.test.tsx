@@ -125,11 +125,13 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     expect(detail.textContent).toContain('250 公尺');
     expect(detail.textContent).toContain('2026-12-07');
 
-    // 展開自然災害：說明液化未計分
+    // 展開自然災害：明細逐項列出五種災害（液化標「無資料」），舊圖磚硬編碼文案已移除
     const hazardHead = heads.find((h) => h.textContent?.includes('自然災害'))!;
     await act(async () => { (hazardHead as HTMLButtonElement).click(); });
-    expect(panel.textContent).toContain('土壤液化');
-    expect(panel.textContent).toContain('未納入計分');
+    expect(panel.textContent).toContain('土壤液化：無資料');
+    expect(panel.textContent).toContain('活動斷層：資料未提供');
+    expect(panel.textContent).toContain('合計扣 13 分');
+    expect(panel.textContent).not.toContain('無法逐棟計算');
 
     // 內含可展開的給分標準與「為何附近有超商分數仍偏低」說明
     const guide = host.querySelector('details')! // Phase 4：改 CSS Module，給分標準以 details 元素查詢;

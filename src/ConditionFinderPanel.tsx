@@ -246,6 +246,14 @@ export function ConditionFinderPanel({
               />
               <span>排除 500m 內有嫌惡設施（計分項目）的地點</span>
             </label>
+            <label className={styles.checkRow}>
+              <input
+                type="checkbox"
+                checked={criteria.excludeHazard}
+                onChange={(e) => onCriteriaChange({ ...criteria, excludeHazard: e.target.checked })}
+              />
+              <span>排除災害高風險區（天災合計扣 8 分以上）</span>
+            </label>
           </section>
         </fieldset>
 

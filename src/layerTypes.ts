@@ -23,7 +23,7 @@ export const PANEL_CATEGORIES: readonly PanelCategoryDefinition[] = [
     id: 'hazard',
     label: '自然現象',
     drawerTitle: '自然現象',
-    plannedItems: ['降雨積水模擬圖', '活動斷層分布圖', '活動斷層地質敏感區', '初級土壤液化潛勢'],
+    plannedItems: ['降雨積水模擬圖', '活動斷層分布圖', '活動斷層地質敏感區', '初級土壤液化潛勢', '土石流潛勢溪流影響範圍', '山崩與地滑地質敏感區'],
   },
   {
     id: 'transit',
@@ -91,6 +91,22 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
           { label: '高潛勢', color: '#e53935' },
           { label: '中潛勢', color: '#fdd835', border: '#c7a500' },
           { label: '低潛勢', color: '#43a047' },
+        ],
+      };
+    case 'debris-flow':
+      return {
+        note: '落在影響範圍內依 Risk 高／中／低扣分，範圍外為無此風險',
+        items: [
+          { label: 'Risk 高', color: '#c62828' },
+          { label: 'Risk 中', color: '#ef6c00' },
+          { label: 'Risk 低', color: '#fdd835', border: '#c7a500' },
+        ],
+      };
+    case 'landslide-sensitive-zone':
+      return {
+        note: '區內建物扣分，區外不扣分',
+        items: [
+          { label: '山崩與地滑地質敏感區', color: '#7b1fa2', border: '#4a148c' },
         ],
       };
     case 'flood-potential':
@@ -294,7 +310,7 @@ export function resolvePanelGroup(layer: LayerEntry): PanelCategoryId | null {
   if (layer.group === 'living') return 'living';
   if (layer.group === 'nimby') return 'nimby';
   if (layer.id.includes('boundary') || layer.id.includes('price')) return 'district';
-  if (layer.id.includes('flood') || layer.id.includes('fault') || layer.id.includes('liquefaction')) return 'hazard';
+  if (layer.id.includes('flood') || layer.id.includes('fault') || layer.id.includes('liquefaction') || layer.id.includes('debris') || layer.id.includes('landslide')) return 'hazard';
   if (layer.id.includes('mrt') || layer.id.includes('youbike') || layer.id.includes('bus') || layer.id.includes('transit')) return 'transit';
   if (layer.id.includes('medical') || layer.id.includes('hospital') || layer.id.includes('park') || layer.id.includes('store') || layer.id.includes('supermarket') || layer.id.includes('living')) return 'living';
   if (layer.id.includes('nimby') || layer.id.includes('gas') || layer.id.includes('pollution') || layer.id.includes('substation') || layer.id.includes('funeral')) return 'nimby';
@@ -309,6 +325,8 @@ export function getLayerDisplayName(layer: LayerEntry): string {
     'active-fault': '1/25,000 臺灣活動斷層分布圖',
     'fault-sensitive-zone': '活動斷層地質敏感區',
     'soil-liquefaction': '初級土壤液化潛勢',
+    'debris-flow': '土石流潛勢溪流影響範圍',
+    'landslide-sensitive-zone': '山崩與地滑地質敏感區',
     'flood-potential': '臺北市降雨積水模擬圖',
     'district-price': '臺北市各行政區住宅均價',
     'price-points': '逐棟成交',

@@ -15,9 +15,11 @@
  */
 
 import {
+  formatHazardSummary,
   nimbyGroupedDeduction,
   nimbyGroupedDeductionWithTemple,
   nimbyGroupDistances,
+  totalHazardDeduction,
 } from './livabilityScore';
 import type { LivabilityMeasurements } from './livabilityScore';
 import { haversineMeters } from './focusMode';
@@ -75,6 +77,8 @@ export type FinderCriteria = {
   facilities: FinderFacilityId[];
   /** 勾選時排除 500m 內有計分嫌惡設施的地點。 */
   excludeNimby: boolean;
+  /** 勾選時排除天災合計扣分達 8 分以上的地點（淹水＋四種災害共用上限 −20，絕對值 ≥8 排除，−4／−1 保留）。 */
+  excludeHazard: boolean;
   /** 寺廟／宮廟是否列入嫌惡計分（跟隨設定頁偏好；影響排序分數版本與嫌惡排除口徑）。 */
   includeTempleNimby: boolean;
 };
@@ -89,6 +93,7 @@ export function createDefaultFinderCriteria(): FinderCriteria {
     facilityDistanceM: 500,
     facilities: [],
     excludeNimby: false,
+    excludeHazard: false,
     includeTempleNimby: false,
   };
 }
@@ -138,6 +143,10 @@ export type FinderBuilding = {
   storeDistanceM: number | null;
   /** 計分嫌惡扣分（0–15；寺廟偏好開啟時為列入寺廟後的版本）。 */
   nimbyDeduction: number;
+  /** 天災合計扣分（0–20，淹水＋四種災害共用上限；舊資料缺此欄時為 undefined，視為 0）。 */
+  hazardDeduction?: number;
+  /** 災害扣分精簡摘要（formatHazardSummary；無扣分且無液化無資料時為 null）。 */
+  hazardSummary?: string | null;
   hasLivability: boolean;
 };
 
@@ -175,6 +184,9 @@ export function projectFinderBuilding(
       ? nimbyGroupedDeductionWithTemple(groups.standardDistanceM, groups.towerDistanceM, groups.templeDistanceM)
       : nimbyGroupedDeduction(groups.standardDistanceM, groups.towerDistanceM);
   }
+  // 天災合計扣分由量測分項重算（與評分公式同口徑，共用上限 −20；舊版量測缺新欄位時僅淹水計分）。
+  const hazardDeduction = m ? totalHazardDeduction(m.hazard) : 0;
+  const hazardSummary = m ? formatHazardSummary(m.hazard) : null;
   return {
     id: input.id,
     cityId: input.cityId,
@@ -200,6 +212,8 @@ export function projectFinderBuilding(
     clinicDistanceM: m?.medical.clinicDistanceM ?? null,
     storeDistanceM: m?.living.nearestDistanceM ?? null,
     nimbyDeduction,
+    hazardDeduction,
+    hazardSummary,
     hasLivability: Boolean(input.livability),
   };
 }
@@ -304,6 +318,7 @@ export function matchesFinderCriteria(
     if (distance === null || distance > criteria.facilityDistanceM) return false;
   }
   if (criteria.excludeNimby && b.nimbyDeduction > 0) return false;
+  if (criteria.excludeHazard && (b.hazardDeduction ?? 0) >= 8) return false;
   return true;
 }
 
@@ -344,9 +359,10 @@ export type FinderRelaxStage = {
 
 /**
  * 放寬階梯（條件太嚴、零結果時依序放寬，取第一個有結果的階段）：
- * 1. 設施距離 ×2 → 2. 交通距離 ×2 → 3. 預算上限 ×1.2
- * → 4. 取消嫌惡排除 → 5. 取消設施勾選。
- * 全部放寬後仍零結果時回傳 stage -1（呼叫端顯示誠實的空狀態，不硬湊）。
+ * 1. 取消災害排除 → 2. 設施距離 ×2 → 3. 交通距離 ×2 → 4. 預算上限 ×1.2
+ * → 5. 取消嫌惡排除 → 6. 取消設施勾選。
+ * 災害排除最先放掉（Barry 2026-12-10 拍板）：災害風險是篩選條件而非硬性需求，
+ * 先放掉它再放其他條件，全部放寬後仍零結果時回傳 stage -1（呼叫端顯示誠實的空狀態，不硬湊）。
  */
 export function relaxFinderCriteria(criteria: FinderCriteria): FinderRelaxStage[] {
   const stages: FinderRelaxStage[] = [{ stage: 0, criteria, relaxedDescription: '' }];
@@ -359,6 +375,9 @@ export function relaxFinderCriteria(criteria: FinderCriteria): FinderRelaxStage[
     stages.push({ stage: stages.length, criteria: current, relaxedDescription: relaxed.join('、') });
   };
 
+  if (criteria.excludeHazard) {
+    push({ ...current, excludeHazard: false }, '取消排除災害高風險區');
+  }
   if (criteria.facilities.length > 0) {
     push(
       { ...current, facilityDistanceM: current.facilityDistanceM * 2 },
@@ -404,7 +423,7 @@ export function searchWithRelaxation(
   return { stage: -1, results: [], relaxedDescription: '', criteria };
 }
 
-/** 選取理由（一句話）：總分、交通、單價、命中的設施。 */
+/** 選取理由（一句話）：總分、交通、單價、命中的設施、災害扣分明細。 */
 export function buildFinderReason(
   b: FinderBuilding,
   criteria: FinderCriteria,
@@ -425,6 +444,8 @@ export function buildFinderReason(
   if (matchedFacilities.length > 0) {
     parts.push(`附近有${matchedFacilities.map((f) => FINDER_FACILITY_MAP[f].label).join('、')}`);
   }
+  // 災害扣分明細（有扣分或液化無資料時附上；無資料照實標示，不隱瞞）。
+  if (b.hazardSummary) parts.push(b.hazardSummary);
   return parts.join(' · ');
 }
 

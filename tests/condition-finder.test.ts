@@ -169,6 +169,52 @@ describe('projectFinderBuilding', () => {
     // 標準組 200m −8 ＋ 寺廟組 150m −4 ＝ −12
     expect(withTemple.nimbyDeduction).toBe(12);
   });
+
+  it('天災合計扣分與摘要由量測分項重算（共用上限 −20；液化無資料照實標示）', () => {
+    const livability = {
+      score: 75,
+      measurements: makeMeasurements({
+        hazard: {
+          worstScenario: null, depthLevel: null, minDepthCm: null, deduction: 0,
+          floodScored: true, faultDistanceM: 50,
+          liquefactionLevel: 'high', liquefactionScored: true,
+          debrisFlowRisk: null, debrisFlowScored: true,
+          sensitiveLandslide: false, sensitiveScored: true,
+        },
+      }),
+      items: [{ key: 'transit', points: 90 }],
+    };
+    const projected = projectFinderBuilding(
+      {
+        id: 'x', cityId: 'taipei', cityName: '臺北市', district: '大安區', districtSlug: 'daan',
+        lng: 121.5, lat: 25.0, address: 'addr',
+        latest: { unitPriceWan: 80, totalPriceWan: 2600 }, latestAny: null, livability,
+      },
+      false,
+    );
+    // 斷層 50m −8 ＋ 液化高 −8 ＝ 16
+    expect(projected.hazardDeduction).toBe(16);
+    expect(projected.hazardSummary).toContain('災害扣 16 分');
+    expect(projected.hazardSummary).toContain('斷層 −8');
+    expect(projected.hazardSummary).toContain('液化高潛勢 −8');
+
+    // 液化未量測、其餘無扣分：摘要為「液化無資料」，不隱瞞
+    const noLiq = projectFinderBuilding(
+      {
+        id: 'x', cityId: 'taipei', cityName: '臺北市', district: '大安區', districtSlug: 'daan',
+        lng: 121.5, lat: 25.0, address: 'addr',
+        latest: { unitPriceWan: 80, totalPriceWan: 2600 }, latestAny: null,
+        livability: {
+          score: 75,
+          measurements: makeMeasurements(),
+          items: [{ key: 'transit', points: 90 }],
+        },
+      },
+      false,
+    );
+    expect(noLiq.hazardDeduction).toBe(0);
+    expect(noLiq.hazardSummary).toBe('液化無資料');
+  });
 });
 
 describe('matchesFinderCriteria', () => {
@@ -228,6 +274,21 @@ describe('matchesFinderCriteria', () => {
   it('嫌惡排除：扣分 > 0 即排除', () => {
     expect(matchesFinderCriteria(makeBuilding(), makeCriteria({ excludeNimby: true }), EMPTY_POI)).toBe(true);
     expect(matchesFinderCriteria(makeBuilding({ nimbyDeduction: 8 }), makeCriteria({ excludeNimby: true }), EMPTY_POI)).toBe(false);
+  });
+
+  it('災害排除：合計扣分 ≥8 排除、−4／−1 保留、舊資料缺欄位視為 0', () => {
+    const c = makeCriteria({ excludeHazard: true });
+    expect(matchesFinderCriteria(makeBuilding({ hazardDeduction: 8 }), c, EMPTY_POI)).toBe(false);
+    expect(matchesFinderCriteria(makeBuilding({ hazardDeduction: 20 }), c, EMPTY_POI)).toBe(false);
+    expect(matchesFinderCriteria(makeBuilding({ hazardDeduction: 7 }), c, EMPTY_POI)).toBe(true);
+    expect(matchesFinderCriteria(makeBuilding({ hazardDeduction: 4 }), c, EMPTY_POI)).toBe(true);
+    expect(matchesFinderCriteria(makeBuilding({ hazardDeduction: 0 }), c, EMPTY_POI)).toBe(true);
+    // 舊資料缺 hazardDeduction 欄位（undefined）視為 0，不排除
+    const legacy = makeBuilding();
+    delete (legacy as Partial<FinderBuilding>).hazardDeduction;
+    expect(matchesFinderCriteria(legacy, c, EMPTY_POI)).toBe(true);
+    // 未勾選排除時，扣 20 分亦保留
+    expect(matchesFinderCriteria(makeBuilding({ hazardDeduction: 20 }), makeCriteria(), EMPTY_POI)).toBe(true);
   });
 
   it('無評分資料的建物不列入', () => {
@@ -297,6 +358,34 @@ describe('relaxFinderCriteria / searchWithRelaxation', () => {
     expect(stages[3].relaxedDescription).toContain('單價上限放寬至 60 萬／坪');
   });
 
+  it('災害排除最先放掉：勾選時第一階即取消災害排除', () => {
+    const stages = relaxFinderCriteria(makeCriteria({
+      facilities: ['park'],
+      mrtMaxM: 500,
+      unitPriceMax: 50,
+      excludeNimby: true,
+      excludeHazard: true,
+    }));
+    expect(stages.map((s) => s.stage)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(stages[1].criteria.excludeHazard).toBe(false);
+    expect(stages[1].relaxedDescription).toContain('取消排除災害高風險區');
+    expect(stages[2].criteria.facilityDistanceM).toBe(1000);
+    expect(stages[5].criteria.excludeNimby).toBe(false);
+    expect(stages[6].criteria.facilities).toEqual([]);
+  });
+
+  it('災害排除放寬後有結果：stage 1 命中並回報放寬說明', () => {
+    const buildings = [makeBuilding({ hazardDeduction: 8 })];
+    const found = searchWithRelaxation(
+      buildings,
+      makeCriteria({ excludeHazard: true }),
+      EMPTY_POI,
+    );
+    expect(found.stage).toBe(1);
+    expect(found.results).toHaveLength(1);
+    expect(found.relaxedDescription).toContain('取消排除災害高風險區');
+  });
+
   it('零結果時放寬到有結果的階段並回報說明；全放寬仍無結果回傳 stage -1', () => {
     const buildings = [makeBuilding({ parkDistanceM: 900, mrtDistanceM: 400, unitPrice: 80 })];
     const found = searchWithRelaxation(
@@ -329,6 +418,16 @@ describe('buildFinderReason / matchedFinderFacilities', () => {
     expect(reason).toContain('捷運 忠孝復興約 400 公尺');
     expect(reason).toContain('單價 80.0 萬／坪');
     expect(reason).toContain('附近有公園');
+  });
+
+  it('理由附加災害扣分明細；液化無資料時照實標示', () => {
+    const b = makeBuilding({ hazardDeduction: 16, hazardSummary: '災害扣 16 分（斷層 −8、液化高潛勢 −8）' });
+    const reason = buildFinderReason(b, makeCriteria(), []);
+    expect(reason).toContain('災害扣 16 分（斷層 −8、液化高潛勢 −8）');
+    const noLiq = makeBuilding({ hazardDeduction: 0, hazardSummary: '液化無資料' });
+    expect(buildFinderReason(noLiq, makeCriteria(), [])).toContain('液化無資料');
+    // 無摘要時不附加災害段落
+    expect(buildFinderReason(makeBuilding({ hazardSummary: null }), makeCriteria(), [])).not.toContain('災害');
   });
 });
 
