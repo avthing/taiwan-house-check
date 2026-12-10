@@ -100,6 +100,9 @@ import {
 } from './searchFilter';
 import { ConditionFinderPanel } from './ConditionFinderPanel';
 import type { FinderStatus } from './ConditionFinderPanel';
+import { FinderQuick } from './FinderQuick';
+import { VerdictCard } from './VerdictCard';
+import { loadNoviceAdvancedOpen, saveNoviceAdvancedOpen } from './noviceAdvanced';
 import { createDefaultFinderCriteria } from './conditionFinder';
 import type { FinderCriteria, FinderResultItem } from './conditionFinder';
 import {
@@ -228,6 +231,15 @@ export function TaipeiMap() {
   /** 左側工作區是否展開（開合狀態存 localStorage，沿用舊抽屜 key；分頁預設探索篩選，不持久化）。 */
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(readInitialWorkspaceOpen);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explore');
+  /**
+   * 新手模式「進階」展開狀態（雙模式第二批，六題共識 Q5）：
+   * 預設收合，只看到找房快捷；展開後才顯示三個分頁；狀態記 localStorage。
+   */
+  const [noviceAdvancedOpen, setNoviceAdvancedOpen] = useState<boolean>(() => loadNoviceAdvancedOpen());
+  function handleNoviceAdvancedChange(next: boolean) {
+    setNoviceAdvancedOpen(next);
+    saveNoviceAdvancedOpen(next);
+  }
   /**
    * 條件找房狀態（元件狀態，不進 store、不進 URL，符合 Phase 3「選取明細不進 URL」的決定）。
    * 但結果與條件會存 localStorage：重新整理後恢復（2026-12-10 跨縣市點擊 bug 後補，
@@ -1942,6 +1954,31 @@ export function TaipeiMap() {
           tab={workspaceTab}
           onTabChange={setWorkspaceTab}
           onOpenChange={handleWorkspaceOpenChange}
+          mode={mode}
+          quickSlot={
+            mode === 'novice' ? (
+              <FinderQuick
+                criteria={finderCriteria}
+                onCriteriaChange={setFinderCriteria}
+                status={finderStatus}
+                progress={finderProgress}
+                results={finderResults}
+                outcome={finderOutcome}
+                error={finderError}
+                selectedRank={finderSelectedRank}
+                onSearch={handleFinderSearch}
+                onCancel={handleFinderCancel}
+                onClear={handleFinderClear}
+                onSelectResult={handleFinderSelectResult}
+                onOpenFullFinder={() => {
+                  handleNoviceAdvancedChange(true);
+                  setWorkspaceTab('finder');
+                }}
+              />
+            ) : undefined
+          }
+          advancedOpen={noviceAdvancedOpen}
+          onAdvancedOpenChange={handleNoviceAdvancedChange}
           exploreSlot={(
             <SearchFilterPanel
               cityName={activeCity.name}
@@ -2140,15 +2177,33 @@ export function TaipeiMap() {
           onWidthChange={handleInspectorWidthChange}
           onWidthCommit={handleInspectorWidthCommit}
         >
-          <BuildingPriceDetail
-            building={selectedBuilding}
-            period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
-            priceFilter={priceFilter}
-            showScore={scoreModeEnabled}
-            includeTempleNimby={includeTempleNimby}
-            poiSummary={focusPoiSummary}
-            onClose={() => setSelectedBuilding(null)}
-          />
+          {mode === 'novice' && selectedBuilding ? (
+            <VerdictCard
+              building={selectedBuilding}
+              includeTempleNimby={includeTempleNimby}
+              onClose={() => setSelectedBuilding(null)}
+            >
+              <BuildingPriceDetail
+                building={selectedBuilding}
+                period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
+                priceFilter={priceFilter}
+                showScore={scoreModeEnabled}
+                includeTempleNimby={includeTempleNimby}
+                poiSummary={focusPoiSummary}
+                onClose={() => setSelectedBuilding(null)}
+              />
+            </VerdictCard>
+          ) : (
+            <BuildingPriceDetail
+              building={selectedBuilding}
+              period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
+              priceFilter={priceFilter}
+              showScore={scoreModeEnabled}
+              includeTempleNimby={includeTempleNimby}
+              poiSummary={focusPoiSummary}
+              onClose={() => setSelectedBuilding(null)}
+            />
+          )}
 
           <LocationScorePanel
             point={locationPoint}

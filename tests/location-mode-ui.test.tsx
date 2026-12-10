@@ -6,6 +6,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
 import { resetMapStore } from '../src/store/mapStore';
+import { MODE_STORAGE_KEY } from '../src/modePreference';
 
 type FakeSource = { data: unknown; setData: ReturnType<typeof vi.fn> };
 
@@ -183,6 +184,8 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
+  // 本檔測專家模式既有行為：先把模式設為專家（預設新手會把分頁收進「進階」）。
+  localStorage.setItem(MODE_STORAGE_KEY, 'expert');
   resetMapStore('');
   sources.clear();
   layerIds.clear();
@@ -218,6 +221,7 @@ afterEach(async () => {
   host.remove();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  localStorage.removeItem(MODE_STORAGE_KEY);
 });
 
 async function settle(rounds = 6) {

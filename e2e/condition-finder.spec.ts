@@ -179,7 +179,8 @@ async function mockFinderData(page: Page, extraPriceCities: string[] = []) {
 async function openFinderAndSearch(page: Page, fill: (page: Page) => Promise<void>, extraPriceCities: string[] = []) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockFinderData(page, extraPriceCities);
-  await page.goto('/');
+  // 本檔測專家模式條件找房：以 ?mode=expert 進站（預設新手會把分頁收進「進階」）。
+  await page.goto('/?mode=expert');
   await expect(page.locator('.map-frame canvas').first()).toBeVisible();
   await page.getByRole('tab', { name: '條件找房' }).click();
   await fill(page);

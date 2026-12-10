@@ -48,7 +48,8 @@ test('URL 同步：帶 sfScore 參數開頁，評分下限還原，重新整理�
   // 注意：無 worker 時逐棟資料不可用，評分滑桿為 disabled，只能測
   // URL→store→UI 的解碼方向（編碼方向由城市／寺廟測試覆蓋同一條
   // urlSync 訂閱路徑）；滑桿 value 仍反映 store，disabled 不影響讀值。
-  await page.goto('/?sfScore=70');
+  // 評分滑桿在探索篩選分頁：以 ?mode=expert 進站（預設新手會把分頁收進「進階」）。
+  await page.goto('/?sfScore=70&mode=expert');
   const scoreSlider = page.locator('input[aria-label="評分下限滑桿"]');
   await expect(scoreSlider).toHaveValue('70');
 
