@@ -1,0 +1,87 @@
+/**
+ * 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋（/ 快捷鍵）＋城市切換＋設定。
+ * 方向 A 扁平風格：暖紙底、底線分隔，控制項 4px 圓角、無浮動陰影。
+ * 窄螢幕（≤899px）隱藏品牌文字，只留搜尋、城市與設定。
+ */
+
+.topBar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 48px;
+  padding: 0 0.75rem;
+  background: var(--surface-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.brand {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.searchSlot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.citySwitcher {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+}
+
+.citySwitcherSelect {
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.6rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.citySwitcherSelect:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.gearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.gearBtn:hover {
+  background: var(--surface-muted);
+}
+
+.gearBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 899px) {
+  .brand {
+    display: none;
+  }
+}

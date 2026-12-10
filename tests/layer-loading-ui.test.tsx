@@ -59,9 +59,6 @@ describe('圖層載入指示（LayerPanel 列內 spinner／失敗重試）', () 
     await act(async () => {
       root.render(
         <LayerPanel
-          drawerOpen
-          activeCategory="hazard"
-          onDrawerOpenChange={vi.fn()}
           layers={layers}
           loading={false}
           manifestError={false}
@@ -79,18 +76,18 @@ describe('圖層載入指示（LayerPanel 列內 spinner／失敗重試）', () 
       );
     });
 
-    const items = host.querySelectorAll('.layer-item');
+    const items = host.querySelectorAll('section[aria-label="自然現象"] > ul > li'); // Phase 4：改 CSS Module，圖層列為區段 ul 的直屬 li（避開圖例／來源巢狀 li）
     expect(items).toHaveLength(2);
 
     // 土壤液化列：spinner + 載入中
     const liquefactionItem = [...items].find((el) => el.textContent?.includes('初級土壤液化潛勢'))!;
     expect(liquefactionItem.querySelector('.layer-spinner')).toBeTruthy();
-    expect(liquefactionItem.querySelector('.layer-load-status')?.textContent).toContain('載入中');
+    expect(liquefactionItem.querySelector('[role="status"]')?.textContent).toContain('載入中'); // Phase 4：改 CSS Module，以 role 查詢
 
     // 淹水列：失敗提示 + 重試鈕，點下觸發 onRetryLayer
     const floodItem = [...items].find((el) => el.textContent?.includes('降雨積水模擬圖'))!;
-    expect(floodItem.querySelector('.layer-load-error')?.textContent).toContain('載入失敗');
-    const retryBtn = floodItem.querySelector<HTMLButtonElement>('.layer-retry-btn')!;
+    expect(floodItem.querySelector('[role="alert"]')?.textContent).toContain('載入失敗'); // Phase 4：改 CSS Module，以 role 查詢
+    const retryBtn = [...floodItem.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '重試')!; // Phase 4：改 CSS Module，以文字查詢
     expect(retryBtn).toBeTruthy();
     await act(async () => { retryBtn.click(); });
     expect(onRetryLayer).toHaveBeenCalledWith('flood-potential');
@@ -100,9 +97,6 @@ describe('圖層載入指示（LayerPanel 列內 spinner／失敗重試）', () 
     await act(async () => {
       root.render(
         <LayerPanel
-          drawerOpen
-          activeCategory="hazard"
-          onDrawerOpenChange={vi.fn()}
           layers={layers}
           loading={false}
           manifestError={false}
@@ -120,6 +114,6 @@ describe('圖層載入指示（LayerPanel 列內 spinner／失敗重試）', () 
       );
     });
     expect(host.querySelector('.layer-spinner')).toBeNull();
-    expect(host.querySelector('.layer-load-error')).toBeNull();
+    expect(host.querySelector('#layer-drawer [role="alert"]')).toBeNull(); // Phase 4：改 CSS Module，以 role 查詢
   });
 });

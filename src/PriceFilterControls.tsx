@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import styles from './PriceFilterControls.module.css';
 import { BUILDING_CATEGORY_LIST } from './buildingPointsTypes';
 import type { BuildingCategory } from './buildingPointsTypes';
 import {
@@ -127,13 +128,13 @@ export function PriceFilterControls({
   const selectedSet = new Set(filter.categories);
 
   return (
-    <div className="price-filter-box" aria-label="金額範圍與房屋類型篩選">
-      <div className="price-filter-header">
-        <span className="price-filter-title">條件篩選</span>
+    <div className={styles.priceFilterBox} aria-label="金額範圍與房屋類型篩選">
+      <div className={styles.priceFilterHeader}>
+        <span className={styles.priceFilterTitle}>條件篩選</span>
         {active && (
           <button
             type="button"
-            className="price-filter-reset-btn"
+            className={styles.priceFilterResetBtn}
             tabIndex={tabIndex}
             onClick={handleReset}
           >
@@ -143,8 +144,8 @@ export function PriceFilterControls({
       </div>
 
       {/* 1. 金額基準切換：總價｜單價 */}
-      <div className="filter-row">
-        <span className="filter-sublabel">金額基準：</span>
+      <div className={styles.filterRow}>
+        <span className={styles.filterSublabel}>金額基準：</span>
         <div className="layer-mode-group" role="radiogroup" aria-label="篩選金額基準">
           <button
             type="button"
@@ -170,14 +171,14 @@ export function PriceFilterControls({
       </div>
 
       {/* 2. 快速選項 */}
-      <div className="filter-presets" role="group" aria-label="快速金額範圍">
+      <div className={styles.filterPresets} role="group" aria-label="快速金額範圍">
         {presets.map((preset) => {
           const isSelected = filter.minPrice === preset.minPrice && filter.maxPrice === preset.maxPrice;
           return (
             <button
               key={preset.id}
               type="button"
-              className={`filter-preset-btn${isSelected ? ' is-active' : ''}`}
+              className={`${styles.filterPresetBtn}${isSelected ? ` ${styles.isActive}` : ''}`}
               aria-pressed={isSelected}
               tabIndex={tabIndex}
               onClick={() => {
@@ -192,17 +193,17 @@ export function PriceFilterControls({
       </div>
 
       {/* 3. 雙把手範圍滑桿 */}
-      <div className="dual-slider-wrap">
-        <div className="dual-slider-track" aria-hidden="true">
+      <div className={styles.dualSliderWrap}>
+        <div className={styles.dualSliderTrack} aria-hidden="true">
           <div
-            className="dual-slider-fill"
+            className={styles.dualSliderFill}
             style={{ left: `${minPct}%`, width: `${Math.max(0, maxPct - minPct)}%` }}
           />
         </div>
         <input
           type="range"
           role="slider"
-          className="dual-slider-input is-min"
+          className={styles.dualSliderInput}
           aria-label={`最低${filter.basis === 'total' ? '總價（萬元）' : '單價（萬元每坪）'}`}
           aria-valuemin={bounds.min}
           aria-valuemax={bounds.max}
@@ -217,7 +218,7 @@ export function PriceFilterControls({
         <input
           type="range"
           role="slider"
-          className="dual-slider-input is-max"
+          className={styles.dualSliderInput}
           aria-label={`最高${filter.basis === 'total' ? '總價（萬元）' : '單價（萬元每坪）'}`}
           aria-valuemin={bounds.min}
           aria-valuemax={bounds.max}
@@ -232,8 +233,8 @@ export function PriceFilterControls({
       </div>
 
       {/* 4. 最小／最大數字輸入＋上限不限 */}
-      <div className="filter-num-inputs">
-        <label className="filter-num-field">
+      <div className={styles.filterNumInputs}>
+        <label className={styles.filterNumField}>
           <span>最低</span>
           <input
             type="number"
@@ -247,8 +248,8 @@ export function PriceFilterControls({
             onChange={(e) => handleMinInputChange(e.target.value)}
           />
         </label>
-        <span className="filter-num-sep" aria-hidden="true">～</span>
-        <label className="filter-num-field">
+        <span className={styles.filterNumSep} aria-hidden="true">～</span>
+        <label className={styles.filterNumField}>
           <span>最高</span>
           <input
             type="number"
@@ -262,10 +263,10 @@ export function PriceFilterControls({
             onChange={(e) => handleMaxInputChange(e.target.value)}
           />
         </label>
-        <span className="filter-num-unit">{bounds.unit}</span>
+        <span className={styles.filterNumUnit}>{bounds.unit}</span>
       </div>
 
-      <label className="filter-unlimited-check">
+      <label className={styles.filterUnlimitedCheck}>
         <input
           type="checkbox"
           checked={filter.maxPrice === null}
@@ -279,29 +280,29 @@ export function PriceFilterControls({
       </label>
 
       {validationError && (
-        <p className="filter-error-msg" role="alert">{validationError}</p>
+        <p className={styles.filterErrorMsg} role="alert">{validationError}</p>
       )}
 
       {/* 5. 房屋類型多選（附型態 SVG 與目前資料棟數） */}
-      <div className="filter-categories" role="group" aria-label="房屋類型多選">
-        <div className="filter-sublabel">房屋類型（棟層級）：</div>
-        <div className="filter-category-grid">
+      <div className={styles.filterCategories} role="group" aria-label="房屋類型多選">
+        <div className={styles.filterSublabel}>房屋類型（棟層級）：</div>
+        <div className={styles.filterCategoryGrid}>
           {BUILDING_CATEGORY_LIST.map((cat) => {
             const checked = selectedSet.has(cat.id);
             const count = categoryCounts[cat.id] ?? 0;
             return (
-              <label key={cat.id} className={`filter-cat-option${checked ? ' is-checked' : ''}`}>
+              <label key={cat.id} className={`${styles.filterCatOption}${checked ? ` ${styles.isChecked}` : ''}`}>
                 <input
                   type="checkbox"
                   checked={checked}
                   tabIndex={tabIndex}
                   onChange={() => toggleCategory(cat.id)}
                 />
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" className="filter-cat-svg">
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" className={styles.filterCatSvg}>
                   <path d={cat.svgPath} fill="currentColor" />
                 </svg>
-                <span className="filter-cat-name">{cat.shortLabel}</span>
-                <span className="filter-cat-count">({count.toLocaleString('zh-TW')})</span>
+                <span className={styles.filterCatName}>{cat.shortLabel}</span>
+                <span className={styles.filterCatCount}>({count.toLocaleString('zh-TW')})</span>
               </label>
             );
           })}
@@ -309,7 +310,7 @@ export function PriceFilterControls({
       </div>
 
       {loadingAllDistricts && (
-        <p className="filter-loading-note" role="status">正在載入臺北市 12 區資料以重算篩選統計…</p>
+        <p className={styles.filterLoadingNote} role="status">正在載入臺北市 12 區資料以重算篩選統計…</p>
       )}
     </div>
   );

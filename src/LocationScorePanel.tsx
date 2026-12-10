@@ -3,6 +3,8 @@ import { FOCUS_RADII_M } from './focusMode';
 import type { PoiRadiusSummary } from './focusMode';
 import type { BuildingLivabilityScore } from './livabilityScore';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
+import styles from './BuildingDetail.module.css';
+import locStyles from './LocationScorePanel.module.css';
 import { unscoredFactorNotes } from './locationScore';
 
 export type LocationScorePoint = {
@@ -59,28 +61,28 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
 
   return (
     <section
-      className="building-detail-panel location-score-panel"
+      className={styles.buildingDetailPanel}
       role="dialog"
       aria-modal="false"
       aria-label="位置環境評分"
       data-location-score-panel="true"
     >
-      <div className="building-detail-handle" aria-hidden="true" />
-      <header className="building-detail-header">
-        <div className="building-detail-title-wrap">
-          <h2 className="building-detail-title">{point.label ?? '自選位置'}</h2>
-          <p className="building-detail-subtitle">
+      <div className={styles.buildingDetailHandle} aria-hidden="true" />
+      <header className={styles.buildingDetailHeader}>
+        <div className={styles.buildingDetailTitleWrap}>
+          <h2 className={styles.buildingDetailTitle}>{point.label ?? '自選位置'}</h2>
+          <p className={styles.buildingDetailSubtitle}>
             {district && <span>{district}</span>}
             <span>
               座標 {point.lat.toFixed(5)}° N，{point.lng.toFixed(5)}° E
             </span>
-            <span className="building-detail-pill">位置評分</span>
+            <span className={styles.buildingDetailPill}>位置評分</span>
           </p>
         </div>
         <button
           ref={closeBtnRef}
           type="button"
-          className="building-detail-close"
+          className={styles.buildingDetailClose}
           aria-label="關閉位置評分"
           onClick={onClose}
         >
@@ -88,23 +90,23 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
         </button>
       </header>
 
-      <div className="building-detail-body">
-        <p className="location-score-notice" data-testid="location-score-notice" role="note">
+      <div className={styles.buildingDetailBody}>
+        <p className={locStyles.locationScoreNotice} data-testid="location-score-notice" role="note">
           此位置無成交紀錄，僅環境評分：依周邊設施距離與淹水範圍即時計算，不含任何價格資訊。
         </p>
 
         {status === 'outside' && (
-          <p className="location-score-state is-outside" role="alert">
+          <p className={`${locStyles.locationScoreState} ${locStyles.isOutside}`} role="alert">
             此點不在目前城市的資料涵蓋範圍內，無法計算環境分數。請在城市範圍內重新點選，或切換到該點所屬城市。
           </p>
         )}
         {status === 'error' && (
-          <p className="location-score-state is-error" role="alert">
+          <p className={`${locStyles.locationScoreState} ${locStyles.isError}`} role="alert">
             評分資料載入失敗，請稍後重試。
           </p>
         )}
         {status === 'loading' && (
-          <p className="location-score-state" role="status">
+          <p className={locStyles.locationScoreState} role="status">
             環境分數計算中…
           </p>
         )}
@@ -112,9 +114,9 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
         {status === 'ready' && score && (
           <>
             {notes.length > 0 && (
-              <div className="location-score-unscored" aria-label="未計入因子">
-                <h3 className="location-score-unscored-title">未計入因子</h3>
-                <ul className="location-score-unscored-list">
+              <div className={locStyles.locationScoreUnscored} aria-label="未計入因子">
+                <h3 className={locStyles.locationScoreUnscoredTitle}>未計入因子</h3>
+                <ul className={locStyles.locationScoreUnscoredList}>
                   {notes.map((note) => (
                     <li key={note}>{note}</li>
                   ))}
@@ -123,20 +125,20 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
             )}
 
             {poiSummary !== undefined && (
-              <div className="building-detail-poi-summary" aria-label="周邊設施距離統計">
-                <h3 className="building-detail-poi-title">周邊設施（直線距離）</h3>
+              <div className={styles.buildingDetailPoiSummary} aria-label="周邊設施距離統計">
+                <h3 className={styles.buildingDetailPoiTitle}>周邊設施（直線距離）</h3>
                 {poiSummary === null ? (
-                  <p className="building-detail-poi-note">設施數量計算中…</p>
+                  <p className={styles.buildingDetailPoiNote}>設施數量計算中…</p>
                 ) : poiSummary.length === 0 ? (
-                  <p className="building-detail-poi-note">此城市未提供設施點位圖層</p>
+                  <p className={styles.buildingDetailPoiNote}>此城市未提供設施點位圖層</p>
                 ) : (
-                  <ul className="building-detail-poi-list">
+                  <ul className={styles.buildingDetailPoiList}>
                     {poiSummary.map((item) => (
-                      <li key={item.layerId} className="building-detail-poi-row">
-                        <span className="building-detail-poi-name">{item.title}</span>
-                        <span className="building-detail-poi-counts">
+                      <li key={item.layerId} className={styles.buildingDetailPoiRow}>
+                        <span className={styles.buildingDetailPoiName}>{item.title}</span>
+                        <span className={styles.buildingDetailPoiCounts}>
                           {FOCUS_RADII_M.map((radius, i) => (
-                            <span key={radius} className="building-detail-poi-count">
+                            <span key={radius} className={styles.buildingDetailPoiCount}>
                               {radius}m 內 <strong>{item.counts[i] ?? 0}</strong>
                             </span>
                           ))}
@@ -153,9 +155,9 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
         )}
       </div>
 
-      <footer className="building-detail-footer">
-        <span className="building-detail-summary">環境評分與逐棟建物使用同一套量測與公式，同一位置分數一致。</span>
-        <span className="building-detail-disclaimer">按 Esc 關閉 · 資料僅供參考</span>
+      <footer className={styles.buildingDetailFooter}>
+        <span className={styles.buildingDetailSummary}>環境評分與逐棟建物使用同一套量測與公式，同一位置分數一致。</span>
+        <span className={styles.buildingDetailDisclaimer}>按 Esc 關閉 · 資料僅供參考</span>
       </footer>
     </section>
   );

@@ -15,7 +15,7 @@
  * CSS Module），其餘介面維持現有外觀。
  *
  * 舊變數名（--surface、--line、--muted、--focus、--accent、--danger、
- * --warn、--map、--up、--down、--rail-width、--drawer-width）保留為
+ * --warn、--map、--up、--down）保留為
  * semantic 層的 alias，供尚未遷移的 styles.css 規則繼續使用；
  * 新程式碼請用 semantic 層名稱。
  */
@@ -103,11 +103,9 @@
   --up: var(--price-up);
   --down: var(--price-down);
 
-  /* ---------- component：尺寸與層級（現有數值） ---------- */
-  --rail-width: 68px;
-  --drawer-width: 340px;
-  --workspace-width: var(--drawer-width);
-  --inspector-width: 400px;
+  /* ---------- component：尺寸與層級（Phase 4 新版面：工作區 360px、檢視面板 380px，依 ui-draft） ---------- */
+  --workspace-width: 360px;
+  --inspector-width: 380px;
   --map-control-size: 29px;
   --z-map-overlay: 5;
   --z-floating: 10;

@@ -97,7 +97,7 @@ describe('建物明細環境參考分數面板（3.3）', () => {
       root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
     });
 
-    const panel = host.querySelector('.livability-panel')!;
+    const panel = host.querySelector('section[aria-label="環境參考分數"]')! // Phase 4：LivabilityScorePanel 改 CSS Module，以 aria-label 查詢;
     expect(panel).toBeTruthy();
     expect(panel.textContent).toContain('參考分數');
     expect(panel.textContent).toContain('不是房價預測');
@@ -110,7 +110,8 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     expect(panel.textContent).toContain('得分細項');
     expect(panel.textContent).toContain('扣分細項');
     expect(panel.textContent).toContain('權重');
-    const heads = [...host.querySelectorAll('.livability-item-head')];
+    // Phase 4：改 CSS Module，以 aria-expanded 查詢細項按鈕
+    const heads = [...host.querySelectorAll('button[aria-expanded]')];
     expect(heads).toHaveLength(6);
     expect(panel.textContent).toContain('扣 13 分');
     expect(panel.textContent).toContain('扣 3 分');
@@ -118,7 +119,7 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     // 展開交通面向：最近設施、距離、資料日期
     const transitHead = heads.find((h) => h.textContent?.includes('交通'))!;
     await act(async () => { (transitHead as HTMLButtonElement).click(); });
-    const detail = host.querySelector('.livability-item-detail')!;
+    const detail = transitHead.closest('li')!.querySelector('div')!; // Phase 4：改 CSS Module，細項展開內容為按鈕同層 li 內的 div
     expect(detail.textContent).toContain('捷運忠孝復興站');
     expect(detail.textContent).toContain('250 公尺');
     expect(detail.textContent).toContain('2026-12-07');
@@ -126,11 +127,11 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     // 展開自然災害：說明液化未計分
     const hazardHead = heads.find((h) => h.textContent?.includes('自然災害'))!;
     await act(async () => { (hazardHead as HTMLButtonElement).click(); });
-    expect(host.querySelector('.livability-item-detail')?.textContent).toContain('土壤液化');
-    expect(host.querySelector('.livability-item-detail')?.textContent).toContain('未納入計分');
+    expect(panel.textContent).toContain('土壤液化');
+    expect(panel.textContent).toContain('未納入計分');
 
     // 內含可展開的給分標準與「為何附近有超商分數仍偏低」說明
-    const guide = host.querySelector('.scoring-guide-details')!;
+    const guide = host.querySelector('details')! // Phase 4：改 CSS Module，給分標準以 details 元素查詢;
     expect(guide).toBeTruthy();
     expect(guide.textContent).toContain('1–4 家 20 分');
     expect(guide.textContent).toContain('為何附近明明有超商，分數卻偏低');
@@ -140,7 +141,7 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     await act(async () => {
       root.render(<BuildingPriceDetail building={sampleBuilding(false)} period="2025 Q4～2026 Q3" onClose={() => {}} />);
     });
-    expect(host.querySelector('.livability-panel')).toBeNull();
+    expect(host.querySelector('section[aria-label="環境參考分數"]')).toBeNull();
   });
 
   it('未計分面向顯示「未計分」且展開說明不列入總分', async () => {
@@ -151,11 +152,13 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     await act(async () => {
       root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
     });
-    const heads = [...host.querySelectorAll('.livability-item-head')];
+    // Phase 4：改 CSS Module，以 aria-expanded 查詢細項按鈕
+    const heads = [...host.querySelectorAll('button[aria-expanded]')];
     const medicalHead = heads.find((h) => h.textContent?.includes('醫療'))!;
     expect(medicalHead.textContent).toContain('未計分');
     await act(async () => { (medicalHead as HTMLButtonElement).click(); });
-    expect(host.querySelector('.livability-item-detail')?.textContent).toContain('未計分');
+    // Phase 4：改 CSS Module，展開說明文字以面板整體文字驗證
+    expect(host.querySelector('section[aria-label="環境參考分數"]')?.textContent).toContain('未計分');
   });
 
   it('調整權重滑桿後總分即時重算', async () => {
@@ -175,7 +178,7 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     const after = Number(host.querySelector('[data-testid="livability-total"]')!.textContent);
     // 交通原為滿分面向，權重歸零後總分應下降（重新正規化其餘面向）
     expect(after).toBeLessThan(before);
-    expect(host.querySelector('.livability-panel')?.textContent).toContain('已自訂');
+    expect(host.querySelector('section[aria-label="環境參考分數"]')?.textContent).toContain('已自訂');
   });
 });
 
@@ -273,7 +276,7 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     await act(async () => {
       root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" showScore={false} onClose={() => {}} />);
     });
-    expect(host.querySelector('.livability-panel')).toBeNull();
+    expect(host.querySelector('section[aria-label="環境參考分數"]')).toBeNull();
 
     // 建物滑過 Tooltip：評分模式關閉時不顯示，開啟時顯示總分與得分／扣分細項
     const feature = {
@@ -314,8 +317,6 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     await act(async () => {
       root.render(
         <LayerPanel
-          drawerOpen
-          onDrawerOpenChange={() => {}}
           layers={[scoreLayer]}
           loading={false}
           manifestError={false}
@@ -330,7 +331,7 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
         />,
       );
     });
-    const drawerGuide = host.querySelector('.scoring-guide-details');
+    const drawerGuide = host.querySelector('details'); // Phase 4：給分標準改共用 CSS Module，以 details 元素查詢
     expect(drawerGuide).toBeTruthy();
     expect(drawerGuide?.textContent).toContain('給分標準說明');
     expect(drawerGuide?.textContent).toContain('500 公尺內超商／超市／市場總家數');

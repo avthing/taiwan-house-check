@@ -3,6 +3,7 @@
 import { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
 import type { GeoJSONSource, LngLatLike } from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import shellStyles from './AppShell.module.css';
 import { ActiveFilterBar } from './ActiveFilterBar';
 import { AddressSearch } from './AddressSearch';
 import type { SearchCandidate } from './addressNormalize';
@@ -21,8 +22,11 @@ import { findDistrictAtPoint } from './locationMeasure';
 import type { BoundaryFeatureCollection } from './locationMeasure';
 import { applyTempleNimbyPreference, formatLivabilityTooltipSummary } from './livabilityScore';
 import type { BuildingLivabilityScore } from './livabilityScore';
+import { Inspector } from './Inspector';
 import { SettingsPanel } from './SettingsPanel';
-import { useIncludeTempleNimby } from './scoringPreferences';
+import { TopBar } from './TopBar';
+import { Workspace } from './Workspace';
+import type { WorkspaceTab } from './Workspace';
 import {
   AGE_TIER_MAP,
   BUILDING_CATEGORY_MAP,
@@ -39,7 +43,6 @@ import type {
   BuildingPointProperties,
   BuildingPointsDistrictGeoJson,
   BuildingPointsIndex,
-  PriceDisplayMode,
 } from './buildingPointsTypes';
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from './cityConfig';
 import { CityLoadingOverlay } from './CityLoadingOverlay';
@@ -49,7 +52,6 @@ import {
   DEFAULT_MAP_ZOOM,
   DISTRICT_CARD_MAX_ZOOM,
   DISTRICT_CARD_MIN_ZOOM,
-  DRAWER_CATEGORY_STORAGE_KEY,
   DRAWER_DESKTOP_BREAKPOINT,
   DRAWER_STORAGE_KEY,
   prefersReducedMotion,
@@ -59,9 +61,9 @@ import { LayerPanel } from './LayerPanel';
 import type { DistrictPriceSummary } from './LayerPanel';
 import { loadingLayerIds, reduceLayerLoadSignal, sourceIdForLayerId } from './layerLoading';
 import type { LayerLoadStateMap } from './layerLoading';
-import { defaultOpacityFor, syncOverlayLayers } from './overlayLayers';
-import { getLayerDisplayName, isPanelCategoryId } from './layerTypes';
-import type { LayerEntry, LayerManifest, PanelCategoryId } from './layerTypes';
+import { syncOverlayLayers } from './overlayLayers';
+import { getLayerDisplayName } from './layerTypes';
+import type { LayerEntry, LayerManifest } from './layerTypes';
 import {
   EMPTY_FOCUS_CIRCLES,
   buildFocusCirclesGeoJson,
@@ -80,27 +82,21 @@ import {
   createDefaultPriceFilter,
   filterBuildingFeatures,
   isPriceFilterActive,
-  loadPriceFilterFromStorage,
   recomputeFilteredDistrictCards,
-  savePriceFilterToStorage,
 } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
 import { mountMapRuntime } from './mapRuntime';
+import { mapStore, useMapStore } from './store/mapStore';
+import { installUrlSync } from './store/urlSync';
 import { PricePointsStore } from './pricePointsData';
 import { NimbyFilterControls } from './NimbyFilterControls';
-import {
-  buildNimbyMapFilter,
-  loadNimbyDisplayFilterFromStorage,
-  saveNimbyDisplayFilterToStorage,
-} from './nimbyDisplayFilter';
+import { buildNimbyMapFilter } from './nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
 import { SearchFilterPanel } from './SearchFilterPanel';
 import {
   applyBuildingSearchFilter,
   createDefaultSearchFilter,
   isSearchFilterActive,
-  loadSearchFilterFromStorage,
-  saveSearchFilterToStorage,
 } from './searchFilter';
 import type { BuildingSearchFilterState } from './searchFilter';
 
@@ -110,18 +106,7 @@ const taipeiZoom = DEFAULT_MAP_ZOOM;
 export const FAULT_SENSITIVE_DEMO_CENTER: [number, number] = [120.75, 24.15];
 export const FAULT_SENSITIVE_DEMO_ZOOM = 11;
 
-function readInitialActiveCategory(): PanelCategoryId {
-  if (typeof window === 'undefined') return 'district';
-  try {
-    const saved = window.localStorage.getItem(DRAWER_CATEGORY_STORAGE_KEY);
-    if (isPanelCategoryId(saved)) return saved;
-  } catch {
-    // 忽略 storage 不可用情境
-  }
-  return 'district';
-}
-
-function readInitialDrawerOpen(): boolean {
+function readInitialWorkspaceOpen(): boolean {
   if (typeof window === 'undefined') return true;
   try {
     const saved = window.localStorage.getItem(DRAWER_STORAGE_KEY);
@@ -179,8 +164,10 @@ export function TaipeiMap() {
   const loadedPriceUrlRef = useRef<string | null>(null);
   const loadedBoundaryUrlRef = useRef<string | null>(null);
 
-  const [cityId, setCityId] = useState<string>(DEFAULT_CITY_ID);
-  const cityRef = useRef<string>(DEFAULT_CITY_ID);
+  /** 城市識別（Phase 3：改由 store 持有，見 src/store/mapStore.ts）。 */
+  const cityId = useMapStore((s) => s.cityId);
+  const cityRef = useRef<string>(cityId);
+  cityRef.current = cityId;
   /** 各疊圖圖層的即時載入狀態（loading／error），由 MapLibre sourcedata 事件驅動。 */
   const [layerLoadStates, setLayerLoadStates] = useState<LayerLoadStateMap>({});
   /** 圖層載入失敗後使用者按「重試」時遞增，觸發 overlay 同步 effect 重新加入 source。 */
@@ -191,26 +178,29 @@ export function TaipeiMap() {
   const [citySwitchPending, setCitySwitchPending] = useState(false);
   /** 城市 manifest 載入失敗後按「重新載入」時遞增，觸發 manifest effect 重跑。 */
   const [manifestReloadTick, setManifestReloadTick] = useState(0);
-  const [camera, setCamera] = useState({ lng: taipeiCenter[0], lat: taipeiCenter[1], zoom: taipeiZoom });
+  /** 地圖視角（Phase 3：改由 store 持有；mapRuntime 的 moveend 回寫 store）。 */
+  const camera = useMapStore((s) => s.camera);
   const [mapFailed, setMapFailed] = useState(false);
   const [mapReadyTick, setMapReadyTick] = useState(0);
   const [manifestLoading, setManifestLoading] = useState(true);
   const [releaseUnavailable, setReleaseUnavailable] = useState(false);
   const [manifestLayers, setManifestLayers] = useState<LayerEntry[]>([]);
   const [manifestBasemapUrl, setManifestBasemapUrl] = useState<string | undefined>(undefined);
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(readInitialDrawerOpen);
-  const [activeCategory, setActiveCategory] = useState<PanelCategoryId>(readInitialActiveCategory);
-  const [enabledLayerIds, setEnabledLayerIds] = useState<Set<string>>(() => new Set(['district-boundary', 'district-price', 'price-points']));
-  const [showPriceFill, setShowPriceFill] = useState(false);
-  const [priceDisplayMode, setPriceDisplayMode] = useState<PriceDisplayMode>('unit');
-  const [priceFilter, setPriceFilter] = useState<PriceFilterState>(loadPriceFilterFromStorage);
-  const [nimbyDisplayFilter, setNimbyDisplayFilter] = useState<NimbyDisplayFilterState>(loadNimbyDisplayFilterFromStorage);
-  const [searchFilter, setSearchFilter] = useState<BuildingSearchFilterState>(loadSearchFilterFromStorage);
-  const [searchPanelOpen, setSearchPanelOpen] = useState(false);
+  /** 左側工作區是否展開（開合狀態存 localStorage，沿用舊抽屜 key；分頁預設探索篩選，不持久化）。 */
+  const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(readInitialWorkspaceOpen);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explore');
+  /** 圖層狀態（Phase 3：改由 store 持有，見 src/store/mapStore.ts）。 */
+  const enabledLayerIds = useMapStore((s) => s.enabledLayerIds);
+  const showPriceFill = useMapStore((s) => s.showPriceFill);
+  const priceDisplayMode = useMapStore((s) => s.priceDisplayMode);
+  /** 篩選狀態（Phase 3：改由 store 持有，見 src/store/mapStore.ts；寫回 localStorage 由 store 負責）。 */
+  const priceFilter = useMapStore((s) => s.priceFilter);
+  const nimbyDisplayFilter = useMapStore((s) => s.nimbyDisplayFilter);
+  const searchFilter = useMapStore((s) => s.searchFilter);
   const [allDistrictsVersion, setAllDistrictsVersion] = useState(0);
   const [loadingAllDistricts, setLoadingAllDistricts] = useState(false);
-  const [opacities, setOpacities] = useState<Record<string, number>>({});
-  const [selectedScenarios, setSelectedScenarios] = useState<Record<string, string>>({});
+  const opacities = useMapStore((s) => s.opacities);
+  const selectedScenarios = useMapStore((s) => s.selectedScenarios);
   const [priceSummary, setPriceSummary] = useState<DistrictPriceSummary | null>(null);
   const [districtCards, setDistrictCards] = useState<DistrictCardData[]>([]);
   const [hoveredDistrict, setHoveredDistrict] = useState<string | null>(null);
@@ -251,25 +241,11 @@ export function TaipeiMap() {
   });
 
   const basemapUrl = manifestBasemapUrl ?? (manifestLoading ? undefined : devBasemapUrl);
-  const drawerOpenRef = useRef(drawerOpen);
-  drawerOpenRef.current = drawerOpen;
-  const priceDisplayModeRef = useRef(priceDisplayMode);
-  priceDisplayModeRef.current = priceDisplayMode;
-  const priceFilterRef = useRef(priceFilter);
-  priceFilterRef.current = priceFilter;
-  const searchFilterRef = useRef(searchFilter);
-  searchFilterRef.current = searchFilter;
   locationModeArmedRef.current = locationModeArmed;
   const pricePointsEnabled = enabledLayerIds.has('price-points');
-  const pricePointsEnabledRef = useRef(pricePointsEnabled);
-  pricePointsEnabledRef.current = pricePointsEnabled;
   const scoreModeEnabled = enabledLayerIds.has('district-score');
-  const scoreModeEnabledRef = useRef(scoreModeEnabled);
-  scoreModeEnabledRef.current = scoreModeEnabled;
-  // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，存 localStorage；預設不列入）
-  const [includeTempleNimby, setIncludeTempleNimby] = useIncludeTempleNimby();
-  const includeTempleNimbyRef = useRef(includeTempleNimby);
-  includeTempleNimbyRef.current = includeTempleNimby;
+  // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，Phase 3 改由 store 持有；預設不列入）
+  const includeTempleNimby = useMapStore((s) => s.includeTempleNimby);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
@@ -297,20 +273,10 @@ export function TaipeiMap() {
   );
   const pricePointsIndexUrl = pricePointsLayer?.dataUrl ?? null;
 
-  function handleDrawerOpenChange(next: boolean) {
-    if (next) setSearchPanelOpen(false);
-    setDrawerOpen(next);
+  function handleWorkspaceOpenChange(next: boolean) {
+    setWorkspaceOpen(next);
     try {
       window.localStorage.setItem(DRAWER_STORAGE_KEY, String(next));
-    } catch {
-      // 忽略 storage 寫入失敗
-    }
-  }
-
-  function handleActiveCategoryChange(next: PanelCategoryId) {
-    setActiveCategory(next);
-    try {
-      window.localStorage.setItem(DRAWER_CATEGORY_STORAGE_KEY, next);
     } catch {
       // 忽略 storage 寫入失敗
     }
@@ -355,25 +321,8 @@ export function TaipeiMap() {
         const layers = Array.isArray(manifest.layers) ? manifest.layers : [];
         setManifestLayers(layers);
 
-        const initialScenarios: Record<string, string> = {};
-        const initialOpacities: Record<string, number> = {};
-        const defaultEnabled = new Set<string>();
-        for (const layer of layers) {
-          initialOpacities[layer.id] = defaultOpacityFor(layer.id);
-          if (layer.scenarios && layer.scenarios.length > 0) {
-            initialScenarios[layer.id] = layer.scenarios[0].id;
-          }
-          if (
-            (layer.id === 'district-boundary' || layer.id === 'district-price' || layer.id === 'price-points') &&
-            (layer.status === 'available' || layer.status === 'degraded') &&
-            layer.dataUrl
-          ) {
-            defaultEnabled.add(layer.id);
-          }
-        }
-        setOpacities((prev) => ({ ...initialOpacities, ...prev }));
-        setSelectedScenarios((prev) => ({ ...initialScenarios, ...prev }));
-        setEnabledLayerIds(defaultEnabled);
+        // 圖層預設由 store 套用：無 URL 圖層時重算預設，有 URL 圖層時以分享設定取交集。
+        mapStore.getState().applyManifestLayerDefaults(layers);
 
         const basemapLayer = layers.find(
           (layer) => layer.id === 'basemap' && layer.status === 'available' && layer.serviceType === 'pmtiles' && typeof layer.dataUrl === 'string',
@@ -397,9 +346,8 @@ export function TaipeiMap() {
 
   function handleCityChange(nextCityId: string) {
     if (nextCityId === cityId) return;
-    cityRef.current = nextCityId;
     setCitySwitchPending(true);
-    setCityId(nextCityId);
+    mapStore.getState().setCity(nextCityId);
   }
 
   function handleRetryCityLoad() {
@@ -516,15 +464,15 @@ export function TaipeiMap() {
     }
   }, [pricePointsIndexUrl]);
 
-  // 有篩選條件啟用，或抽屜開啟「行政區」需顯示各房屋類型總棟數時，載入全部 12 區分檔
+  // 有篩選條件啟用，或工作區開啟需顯示全區統計（探索頁總棟數、圖層頁各房屋類型棟數）時，載入全部 12 區分檔
   const filterActive = isPriceFilterActive(priceFilter);
   const searchFilterActive = isSearchFilterActive(searchFilter);
   useEffect(() => {
     if (!pricePointsIndex) return;
-    if (filterActive || searchFilterActive || (drawerOpen && activeCategory === 'district' && pricePointsEnabled)) {
+    if (filterActive || searchFilterActive || (workspaceOpen && pricePointsEnabled)) {
       void ensureAllDistrictsLoaded();
     }
-  }, [pricePointsIndex, filterActive, searchFilterActive, drawerOpen, activeCategory, pricePointsEnabled, ensureAllDistrictsLoaded]);
+  }, [pricePointsIndex, filterActive, searchFilterActive, workspaceOpen, pricePointsEnabled, ensureAllDistrictsLoaded]);
 
   // 依據已載入資料計算目前城市（或已載入區）的篩選統計、各型態棟數與篩選後區均價卡片
   const allLoadedFeatures = useMemo(() => {
@@ -569,18 +517,15 @@ export function TaipeiMap() {
   }, [displayedDistrictCards, includeTempleNimby]);
 
   function handlePriceFilterChange(next: PriceFilterState) {
-    setPriceFilter(next);
-    savePriceFilterToStorage(next);
+    mapStore.getState().setPriceFilter(next);
   }
 
   function handleNimbyDisplayFilterChange(next: NimbyDisplayFilterState) {
-    setNimbyDisplayFilter(next);
-    saveNimbyDisplayFilterToStorage(next);
+    mapStore.getState().setNimbyDisplayFilter(next);
   }
 
   function handleSearchFilterChange(next: BuildingSearchFilterState) {
-    setSearchFilter(next);
-    saveSearchFilterToStorage(next);
+    mapStore.getState().setSearchFilter(next);
   }
 
   /** 「清除全部篩選」：搜尋面板篩選與圖層面板金額／類型篩選一併回到預設。 */
@@ -676,7 +621,7 @@ export function TaipeiMap() {
 
     const seq = ++viewportLoadSeqRef.current;
     const zoom = instance.getZoom();
-    const enabled = pricePointsEnabledRef.current;
+    const enabled = mapStore.getState().enabledLayerIds.has('price-points');
     const idx = pricePointsStore.getIndex();
 
     const calcCacheTotals = () => pricePointsStore.cacheTotals();
@@ -736,7 +681,7 @@ export function TaipeiMap() {
     }
 
     // 忽略過期的非同步載入結果
-    if (seq !== viewportLoadSeqRef.current || !mapLoadedRef.current || !pricePointsEnabledRef.current) return;
+    if (seq !== viewportLoadSeqRef.current || !mapLoadedRef.current || !mapStore.getState().enabledLayerIds.has('price-points')) return;
 
     const currentZoom = instance.getZoom();
     if (currentZoom < PRICE_POINTS_CLUSTER_MIN_ZOOM) {
@@ -755,9 +700,9 @@ export function TaipeiMap() {
 
     // 即時套用 4d 金額與房屋類型篩選並量測重算耗時；搜尋面板篩選疊加於其上（AND）
     const filterT0 = performance.now();
-    const priceFiltered = filterBuildingFeatures(rawInIntersecting, priceFilterRef.current).filteredFeatures;
-    const { filteredFeatures } = applyBuildingSearchFilter(priceFiltered, searchFilterRef.current, {
-      includeTempleNimby: includeTempleNimbyRef.current,
+    const priceFiltered = filterBuildingFeatures(rawInIntersecting, mapStore.getState().priceFilter).filteredFeatures;
+    const { filteredFeatures } = applyBuildingSearchFilter(priceFiltered, mapStore.getState().searchFilter, {
+      includeTempleNimby: mapStore.getState().includeTempleNimby,
     });
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
@@ -1077,7 +1022,7 @@ export function TaipeiMap() {
       ? selectNonOverlappingLabelBuildings(
         inViewport,
         (coords) => instance.project(coords),
-        priceDisplayModeRef.current,
+        mapStore.getState().priceDisplayMode,
         { maxLabels: MAX_VISIBLE_BUILDING_MARKERS },
       )
       : inViewport.slice(0, MAX_VISIBLE_BUILDING_MARKERS);
@@ -1096,8 +1041,8 @@ export function TaipeiMap() {
         const existing = buildingMarkersRef.current.get(id);
         if (existing) {
           existing.props = feature.properties;
-          updateBuildingMarkerLabel(existing.button, feature.properties, priceDisplayModeRef.current);
-          updateBuildingMarkerTooltipScore(existing.button, feature.properties, scoreModeEnabledRef.current, includeTempleNimbyRef.current);
+          updateBuildingMarkerLabel(existing.button, feature.properties, mapStore.getState().priceDisplayMode);
+          updateBuildingMarkerTooltipScore(existing.button, feature.properties, mapStore.getState().enabledLayerIds.has('district-score'), mapStore.getState().includeTempleNimby);
           const badgeEl = existing.button.querySelector<HTMLElement>('.building-marker-badge');
           if (feature.properties.count > 1) {
             if (badgeEl) badgeEl.textContent = `×${feature.properties.count}`;
@@ -1108,10 +1053,10 @@ export function TaipeiMap() {
         }
         const { wrapper, button } = createBuildingPricePillElement(
           feature,
-          priceDisplayModeRef.current,
+          mapStore.getState().priceDisplayMode,
           {
-            showScore: scoreModeEnabledRef.current,
-            includeTempleNimby: includeTempleNimbyRef.current,
+            showScore: mapStore.getState().enabledLayerIds.has('district-score'),
+            includeTempleNimby: mapStore.getState().includeTempleNimby,
             onClick: (props) => {
               if (locationModeArmedRef.current) return; // 位置評分模式：標籤點擊不開建物明細
               const raw = pricePointsStore.getRawBuilding(props.id) ?? props;
@@ -1146,6 +1091,27 @@ export function TaipeiMap() {
   const syncPricePointsViewportRef = useRef(syncPricePointsViewport);
   syncPricePointsViewportRef.current = syncPricePointsViewport;
 
+  // Phase 3：URL 同步只掛載一次（城市 pushState、其餘 replaceState、popstate 還原）。
+  useEffect(() => installUrlSync(mapStore), []);
+
+  // Phase 3：歷史還原（或初次載入帶視角）時把 store 的視角套回地圖。
+  // 地圖重建後以實際中心比對決定是否跳轉，避免重建瞬間誤判已套用。
+  const restoreSeq = useMapStore((s) => s.restoreSeq);
+  useEffect(() => {
+    if (restoreSeq === 0) return;
+    const instance = map.current;
+    if (!instance || !mapLoadedRef.current || typeof instance.getCenter !== 'function') return;
+    const target = mapStore.getState().camera;
+    const center = instance.getCenter();
+    const zoom = typeof instance.getZoom === 'function' ? instance.getZoom() : target.zoom;
+    if (
+      Math.abs(center.lng - target.lng) < 1e-4
+      && Math.abs(center.lat - target.lat) < 1e-4
+      && Math.abs(zoom - target.zoom) < 0.05
+    ) return;
+    instance.jumpTo({ center: [target.lng, target.lat], zoom: target.zoom });
+  }, [restoreSeq, mapReadyTick]);
+
   // 初始化 MapLibre 地圖實例
   // 地圖生命週期（建立、PMTiles 註冊、事件綁定與銷毀）見 src/mapRuntime.ts。
   useEffect(() => {
@@ -1176,7 +1142,7 @@ export function TaipeiMap() {
       {
         setMapFailed,
         setMapLoaded,
-        setCamera,
+        setCamera: (next) => mapStore.getState().setCamera(next),
         setLayerLoadStates,
         bumpMapReadyTick: () => setMapReadyTick((tick) => tick + 1),
       },
@@ -1251,7 +1217,8 @@ export function TaipeiMap() {
         onHoverEnd: (district) => setHoveredDistrict((prev) => (prev === district ? null : prev)),
         onClick: (data) => {
           const reduced = prefersReducedMotion();
-          const leftPadding = drawerOpenRef.current && window.innerWidth >= DRAWER_DESKTOP_BREAKPOINT ? 410 : 80;
+          // Phase 4：工作區與檢視面板已是 grid 兄弟欄，不再浮在地圖上，fitBounds 左側留白固定 80
+          const leftPadding = 80;
           instance.fitBounds(
             [[data.bbox[0], data.bbox[1]], [data.bbox[2], data.bbox[3]]],
             {
@@ -1543,12 +1510,7 @@ export function TaipeiMap() {
 
   function handleToggleLayer(layerId: string) {
     if (enabledLayerIds.has(layerId)) clearLayerLoad(layerId);
-    setEnabledLayerIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(layerId)) next.delete(layerId);
-      else next.add(layerId);
-      return next;
-    });
+    mapStore.getState().toggleLayer(layerId);
   }
 
   /** 圖層載入失敗後重試：移除該圖層的 source／map layer 並重置已載 URL 紀錄，
@@ -1585,11 +1547,11 @@ export function TaipeiMap() {
   }
 
   function handleOpacityChange(layerId: string, opacity: number) {
-    setOpacities((prev) => ({ ...prev, [layerId]: opacity }));
+    mapStore.getState().setOpacity(layerId, opacity);
   }
 
   function handleScenarioChange(layerId: string, scenarioId: string) {
-    setSelectedScenarios((prev) => ({ ...prev, [layerId]: scenarioId }));
+    mapStore.getState().setScenario(layerId, scenarioId);
   }
 
   function handleResetView() {
@@ -1601,12 +1563,10 @@ export function TaipeiMap() {
 
   function handleJumpToFaultSensitiveDemo() {
     // 確保勾選活動斷層地質敏感區，且不影響活動斷層線等其他圖層獨立開關
-    setEnabledLayerIds((prev) => {
-      if (prev.has('fault-sensitive-zone')) return prev;
-      const next = new Set(prev);
-      next.add('fault-sensitive-zone');
-      return next;
-    });
+    const store = mapStore.getState();
+    if (!store.enabledLayerIds.has('fault-sensitive-zone')) {
+      store.setEnabledLayerIds([...store.enabledLayerIds, 'fault-sensitive-zone']);
+    }
     const instance = map.current;
     if (!instance) return;
     const reduced = prefersReducedMotion();
@@ -1639,11 +1599,91 @@ export function TaipeiMap() {
         ? '本機底圖預覽。'
         : '目前未提供底圖。你仍可平移及縮放。';
 
+  const inspectorOpen = Boolean(selectedBuilding) || Boolean(locationPoint);
+
   return (
-    <main className="app-viewport">
+    <div
+      className={`${shellStyles.appShell}${workspaceOpen ? '' : ` ${shellStyles.workspaceClosed}`}${inspectorOpen ? '' : ` ${shellStyles.inspectorClosed}`}`}
+      data-theme="survey-a"
+    >
+      <div className={shellStyles.topbarArea}>
+        <TopBar
+          cityId={cityId}
+          onCityChange={handleCityChange}
+          onOpenSettings={() => setSettingsOpen(true)}
+          addressSearchSlot={(
+            <AddressSearch
+              roadsIndexUrl={roadsIndexUrl}
+              cityName={activeCity.name}
+              onSelectCandidate={handleSelectAddressCandidate}
+            />
+          )}
+        />
+      </div>
+
+      <div className={`${shellStyles.workspaceArea}${workspaceOpen ? '' : ` ${shellStyles.workspaceAreaClosed}`}`}>
+        <Workspace
+          open={workspaceOpen}
+          tab={workspaceTab}
+          onTabChange={setWorkspaceTab}
+          onOpenChange={handleWorkspaceOpenChange}
+          exploreSlot={(
+            <SearchFilterPanel
+              cityName={activeCity.name}
+              pricePointsAvailable={Boolean(pricePointsIndex)}
+              filter={searchFilter}
+              matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
+              totalBuildingCount={allLoadedFeatures.length}
+              loadingAllDistricts={loadingAllDistricts}
+              onFilterChange={handleSearchFilterChange}
+              onClearAll={handleClearAllFilters}
+              clearDisabled={!searchFilterActive && !filterActive}
+            />
+          )}
+          layersSlot={(
+            <LayerPanel
+              layers={manifestLayers}
+              loading={manifestLoading}
+              manifestError={releaseUnavailable}
+              enabledLayerIds={enabledLayerIds}
+              showPriceFill={showPriceFill}
+              priceDisplayMode={priceDisplayMode}
+              opacities={opacities}
+              selectedScenarios={selectedScenarios}
+              priceSummary={priceSummary}
+              pricePointsFilterSlot={(
+                <PriceFilterControls
+                  filter={priceFilter}
+                  categoryCounts={globalFilterSummary.categoryBuildingCounts}
+                  loadingAllDistricts={loadingAllDistricts}
+                  onChange={handlePriceFilterChange}
+                />
+              )}
+              nimbyFilterSlot={(
+                <NimbyFilterControls
+                  filter={nimbyDisplayFilter}
+                  onChange={handleNimbyDisplayFilterChange}
+                />
+              )}
+              layerLoadStates={layerLoadStates}
+              onRetryLayer={handleRetryLayer}
+              onToggleLayer={handleToggleLayer}
+              onTogglePriceFill={() => {
+                const store = mapStore.getState();
+                store.setShowPriceFill(!store.showPriceFill);
+              }}
+              onPriceDisplayModeChange={(mode) => mapStore.getState().setPriceDisplayMode(mode)}
+              onJumpToFaultSensitiveDemo={handleJumpToFaultSensitiveDemo}
+              onOpacityChange={handleOpacityChange}
+              onScenarioChange={handleScenarioChange}
+            />
+          )}
+        />
+      </div>
+
       <section
         aria-label={cityId === DEFAULT_CITY_ID ? '台北市地圖' : `${activeCity.name}地圖`}
-        className="map-frame"
+        className={`map-frame ${shellStyles.mapArea}`}
         data-price-points-stats={JSON.stringify({
           ...pricePointsStats,
           matchedBuildings: globalFilterSummary.matchedBuildingCount,
@@ -1653,87 +1693,16 @@ export function TaipeiMap() {
       >
         <div ref={container} className="map-canvas" />
 
-        <LayerPanel
-          drawerOpen={drawerOpen}
-          activeCategory={activeCategory}
-          onDrawerOpenChange={handleDrawerOpenChange}
-          onActiveCategoryChange={handleActiveCategoryChange}
-          layers={manifestLayers}
-          loading={manifestLoading}
-          manifestError={releaseUnavailable}
-          enabledLayerIds={enabledLayerIds}
-          showPriceFill={showPriceFill}
-          priceDisplayMode={priceDisplayMode}
-          opacities={opacities}
-          selectedScenarios={selectedScenarios}
-          priceSummary={priceSummary}
-          disableEscapeClose={Boolean(selectedBuilding) || Boolean(locationPoint)}
-          pricePointsFilterSlot={(
-            <PriceFilterControls
-              filter={priceFilter}
-              categoryCounts={globalFilterSummary.categoryBuildingCounts}
-              loadingAllDistricts={loadingAllDistricts}
-              tabIndex={drawerOpen ? undefined : -1}
-              onChange={handlePriceFilterChange}
-            />
-          )}
-          nimbyFilterSlot={(
-            <NimbyFilterControls
-              filter={nimbyDisplayFilter}
-              tabIndex={drawerOpen ? undefined : -1}
-              onChange={handleNimbyDisplayFilterChange}
-            />
-          )}
-          layerLoadStates={layerLoadStates}
-          onRetryLayer={handleRetryLayer}
-          onToggleLayer={handleToggleLayer}
-          onTogglePriceFill={() => setShowPriceFill((prev) => !prev)}
-          onPriceDisplayModeChange={setPriceDisplayMode}
-          onJumpToFaultSensitiveDemo={handleJumpToFaultSensitiveDemo}
-          onOpacityChange={handleOpacityChange}
-          onScenarioChange={handleScenarioChange}
-        />
-
-        <button
-          type="button"
-          className={`search-panel-toggle-btn${searchPanelOpen ? ' is-active' : ''}`}
-          aria-label="開啟搜尋與篩選"
-          aria-expanded={searchPanelOpen}
-          title="搜尋與篩選"
-          onClick={() => {
-            if (!searchPanelOpen) handleDrawerOpenChange(false);
-            setSearchPanelOpen((prev) => !prev);
-          }}
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
-          </svg>
-        </button>
-
-        <SearchFilterPanel
-          open={searchPanelOpen}
-          cityName={activeCity.name}
-          pricePointsAvailable={Boolean(pricePointsIndex)}
-          addressSearchSlot={(
-            <AddressSearch
-              roadsIndexUrl={roadsIndexUrl}
-              cityName={activeCity.name}
-              onSelectCandidate={(candidate) => {
-                handleSelectAddressCandidate(candidate);
-                setSearchPanelOpen(false);
-              }}
-            />
-          )}
-          filter={searchFilter}
-          matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
-          totalBuildingCount={allLoadedFeatures.length}
-          loadingAllDistricts={loadingAllDistricts}
-          onFilterChange={handleSearchFilterChange}
-          onClearAll={handleClearAllFilters}
-          clearDisabled={!searchFilterActive && !filterActive}
-          onClose={() => setSearchPanelOpen(false)}
-        />
+        {!workspaceOpen && (
+          <button
+            type="button"
+            className={shellStyles.workspaceExpandBtn}
+            aria-label="展開工作區"
+            onClick={() => handleWorkspaceOpenChange(true)}
+          >
+            工作區 ›
+          </button>
+        )}
 
         {loadingLayerNames.length > 0 && (
           <div className="map-layer-loading" role="status" aria-live="polite">
@@ -1750,48 +1719,8 @@ export function TaipeiMap() {
           />
         )}
 
-        <div className={`map-top-bar${drawerOpen ? ' has-drawer-open' : ''}`}>
-          <h1 className="floating-brand">台灣買房環境查詢地圖</h1>
-          <div className="city-switcher">
-            <select
-              className="city-switcher-select"
-              aria-label="切換城市"
-              value={cityId}
-              onChange={(ev) => handleCityChange(ev.target.value)}
-            >
-              {CITY_CONFIGS.map((city) => (
-                <option key={city.id} value={city.id}>
-                  {city.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            className="settings-gear-btn"
-            aria-label="設定"
-            title="設定"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-              <path
-                fill="currentColor"
-                d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58ZM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2Z"
-              />
-            </svg>
-          </button>
-        </div>
-
-        <SettingsPanel
-          open={settingsOpen}
-          includeTempleNimby={includeTempleNimby}
-          onIncludeTempleNimbyChange={setIncludeTempleNimby}
-          onClose={() => setSettingsOpen(false)}
-        />
-
         <ActiveFilterBar
           filter={priceFilter}
-          drawerOpen={drawerOpen}
           matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
           matchedTransactionCount={globalFilterSummary.matchedTransactionCount}
           loadingAllDistricts={loadingAllDistricts}
@@ -1866,27 +1795,7 @@ export function TaipeiMap() {
           </div>
         )}
 
-        <BuildingPriceDetail
-          building={selectedBuilding}
-          period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
-          priceFilter={priceFilter}
-          showScore={scoreModeEnabled}
-          includeTempleNimby={includeTempleNimby}
-          poiSummary={focusPoiSummary}
-          onClose={() => setSelectedBuilding(null)}
-        />
-
-        <LocationScorePanel
-          point={locationPoint}
-          district={locationDistrict}
-          status={locationStatus}
-          score={locationScore}
-          includeTempleNimby={includeTempleNimby}
-          poiSummary={locationPoiSummary}
-          onClose={closeLocationScore}
-        />
-
-        <div className={`map-bottom-hud${drawerOpen ? ' has-drawer-open' : ''}`}>
+        <div className="map-bottom-hud">
           <p className="map-status" role="status">
             {mapStatus}
             {releaseUnavailable && ' 目前也未提供可用圖層。'}
@@ -1896,6 +1805,37 @@ export function TaipeiMap() {
           )}
         </div>
       </section>
-    </main>
+
+      <div className={`${shellStyles.inspectorArea}${inspectorOpen ? '' : ` ${shellStyles.inspectorAreaClosed}`}`}>
+        <Inspector open={inspectorOpen}>
+          <BuildingPriceDetail
+            building={selectedBuilding}
+            period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
+            priceFilter={priceFilter}
+            showScore={scoreModeEnabled}
+            includeTempleNimby={includeTempleNimby}
+            poiSummary={focusPoiSummary}
+            onClose={() => setSelectedBuilding(null)}
+          />
+
+          <LocationScorePanel
+            point={locationPoint}
+            district={locationDistrict}
+            status={locationStatus}
+            score={locationScore}
+            includeTempleNimby={includeTempleNimby}
+            poiSummary={locationPoiSummary}
+            onClose={closeLocationScore}
+          />
+        </Inspector>
+      </div>
+
+      <SettingsPanel
+        open={settingsOpen}
+        includeTempleNimby={includeTempleNimby}
+        onIncludeTempleNimbyChange={(next) => mapStore.getState().setIncludeTempleNimby(next)}
+        onClose={() => setSettingsOpen(false)}
+      />
+    </div>
   );
 }

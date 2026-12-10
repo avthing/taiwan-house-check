@@ -1,0 +1,220 @@
+/**
+ * LivabilityScorePanel：環境參考分數面板（Phase 4 遷移）。
+ * 規則自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變。
+ * 注意：夾在中間的 .building-tooltip-score-* 屬於地圖 hover tooltip（map
+ * 建立的 DOM），仍留全域 styles.css，不隨本元件搬移。
+ */
+
+.livabilityPanel {
+  border-bottom: 1px solid var(--line);
+  padding: 0.7rem 0.95rem 0.8rem;
+  background: #f4fafc;
+}
+
+.livabilityHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.livabilityTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.livabilityTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.livabilityBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #075985;
+  border: 1px solid #0284c7;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  background: #e0f2fe;
+}
+
+.livabilityTotal {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #0369a1;
+  font-variant-numeric: tabular-nums;
+}
+
+.livabilitySummary {
+  margin: 0.25rem 0 0.35rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.4rem;
+  background: #e0f2fe;
+  font-size: 0.76rem;
+  color: #0c4a6e;
+  font-variant-numeric: tabular-nums;
+}
+
+.livabilitySummary .isDeduction {
+  color: #b91c1c;
+}
+
+.livabilityGroup {
+  margin-top: 0.5rem;
+}
+
+.livabilityGroupTitle {
+  margin: 0 0 0.28rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0f766e;
+  font-variant-numeric: tabular-nums;
+}
+
+.livabilityGroupTitle.isDeduction {
+  color: #b91c1c;
+}
+
+.livabilityItemContrib {
+  font-size: 0.7rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.livabilityItemPoints.isPositive {
+  color: #0f766e;
+}
+
+.livabilityItemPoints.isDeduction {
+  color: #b91c1c;
+}
+
+.livabilityItemPoints.isZeroDeduction {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.livabilityNote {
+  margin: 0.35rem 0 0.55rem;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.livabilityWeights {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  margin-bottom: 0.55rem;
+}
+
+.livabilityWeightsLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.livabilityWeightRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+}
+
+.livabilityWeightRow input[type='range'] {
+  width: 84px;
+}
+
+.livabilityWeightValue {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.livabilityWeightReset {
+  font-size: 0.72rem;
+  color: #0369a1;
+  background: none;
+  border: 1px solid #7dd3fc;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  cursor: pointer;
+}
+
+.livabilityItems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+@media (max-width: 600px) {
+  .livabilityItems {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.livabilityItem {
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.livabilityItemHead {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.8rem;
+  text-align: left;
+}
+
+.livabilityItemLabel {
+  font-weight: 700;
+}
+
+.livabilityItemPoints {
+  margin-left: auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.livabilityItemPoints.isUnscored {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.livabilityItemToggle {
+  font-size: 0.7rem;
+  color: #0369a1;
+}
+
+.livabilityItemDetail {
+  padding: 0 0.6rem 0.5rem;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.livabilityItemDetail p {
+  margin: 0.15rem 0;
+}
+
+.livabilityItemDate {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.livabilityFooter {
+  margin: 0.5rem 0 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}

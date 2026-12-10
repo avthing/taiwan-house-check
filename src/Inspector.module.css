@@ -1,0 +1,22 @@
+/**
+ * 右側檢視面板（Phase 4，依 ui-draft）：只有選取建物或位置評分點時展開。
+ * 內容為 BuildingPriceDetail／LocationScorePanel（兩者皆以
+ * BuildingDetail.module.css 的面板骨架填滿本欄）。
+ * 收合時以 inert 禁止內部元素被 Tab 聚焦。
+ * 窄螢幕（≤899px）改為底部面板（定位由 AppShell.module.css 的
+ * inspectorArea 覆蓋層處理）。
+ */
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-panel);
+  border-left: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.inspector.isClosed {
+  visibility: hidden;
+}

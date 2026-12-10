@@ -24,6 +24,7 @@ import { AddressSearch } from '../src/AddressSearch';
 import { buildDistrictAriaLabel } from '../src/DistrictPriceCard';
 import type { DistrictCardData } from '../src/districtCardConfig';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { resetMapStore } from '../src/store/mapStore';
 
 const map = vi.hoisted(() => ({
   addControl: vi.fn(),
@@ -161,6 +162,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/');
+  resetMapStore('');
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -461,7 +464,7 @@ describe('B1. 地址搜尋連續查詢', () => {
     });
     await act(async () => {});
 
-    const input = host.querySelector<HTMLInputElement>('.address-search-input')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label^="搜尋"]')! // Phase 4：AddressSearch 改 CSS Module，以 aria-label 查詢;
     // 第一查詢：五權路 1 號（觸發 s1 分檔載入，deferred）。
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
@@ -486,7 +489,8 @@ describe('B1. 地址搜尋連續查詢', () => {
     });
     await act(async () => {});
 
-    const labels = [...host.querySelectorAll('.search-candidate-label')].map((el) => el.textContent);
+    // Phase 4：AddressSearch 改 CSS Module，以 role="option" 查詢候選文字
+    const labels = [...host.querySelectorAll('[role="option"]')].map((el) => el.textContent);
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.join(' ')).toContain('中山路');
     expect(labels.join(' ')).not.toContain('五權路');
@@ -582,9 +586,10 @@ describe('C. 圖層載入錯誤後重試', () => {
     await fireMapLoad();
     await act(async () => {});
 
-    const livingBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="living"]')!;
-    await act(async () => { livingBtn.click(); });
-    const checkbox = host.querySelector<HTMLInputElement>('#layer-drawer input[type="checkbox"]')!;
+    // Phase 4：圖層在工作區「全部圖層」分頁，先切換分頁再勾醫療與生活區段第一個圖層
+    const layersTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) => b.textContent === '全部圖層')!;
+    await act(async () => { layersTab.click(); });
+    const checkbox = host.querySelector<HTMLInputElement>('section[aria-label="醫療與生活"] input[type="checkbox"]')!;
     await act(async () => { checkbox.click(); });
 
     expect(map.addSource).toHaveBeenCalledWith(
@@ -595,8 +600,8 @@ describe('C. 圖層載入錯誤後重試', () => {
     // MapLibre 回報該 source 載入失敗。
     const onError = handlerFor('error');
     await act(async () => { onError({ sourceId: 'src-poi-medical' }); });
-    expect(host.querySelector('.layer-load-error')?.textContent).toContain('載入失敗');
-    const retryBtn = host.querySelector<HTMLButtonElement>('.layer-retry-btn');
+    expect(host.querySelector('#layer-drawer [role="alert"]')?.textContent).toContain('載入失敗'); // Phase 4：改 CSS Module，以 role 查詢
+    const retryBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '重試'); // Phase 4：改 CSS Module，以文字查詢
     expect(retryBtn).toBeTruthy();
 
     // 按重試：source 應重新加入、錯誤狀態清除。
@@ -608,6 +613,6 @@ describe('C. 圖層載入錯誤後重試', () => {
       ([id]) => id === 'src-poi-medical',
     ).length;
     expect(addSourceCallsAfter).toBeGreaterThan(addSourceCallsBefore);
-    expect(host.querySelector('.layer-load-error')).toBeNull();
+    expect(host.querySelector('#layer-drawer [role="alert"]')).toBeNull();
   });
 });

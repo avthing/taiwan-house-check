@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { resetMapStore } from '../src/store/mapStore';
 
 const map = vi.hoisted(() => ({
   addControl: vi.fn(),
@@ -49,6 +50,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/');
+  resetMapStore('');
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -109,17 +112,18 @@ it('勾選土壤液化後出現載入指示，sourcedata isSourceLoaded=true 後
   await act(async () => { root.render(<TaipeiMap />); });
   await fireMapLoad();
 
-  const hazardBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="hazard"]')!;
-  await act(async () => { hazardBtn.click(); });
+  // Phase 4：圖層在工作區「全部圖層」分頁，先切換分頁再勾自然現象區段第一個圖層
+  const layersTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) => b.textContent === '全部圖層')!;
+  await act(async () => { layersTab.click(); });
 
-  const checkbox = host.querySelector<HTMLInputElement>('#layer-drawer input[type="checkbox"]')!;
+  const checkbox = host.querySelector<HTMLInputElement>('section[aria-label="自然現象"] input[type="checkbox"]')!;
   await act(async () => { checkbox.click(); });
 
   // source 已加入、指示出現（面板列 spinner + 地圖全域 pill）
   expect(map.addSource).toHaveBeenCalledWith('src-soil-liquefaction', expect.objectContaining({ type: 'raster' }));
   expect(host.querySelector('.map-layer-loading')?.textContent).toContain('圖層載入中');
   expect(host.querySelector('.map-layer-loading')?.textContent).toContain('初級土壤液化潛勢');
-  expect(host.querySelector('.layer-load-status')?.textContent).toContain('載入中');
+  expect(host.querySelector('#layer-drawer [role="status"]')?.textContent).toContain('載入中'); // Phase 4：改 CSS Module，以 role 查詢
 
   // 圖磚尚未全部載完：isSourceLoaded=false → 指示維持
   const onSourceData = handlerFor('sourcedata');
@@ -129,7 +133,7 @@ it('勾選土壤液化後出現載入指示，sourcedata isSourceLoaded=true 後
   // 全部載完：isSourceLoaded=true → 指示自動消失
   await act(async () => { onSourceData({ sourceId: 'src-soil-liquefaction', isSourceLoaded: true }); });
   expect(host.querySelector('.map-layer-loading')).toBeNull();
-  expect(host.querySelector('.layer-load-status')).toBeNull();
+  expect(host.querySelector('#layer-drawer [role="status"]')).toBeNull();
 });
 
 it('城市切換時出現全畫面載入 overlay，新城市 manifest 與地圖 load 完成後自動消失', async () => {
@@ -142,18 +146,18 @@ it('城市切換時出現全畫面載入 overlay，新城市 manifest 與地圖 
   vi.stubGlobal('fetch', fetchSpy);
 
   await act(async () => { root.render(<TaipeiMap />); });
-  expect(host.querySelector('.city-loading-overlay')).toBeNull();
+  expect(host.querySelector('[data-testid="city-loading-overlay"]')).toBeNull(); // Phase 4：改 CSS Module，以 role 查詢
 
   await changeCity('newtaipei');
-  const overlay = host.querySelector('.city-loading-overlay');
+  const overlay = host.querySelector('[data-testid="city-loading-overlay"]'); // Phase 4：改 CSS Module，以 role 查詢
   expect(overlay).toBeTruthy();
   expect(overlay?.textContent).toContain('正在切換到新北市');
 
   // manifest 已回來但地圖尚未 load → 指示維持（不提早消失）
-  expect(host.querySelector('.city-loading-overlay')).toBeTruthy();
+  expect(host.querySelector('[data-testid="city-loading-overlay"]')).toBeTruthy();
 
   await fireMapLoad();
-  expect(host.querySelector('.city-loading-overlay')).toBeNull();
+  expect(host.querySelector('[data-testid="city-loading-overlay"]')).toBeNull(); // Phase 4：改 CSS Module，以 role 查詢
 });
 
 it('城市切換時 manifest 載入失敗，overlay 改顯示失敗卡，按重新載入成功後消失', async () => {
@@ -171,16 +175,16 @@ it('城市切換時 manifest 載入失敗，overlay 改顯示失敗卡，按重�
   await act(async () => { root.render(<TaipeiMap />); });
   await changeCity('newtaipei');
 
-  const overlay = host.querySelector('.city-loading-overlay.is-error');
+  const overlay = host.querySelector('[data-testid="city-loading-overlay"][data-error="true"]'); // Phase 4：改 CSS Module，失敗卡以 role 查詢
   expect(overlay).toBeTruthy();
   expect(overlay?.textContent).toContain('切換到新北市失敗');
 
   await fireMapLoad();
   // 失敗狀態不因地圖 load 就消失，必須重試成功
-  expect(host.querySelector('.city-loading-overlay.is-error')).toBeTruthy();
+  expect(host.querySelector('[data-testid="city-loading-overlay"][data-error="true"]')).toBeTruthy();
 
-  const retryBtn = host.querySelector<HTMLButtonElement>('.city-loading-retry-btn')!;
+  const retryBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '重新載入')!; // Phase 4：改 CSS Module，以文字查詢
   await act(async () => { retryBtn.click(); });
   expect(newTaipeiAttempts).toBe(2);
-  expect(host.querySelector('.city-loading-overlay')).toBeNull();
+  expect(host.querySelector('[data-testid="city-loading-overlay"]')).toBeNull(); // Phase 4：改 CSS Module，以 role 查詢
 });

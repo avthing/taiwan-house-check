@@ -1,0 +1,86 @@
+/**
+ * 左側單一工作區（Phase 4，依 ui-draft）：頂部分頁切換「探索篩選／全部圖層」。
+ * 導覽結構可切換：日後若改回左側 rail，只要把 tabs 換成 rail 元件、
+ * workspaceTab 換成 category 即可，面板插槽不動（見 dev-log）。
+ * 收合時以 inert 禁止內部元素被 Tab 聚焦；Esc 關閉（成交明細開啟時
+ * 由明細面板以 capture＋stopPropagation 先攔截）。
+ */
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-panel);
+  border-right: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.workspace.isClosed {
+  visibility: hidden;
+}
+
+.workspaceHeader {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0 0.35rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.tabBtn {
+  padding: 0.6rem 0.7rem 0.55rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tabBtn:hover {
+  color: var(--text-primary);
+}
+
+.tabBtn.isActive {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+.collapseBtn {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.collapseBtn:hover {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+
+.workspaceBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}

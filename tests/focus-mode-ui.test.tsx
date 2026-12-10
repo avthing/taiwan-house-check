@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { resetMapStore } from '../src/store/mapStore';
 
 type FakeSource = { data: unknown; setData: ReturnType<typeof vi.fn> };
 
@@ -154,6 +155,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/');
+  resetMapStore('');
   sources.clear();
   layerIds.clear();
   map.addSource.mockImplementation((id: string, def?: { data?: unknown }) => {
@@ -249,7 +252,7 @@ it('點選建物進入專注模式：只剩該棟、畫三個距離圈、面板�
   expect(labels.map((f) => f.properties.label)).toEqual(['500m', '1000m', '1500m']);
 
   // 圈內設施清單：捷運出口 500m 內 1、1000m 內 1、1500m 內 2
-  const poiSection = host.querySelector('.building-detail-poi-summary');
+  const poiSection = host.querySelector('[aria-label="周邊設施距離統計"]') // Phase 4：改 CSS Module，以 aria-label 查詢;
   expect(poiSection).toBeTruthy();
   expect(poiSection!.textContent).toContain('臺北捷運出入口');
   expect(poiSection!.textContent).toContain('500m 內 1');

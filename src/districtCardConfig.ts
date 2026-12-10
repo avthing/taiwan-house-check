@@ -12,9 +12,8 @@ export const DISTRICT_CARD_MIN_SAMPLES = 30;
 /** 左側抽屜自動預設展開的桌面最小視窗寬度（px）。 */
 export const DRAWER_DESKTOP_BREAKPOINT = 900;
 
-/** 抽屜展開狀態與最後開啟分類儲存於 localStorage 的鍵名。 */
+/** 工作區展開狀態儲存於 localStorage 的鍵名（沿用舊抽屜鍵名，舊用戶偏好不斷）。 */
 export const DRAWER_STORAGE_KEY = 'taiwan-house-check.drawerOpen';
-export const DRAWER_CATEGORY_STORAGE_KEY = 'taiwan-house-check.activeCategory';
 
 export type DistrictCardData = {
   district: string;

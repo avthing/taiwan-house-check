@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { resetMapStore } from '../src/store/mapStore';
 
 type FakeSource = { data: unknown; setData: ReturnType<typeof vi.fn> };
 
@@ -181,6 +182,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/');
+  resetMapStore('');
   sources.clear();
   layerIds.clear();
   map.addSource.mockImplementation((id: string, def?: { data?: unknown }) => {
@@ -312,7 +315,7 @@ it('點在城市範圍外：顯示不在涵蓋範圍訊息且不出分數', asyn
 it('門牌搜尋選到無成交建物的地址：直接進入該門牌的位置評分', async () => {
   await renderAndLoad();
 
-  const input = host.querySelector<HTMLInputElement>('input.address-search-input');
+  const input = host.querySelector<HTMLInputElement>('input[aria-label^="搜尋"]') // Phase 4：AddressSearch 改 CSS Module，以 aria-label 查詢;
   expect(input).toBeTruthy();
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
   await act(async () => {
@@ -323,7 +326,8 @@ it('門牌搜尋選到無成交建物的地址：直接進入該門牌的位置�
   await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
   await settle();
 
-  const candidate = [...host.querySelectorAll('.search-candidate-btn')]
+  // Phase 4：AddressSearch 改 CSS Module，以 role 查詢
+  const candidate = [...host.querySelectorAll('[role="option"] button')]
     .find((b) => b.textContent?.includes('99號'));
   expect(candidate, '應出現 99 號門牌候選').toBeTruthy();
   await clickElement(candidate!);
