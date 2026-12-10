@@ -1,0 +1,186 @@
+/**
+ * VerdictCard：結論卡（雙模式第二批）。
+ * A 方向測繪圖紙風：暖紙底、群青墨藍字、陶土紅扣分、面板 6px／控制項 4px
+ * 圓角、IBM Plex Mono 數字、tabular-nums；無陰影、無漸層、無 emoji。
+ */
+
+.verdictCard {
+  border-bottom: 1px solid var(--line);
+  padding: 0.8rem 0.95rem;
+  background: var(--surface-panel);
+}
+
+.verdictHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.verdictAddress {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: var(--line-height-tight);
+  color: var(--text-primary);
+}
+
+.verdictClose {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.verdictClose:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.verdictTotalRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.verdictTotal {
+  font-family: var(--font-num);
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.verdictTotalMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-bottom: 0.15rem;
+}
+
+.verdictTotalLabel {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.verdictBadge {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+}
+
+.verdictSummary {
+  margin: 0.55rem 0 0;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.verdictFactors {
+  list-style: none;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.verdictFactor {
+  display: grid;
+  grid-template-columns: 20px 4.5rem 1fr 3rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.verdictIcon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.verdictIcon.isDeduction {
+  color: var(--status-danger);
+}
+
+.verdictFactorLabel {
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+
+.verdictBarTrack {
+  display: block;
+  height: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.verdictBarFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.verdictBarFill.isDeduction {
+  background: var(--status-danger);
+}
+
+.verdictFactorValue {
+  font-family: var(--font-num);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--accent);
+}
+
+.verdictFactorValue.isDeduction {
+  color: var(--status-danger);
+}
+
+.verdictNote {
+  margin: 0.7rem 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.verdictNoScore {
+  margin: 0.7rem 0 0;
+  font-size: var(--font-size-md);
+  color: var(--text-muted);
+}
+
+.verdictDetailsToggle {
+  margin-top: 0.8rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--accent);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.verdictDetailsToggle:hover {
+  background: var(--surface-muted);
+}
+
+.verdictDetails {
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}

@@ -84,3 +84,45 @@
   flex-direction: column;
   overflow: hidden;
 }
+
+/**
+ * 新手模式找房快捷區（雙模式第二批）：進階收合時佔滿剩餘高度、可捲動；
+ * 進階展開時上限 45% 高度，留空間給下方的分頁與面板。
+ */
+.noviceQuick {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.noviceQuick.isAdvancedOpen {
+  flex: none;
+  max-height: 45%;
+}
+
+.noviceAdvancedRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.advancedBtn {
+  flex: 1;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.advancedBtn:hover {
+  background: var(--surface-muted);
+}

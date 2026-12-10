@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
 import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import { resetMapStore } from '../src/store/mapStore';
+import { MODE_STORAGE_KEY } from '../src/modePreference';
 
 const map = vi.hoisted(() => ({
   addControl: vi.fn(),
@@ -52,6 +53,8 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
+  // 本檔測專家模式既有行為：先把模式設為專家（預設新手會把分頁收進「進階」）。
+  localStorage.setItem(MODE_STORAGE_KEY, 'expert');
   resetMapStore('');
   // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
   localStorage.setItem(
@@ -73,6 +76,7 @@ afterEach(async () => {
   map.isSourceLoaded.mockReturnValue(false);
   vi.unstubAllGlobals();
   localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+  localStorage.removeItem(MODE_STORAGE_KEY);
 });
 
 function handlerFor(type: string) {

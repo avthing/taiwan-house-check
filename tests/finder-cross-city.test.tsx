@@ -9,6 +9,7 @@ import { TaipeiMap } from '../src/TaipeiMap';
 import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import { FINDER_STATE_STORAGE_KEY, clearFinderCaches } from '../src/conditionFinderData';
 import { resetMapStore } from '../src/store/mapStore';
+import { MODE_STORAGE_KEY } from '../src/modePreference';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
 
 /**
@@ -365,6 +366,8 @@ async function mountApp() {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
+  // 本檔測專家模式既有行為：先把模式設為專家（預設新手會把分頁收進「進階」）。
+  localStorage.setItem(MODE_STORAGE_KEY, 'expert');
   resetMapStore('');
   clearFinderCaches();
   instances.length = 0;
