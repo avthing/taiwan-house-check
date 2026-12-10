@@ -87,10 +87,10 @@ import {
 import type { PriceFilterState } from './priceFilter';
 import { mountMapRuntime } from './mapRuntime';
 import { mapStore, useMapStore } from './store/mapStore';
+import { loadInspectorWidth, saveInspectorWidth } from './inspectorWidth';
 import { installUrlSync } from './store/urlSync';
 import { PricePointsStore } from './pricePointsData';
-import { NimbyFilterControls } from './NimbyFilterControls';
-import { buildNimbyMapFilter } from './nimbyDisplayFilter';
+import { buildNimbyMapFilter, visibleNimbySubcategories } from './nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
 import { SearchFilterPanel } from './SearchFilterPanel';
 import {
@@ -1196,6 +1196,23 @@ export function TaipeiMap() {
     instance.setFilter(iconsLayerId, filter as unknown as maplibregl.FilterSpecification);
   }, [nimbyDisplayFilter, mapReadyTick, enabledLayerIds, manifestLayers, cityId]);
 
+  // 嫌惡圖層開關連動（2026-12-10：子類別拆成獨立勾選列後，圖層本身不再有
+  // 勾選框）：至少一個子類別可見時圖層開啟，全不選時圖層關閉；圖層未提供
+  // （manifest 無此圖層）時不動。單向收斂，設定後下一輪 effect 即為 no-op。
+  useEffect(() => {
+    const available = manifestLayers.some(
+      (l) => l.id === 'poi-nimby-facilities' && (l.status === 'available' || l.status === 'degraded'),
+    );
+    if (!available) return;
+    const visibleCount = visibleNimbySubcategories(nimbyDisplayFilter).length;
+    const enabled = enabledLayerIds.has('poi-nimby-facilities');
+    if (visibleCount > 0 && !enabled) {
+      mapStore.getState().setEnabledLayerIds([...enabledLayerIds, 'poi-nimby-facilities']);
+    } else if (visibleCount === 0 && enabled) {
+      mapStore.getState().setEnabledLayerIds([...enabledLayerIds].filter((id) => id !== 'poi-nimby-facilities'));
+    }
+  }, [nimbyDisplayFilter, enabledLayerIds, manifestLayers]);
+
   // 掛載／更新 12 張行政區均價互動卡片（MapLibre Marker）
   useEffect(() => {
     const instance = map.current;
@@ -1600,11 +1617,26 @@ export function TaipeiMap() {
         : '目前未提供底圖。你仍可平移及縮放。';
 
   const inspectorOpen = Boolean(selectedBuilding) || Boolean(locationPoint);
+  /** 檢視面板寬度（2026-12-10：左緣可拖曳 320～640px，預設 380px，記 localStorage）。 */
+  const [inspectorWidth, setInspectorWidth] = useState<number>(() => loadInspectorWidth());
+
+  /** 檢視面板拖曳：即時改寬並讓地圖跟著重排（邊拖邊 resize）。 */
+  function handleInspectorWidthChange(next: number) {
+    setInspectorWidth(next);
+    const instance = map.current;
+    if (instance && typeof instance.resize === 'function') instance.resize();
+  }
+
+  /** 檢視面板拖曳結束：寬度寫回 localStorage。 */
+  function handleInspectorWidthCommit(next: number) {
+    saveInspectorWidth(next);
+  }
 
   return (
     <div
       className={`${shellStyles.appShell}${workspaceOpen ? '' : ` ${shellStyles.workspaceClosed}`}${inspectorOpen ? '' : ` ${shellStyles.inspectorClosed}`}`}
       data-theme="survey-a"
+      style={{ '--inspector-width': `${inspectorWidth}px` } as React.CSSProperties}
     >
       <div className={shellStyles.topbarArea}>
         <TopBar
@@ -1659,12 +1691,8 @@ export function TaipeiMap() {
                   onChange={handlePriceFilterChange}
                 />
               )}
-              nimbyFilterSlot={(
-                <NimbyFilterControls
-                  filter={nimbyDisplayFilter}
-                  onChange={handleNimbyDisplayFilterChange}
-                />
-              )}
+              nimbyFilter={nimbyDisplayFilter}
+              onNimbyFilterChange={handleNimbyDisplayFilterChange}
               layerLoadStates={layerLoadStates}
               onRetryLayer={handleRetryLayer}
               onToggleLayer={handleToggleLayer}
@@ -1807,7 +1835,12 @@ export function TaipeiMap() {
       </section>
 
       <div className={`${shellStyles.inspectorArea}${inspectorOpen ? '' : ` ${shellStyles.inspectorAreaClosed}`}`}>
-        <Inspector open={inspectorOpen}>
+        <Inspector
+          open={inspectorOpen}
+          width={inspectorWidth}
+          onWidthChange={handleInspectorWidthChange}
+          onWidthCommit={handleInspectorWidthCommit}
+        >
           <BuildingPriceDetail
             building={selectedBuilding}
             period={pricePointsIndex?.period ?? priceSummary?.period ?? null}

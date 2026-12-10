@@ -46,6 +46,50 @@
   border-bottom: 1px solid var(--line);
 }
 
+/** 群組收合開關（整顆標頭可點；標題改用 span，避免按鈕內嵌標題元素）。 */
+.layerGroupToggle {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layerGroupToggle:hover .layerGroupTitle {
+  text-decoration: underline;
+}
+
+.layerGroupCaret {
+  flex-shrink: 0;
+  width: 0.9rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/** 每組各自的「全選／全不選」（不設總全選，避免一次開三十幾個圖層）。 */
+.layerGroupSelectAll {
+  flex-shrink: 0;
+  padding: 0.16rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #153b43;
+  cursor: pointer;
+}
+
+.layerGroupSelectAll:hover {
+  background: var(--surface-muted);
+}
+
 .layerGroupIcon {
   display: inline-flex;
   flex-shrink: 0;
@@ -206,6 +250,49 @@
 
 .layerInfoBtn:hover {
   background: var(--surface-muted);
+}
+
+/**
+ * 嫌惡設施子區段（2026-12-10 Barry 拍板）：11 個子類別為圖層清單裡各自
+ * 獨立的勾選列；快捷預設與「顯示篩選不影響評分」小字沿用舊
+ * NimbyFilterControls 的規則（該元件已刪除，見 dev-log）。
+ */
+.nimbyFilterPresets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.nimbyFilterPresetBtn {
+  padding: 0.18rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #153b43;
+  cursor: pointer;
+}
+
+.nimbyFilterPresetBtn:hover {
+  background: var(--surface-muted);
+}
+
+.nimbyFilterNote {
+  margin: 0.4rem 0 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+/** 僅呈現、不計分的子類別標籤（矯正機關／機場）。 */
+.nimbySubTag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .layerUnavailableNote,

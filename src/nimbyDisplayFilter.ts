@@ -1,8 +1,9 @@
 /**
- * 嫌惡設施「顯示」篩選（2026-12-09 Barry 拍板，純前端）：
+ * 嫌惡設施「顯示」篩選（2026-12-09 Barry 拍板，純前端；2026-12-10 改預設）：
  * 使用者可在圖層面板逐一勾選 11 個子類別，只影響地圖上顯示哪些設施點位，
  * 絕不影響任何評分計算（評分由建置端量測與 livabilityScore 公式決定，與本模組無關）。
- * 狀態以「隱藏清單」保存於 localStorage；未設定時全部顯示（與原行為一致）。
+ * 狀態以「隱藏清單」保存於 localStorage；未設定時預設只顯示計分項目
+ * （隱藏僅呈現的矯正機關／機場，2026-12-10 Barry 拍板）。
  */
 
 /** 嫌惡設施 11 個子類別（順序同圖例）。 */
@@ -32,8 +33,9 @@ export type NimbyDisplayFilterState = {
   hidden: string[];
 };
 
+/** 預設只顯示計分項目（隱藏僅呈現的矯正機關／機場）；既有 localStorage 沿用舊值。 */
 export function createDefaultNimbyDisplayFilter(): NimbyDisplayFilterState {
-  return { hidden: [] };
+  return applyNimbyDisplayPreset('scored');
 }
 
 /** 目前可見的子類別（依 NIMBY_SUBCATEGORIES 順序）。 */

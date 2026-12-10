@@ -192,8 +192,14 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
     if (sf.hasManagementOnly) push('sfMgmt', '1');
   }
 
-  if (state.nimbyDisplayFilter.hidden.length > 0) {
-    push('nimby', state.nimbyDisplayFilter.hidden.map((s) => encodeURIComponent(s)).join(','));
+  // 嫌惡顯示：只在與預設（只看計分項目）不同時編碼；hidden 為空（全部顯示）
+  // 時編為空值 nimby=，解碼端視為明確的「全部顯示」，避免分享連結退回預設。
+  const defaultNimbyHidden = createDefaultNimbyDisplayFilter().hidden;
+  const nimbyHidden = state.nimbyDisplayFilter.hidden;
+  const nimbyChanged = nimbyHidden.length !== defaultNimbyHidden.length
+    || nimbyHidden.some((s) => !defaultNimbyHidden.includes(s));
+  if (nimbyChanged) {
+    push('nimby', nimbyHidden.map((s) => encodeURIComponent(s)).join(','));
   }
 
   if (state.includeTempleNimby) push('temple', '1');
@@ -311,8 +317,13 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
 
   const nimbyRaw = params.get('nimby');
   if (nimbyRaw !== null) {
-    const hidden = nimbyRaw.split(',').map((s) => s.trim()).filter((s) => NIMBY_SET.has(s));
-    if (hidden.length > 0) out.nimbyDisplayFilter = { hidden: [...new Set(hidden)] };
+    // 空值 nimby= 為明確的「全部顯示」（hidden 為空）；其餘依隱藏清單解析。
+    if (nimbyRaw === '') {
+      out.nimbyDisplayFilter = { hidden: [] };
+    } else {
+      const hidden = nimbyRaw.split(',').map((s) => s.trim()).filter((s) => NIMBY_SET.has(s));
+      if (hidden.length > 0) out.nimbyDisplayFilter = { hidden: [...new Set(hidden)] };
+    }
   }
 
   const templeRaw = params.get('temple');

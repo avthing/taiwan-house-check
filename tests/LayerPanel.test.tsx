@@ -6,6 +6,8 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LayerPanel } from '../src/LayerPanel';
 import type { LayerEntry } from '../src/layerTypes';
+import { NIMBY_SUBCATEGORIES, createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 
 const sampleLayers: LayerEntry[] = [
   {
@@ -160,6 +162,246 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     const transitSection = host.querySelector('section[aria-label="交通服務"]')!;
     expect(transitSection.textContent).toContain('預計加入');
     expect(transitSection.textContent).toContain('臺北捷運車站出入口');
+  });
+
+  it('嫌惡設施：11 個子類別為獨立勾選列（預設只勾計分項目）、無總開關、快捷預設保留', async () => {
+    const onNimbyFilterChange = vi.fn();
+    const nimbyLayer: LayerEntry = {
+      id: 'poi-nimby-facilities',
+      title: '嫌惡設施',
+      group: 'nimby',
+      dataUrl: '/data/taipei-20261206/poi-nimby-facilities.geojson',
+      status: 'available',
+      reason: null,
+      usageNotice: '嫌惡設施點位僅供參考。',
+      coverage: { area: '臺北市', includedCategories: ['變電所'], excludedCategories: [], notes: null },
+      importedAt: '2026-12-07T00:00:00+08:00',
+      serviceType: 'static',
+      sources: [],
+    };
+    const gasLayer: LayerEntry = {
+      ...nimbyLayer,
+      id: 'poi-gas-stations',
+      title: '加油站與加氣站',
+      dataUrl: '/data/taipei-20261206/poi-gas-stations.geojson',
+    };
+
+    await act(async () => {
+      root.render(
+        <LayerPanel
+          layers={[nimbyLayer, gasLayer]}
+          loading={false}
+          manifestError={false}
+          enabledLayerIds={new Set(['poi-nimby-facilities'])}
+          showPriceFill={false}
+          opacities={{ 'poi-nimby-facilities': 0.95 }}
+          selectedScenarios={{}}
+          nimbyFilter={createDefaultNimbyDisplayFilter()}
+          onNimbyFilterChange={onNimbyFilterChange}
+          onToggleLayer={vi.fn()}
+          onTogglePriceFill={vi.fn()}
+          onOpacityChange={vi.fn()}
+          onScenarioChange={vi.fn()}
+        />,
+      );
+    });
+
+    const nimbySection = host.querySelector('section[aria-label="嫌惡設施"]')!;
+    // 計數：加油站未啟用＋9 個計分子類別可見，共 9／12。
+    expect(nimbySection.textContent).toContain('已啟用 9／12 層');
+    // 11 個子類別各一列、各自勾選；預設只勾計分項目。
+    const subBoxes = [...nimbySection.querySelectorAll<HTMLInputElement>('input[aria-label$="顯示"]')];
+    expect(subBoxes).toHaveLength(11);
+    const checkedLabels = subBoxes.filter((b) => b.checked).map((b) => b.getAttribute('aria-label'));
+    expect(checkedLabels).toHaveLength(9);
+    expect(checkedLabels).not.toContain('矯正機關顯示');
+    expect(checkedLabels).not.toContain('機場顯示');
+    expect(nimbySection.textContent).toContain('僅呈現');
+    // 不再有嫌惡圖層本身的總開關列。
+    expect(nimbySection.textContent).not.toContain('嫌惡設施（變電所、電塔、殯葬、廢棄物、污水等）');
+    // 快捷預設與說明小字保留。
+    expect(nimbySection.textContent).toContain('只看計分項目');
+    expect(nimbySection.textContent).toContain('顯示篩選不影響評分');
+    // 圖層啟用時透明度與圖例跟著出現。
+    expect(nimbySection.textContent).toContain('透明度 95%');
+    expect(nimbySection.textContent).toContain('變電所');
+
+    // 取消勾選變電所 → hidden 多一個變電所。
+    const substationBox = subBoxes.find((b) => b.getAttribute('aria-label') === '變電所顯示')!;
+    await act(async () => { substationBox.click(); });
+    expect(onNimbyFilterChange).toHaveBeenCalledWith(
+      expect.objectContaining({ hidden: expect.arrayContaining(['變電所', '矯正機關', '機場']) }),
+    );
+
+    // 快捷「全部」→ hidden 全空；「清空」→ 11 個全隱藏。
+    const presetBtns = [...nimbySection.querySelectorAll<HTMLButtonElement>('button')];
+    await act(async () => { presetBtns.find((b) => b.textContent === '全部')!.click(); });
+    expect(onNimbyFilterChange).toHaveBeenCalledWith({ hidden: [] });
+    await act(async () => { presetBtns.find((b) => b.textContent === '清空')!.click(); });
+    const lastCall = onNimbyFilterChange.mock.calls.at(-1)![0] as { hidden: string[] };
+    expect(new Set(lastCall.hidden)).toEqual(new Set(NIMBY_SUBCATEGORIES));
+  });
+
+  it('群組收合：標頭可收合、計數收合後仍可見、狀態記 localStorage 且重開沿用', async () => {
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+    const renderPanel = async () => {
+      await act(async () => {
+        root.render(
+          <LayerPanel
+            layers={sampleLayers}
+            loading={false}
+            manifestError={false}
+            enabledLayerIds={new Set(['flood-potential'])}
+            showPriceFill={false}
+            opacities={{}}
+            selectedScenarios={{}}
+            onToggleLayer={vi.fn()}
+            onTogglePriceFill={vi.fn()}
+            onOpacityChange={vi.fn()}
+            onScenarioChange={vi.fn()}
+          />,
+        );
+      });
+    };
+    await renderPanel();
+
+    const hazardSection = host.querySelector('section[aria-label="自然現象"]')!;
+    expect(hazardSection.textContent).toContain('降雨積水模擬圖');
+    const toggle = hazardSection.querySelector<HTMLButtonElement>('button[aria-label="自然現象群組收合"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => { toggle.click(); });
+    expect(hazardSection.textContent).not.toContain('降雨積水模擬圖');
+    // 計數收合後仍可見
+    expect(hazardSection.textContent).toContain('已啟用 1／2 層');
+    expect(JSON.parse(localStorage.getItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY)!)).toEqual(
+      expect.objectContaining({ hazard: true }),
+    );
+
+    // 重開沿用：卸載重掛仍收合
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    await renderPanel();
+    const hazardSection2 = host.querySelector('section[aria-label="自然現象"]')!;
+    expect(hazardSection2.textContent).not.toContain('降雨積水模擬圖');
+    expect(hazardSection2.textContent).toContain('已啟用 1／2 層');
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+  });
+
+  it('每組全選／全不選：只動可互動圖層、已啟用的不重複呼叫、無可選圖層的組不顯示按鈕', async () => {
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+    const onToggleLayer = vi.fn();
+    const renderPanel = async (enabled: Set<string>) => {
+      await act(async () => {
+        root.render(
+          <LayerPanel
+            layers={sampleLayers}
+            loading={false}
+            manifestError={false}
+            enabledLayerIds={enabled}
+            showPriceFill={false}
+            opacities={{}}
+            selectedScenarios={{}}
+            onToggleLayer={onToggleLayer}
+            onTogglePriceFill={vi.fn()}
+            onOpacityChange={vi.fn()}
+            onScenarioChange={vi.fn()}
+          />,
+        );
+      });
+    };
+
+    // 自然現象：淹水已啟用、液化未啟用 → 全選只開液化
+    await renderPanel(new Set(['flood-potential']));
+    const hazardSection = host.querySelector('section[aria-label="自然現象"]')!;
+    const selectAllBtn = [...hazardSection.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent === '全選')!;
+    await act(async () => { selectAllBtn.click(); });
+    expect(onToggleLayer).toHaveBeenCalledTimes(1);
+    expect(onToggleLayer).toHaveBeenCalledWith('soil-liquefaction');
+
+    // 兩層都啟用 → 全不選把兩層都關掉
+    onToggleLayer.mockClear();
+    await renderPanel(new Set(['flood-potential', 'soil-liquefaction']));
+    const selectNoneBtn = [...host.querySelector('section[aria-label="自然現象"]')!.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent === '全不選')!;
+    await act(async () => { selectNoneBtn.click(); });
+    expect(onToggleLayer).toHaveBeenCalledTimes(2);
+    expect(onToggleLayer).toHaveBeenCalledWith('flood-potential');
+    expect(onToggleLayer).toHaveBeenCalledWith('soil-liquefaction');
+
+    // 行政區只有不可用的均價圖層 → 不顯示全選按鈕
+    const districtSection = host.querySelector('section[aria-label="行政區"]')!;
+    expect([...districtSection.querySelectorAll('button')].some((b) => b.textContent === '全選' || b.textContent === '全不選')).toBe(false);
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+  });
+
+  it('嫌惡組全選／全不選：同時動其他圖層與 11 個子類別，圖層本身不走 onToggleLayer', async () => {
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+    const onToggleLayer = vi.fn();
+    const onNimbyFilterChange = vi.fn();
+    const nimbyLayer: LayerEntry = {
+      id: 'poi-nimby-facilities',
+      title: '嫌惡設施',
+      group: 'nimby',
+      dataUrl: '/data/taipei-20261206/poi-nimby-facilities.geojson',
+      status: 'available',
+      reason: null,
+      usageNotice: '嫌惡設施點位僅供參考。',
+      coverage: { area: '臺北市', includedCategories: ['變電所'], excludedCategories: [], notes: null },
+      importedAt: '2026-12-07T00:00:00+08:00',
+      serviceType: 'static',
+      sources: [],
+    };
+    const gasLayer: LayerEntry = {
+      ...nimbyLayer,
+      id: 'poi-gas-stations',
+      title: '加油站與加氣站',
+      dataUrl: '/data/taipei-20261206/poi-gas-stations.geojson',
+    };
+    const renderPanel = async (enabled: Set<string>, filter: { hidden: string[] }) => {
+      await act(async () => {
+        root.render(
+          <LayerPanel
+            layers={[nimbyLayer, gasLayer]}
+            loading={false}
+            manifestError={false}
+            enabledLayerIds={enabled}
+            showPriceFill={false}
+            opacities={{}}
+            selectedScenarios={{}}
+            nimbyFilter={filter}
+            onNimbyFilterChange={onNimbyFilterChange}
+            onToggleLayer={onToggleLayer}
+            onTogglePriceFill={vi.fn()}
+            onOpacityChange={vi.fn()}
+            onScenarioChange={vi.fn()}
+          />,
+        );
+      });
+    };
+
+    // 預設（9 可見、加油站未開）→ 全選：開加油站＋全部子類別
+    await renderPanel(new Set(['poi-nimby-facilities']), createDefaultNimbyDisplayFilter());
+    const nimbySection = host.querySelector('section[aria-label="嫌惡設施"]')!;
+    const selectAllBtn = [...nimbySection.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent === '全選')!;
+    await act(async () => { selectAllBtn.click(); });
+    expect(onToggleLayer).toHaveBeenCalledTimes(1);
+    expect(onToggleLayer).toHaveBeenCalledWith('poi-gas-stations');
+    expect(onToggleLayer).not.toHaveBeenCalledWith('poi-nimby-facilities');
+    expect(onNimbyFilterChange).toHaveBeenCalledWith({ hidden: [] });
+
+    // 全開 → 全不選：關加油站＋隱藏 11 個子類別
+    onToggleLayer.mockClear();
+    onNimbyFilterChange.mockClear();
+    await renderPanel(new Set(['poi-nimby-facilities', 'poi-gas-stations']), { hidden: [] });
+    const selectNoneBtn = [...host.querySelector('section[aria-label="嫌惡設施"]')!.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent === '全不選')!;
+    await act(async () => { selectNoneBtn.click(); });
+    expect(onToggleLayer).toHaveBeenCalledWith('poi-gas-stations');
+    const lastCall = onNimbyFilterChange.mock.calls.at(-1)![0] as { hidden: string[] };
+    expect(new Set(lastCall.hidden)).toEqual(new Set(NIMBY_SUBCATEGORIES));
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
   it('活動斷層地質敏感區常駐顯著提示與「看有資料的地方」按鈕', async () => {
