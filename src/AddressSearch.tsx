@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import styles from './AddressSearch.module.css';
 import {
   deriveDistrictsFromRoads,
   matchAddressCandidates,
@@ -38,6 +39,7 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
   const shardsCacheRef = useRef<Map<string, AddressShardFile>>(new Map());
   const inflightShardsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const suppressNextSearchRef = useRef(false);
 
   // 載入當版 roads.json（只從同源靜態資產讀取，不呼叫任何外部服務）
@@ -71,6 +73,19 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
 
     return () => controller.abort();
   }, [roadsIndexUrl]);
+
+  // 「/」快速鍵：未在輸入欄位時按下，將焦點移到搜尋框（ui-draft 頂部列設計）
+  useEffect(() => {
+    function onSlashKey(e: KeyboardEvent) {
+      if (e.key !== '/') return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    }
+    window.addEventListener('keydown', onSlashKey);
+    return () => window.removeEventListener('keydown', onSlashKey);
+  }, []);
 
   // 點擊外部關閉候選清單
   useEffect(() => {
@@ -184,15 +199,17 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
   }
 
   return (
-    <div ref={containerRef} className="address-search" role="search" aria-label={`${cityName}地址搜尋`}>
-      <div className="address-search-input-wrap">
-        <svg className="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+    <div ref={containerRef} className={styles.addressSearch} role="search" aria-label={`${cityName}地址搜尋`}>
+      <div className={styles.addressSearchInputWrap}>
+        <svg className={styles.searchIcon} viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="11" cy="11" r="7" />
           <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
         </svg>
         <input
+          ref={inputRef}
           type="search"
-          className="address-search-input"
+          className={styles.addressSearchInput}
+          title="按 / 快速搜尋" 
           value={query}
           disabled={!roadsIndexUrl || Boolean(indexError)}
           placeholder={loadingIndex ? `載入${cityName}門牌索引中…` : `搜尋${cityName}地址或路名（例：市府路1號）`}
@@ -206,10 +223,13 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
         />
+        {!query && (
+          <kbd className={styles.searchShortcutHint} aria-hidden="true">/</kbd>
+        )}
         {query && (
           <button
             type="button"
-            className="search-clear-btn"
+            className={styles.searchClearBtn}
             aria-label="清除搜尋文字"
             onClick={() => {
               setQuery('');
@@ -224,33 +244,33 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
       </div>
 
       {indexError && (
-        <div className="address-search-dropdown is-error" role="alert">
+        <div className={`${styles.addressSearchDropdown} ${styles.isError}`} role="alert">
           {indexError}
         </div>
       )}
 
       {!indexError && open && (
-        <div className="address-search-dropdown">
-          {loadingShard && <div className="search-status-row">正在比對門牌分檔…</div>}
+        <div className={styles.addressSearchDropdown}>
+          {loadingShard && <div className={styles.searchStatusRow}>正在比對門牌分檔…</div>}
           {candidates.length > 0 && (
-            <ul id="address-search-listbox" className="search-candidate-list" role="listbox" aria-label="地址候選清單">
+            <ul id="address-search-listbox" className={styles.searchCandidateList} role="listbox" aria-label="地址候選清單">
               {candidates.map((item, index) => (
                 <li key={`${item.kind}-${item.label}`} role="option" aria-selected={index === activeIndex}>
                   <button
                     type="button"
-                    className={`search-candidate-btn${index === activeIndex ? ' is-active' : ''}`}
+                    className={`${styles.searchCandidateBtn}${index === activeIndex ? ` ${styles.isActive}` : ''}`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => selectItem(item)}
                   >
-                    <span className="search-candidate-label">{item.label}</span>
-                    <span className="search-candidate-tag">{item.kind === 'address' ? '門牌' : '路段中心'}</span>
+                    <span className={styles.searchCandidateLabel}>{item.label}</span>
+                    <span className={styles.searchCandidateTag}>{item.kind === 'address' ? '門牌' : '路段中心'}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
           {noResult && !loadingShard && (
-            <div className="search-empty-row" role="status">
+            <div className={styles.searchEmptyRow} role="status">
               查無此地址（目前僅收錄{cityName}門牌）
             </div>
           )}

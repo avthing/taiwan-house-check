@@ -1,0 +1,73 @@
+/**
+ * CityLoadingOverlay：城市切換全畫面載入 overlay（Phase 4 遷移）。
+ * 規則自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變。
+ * 注意：發光環 spinner（.layer-spinner）由 LayerPanel 與 TaipeiMap 共用，仍留全域；
+ * Three.js canvas 的 class 由 startCityScene 以本模組 class 指定。
+ */
+
+.cityLoadingOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(228, 239, 237, 0.55);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+.cityLoadingOverlay.isError {
+  pointer-events: auto;
+}
+
+.cityLoadingCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 1.1rem 1.6rem 1rem;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+  border-radius: 0.9rem;
+  background: rgba(10, 35, 40, 0.88);
+  box-shadow: 0 10px 34px rgba(13, 148, 136, 0.35), 0 0 22px rgba(56, 189, 248, 0.25);
+  text-align: center;
+}
+
+.cityLoadingCanvasHost {
+  width: 300px;
+  height: 190px;
+}
+
+.cityLoadingCanvas {
+  display: block;
+}
+
+.cityLoadingTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #f0fdfa;
+}
+
+.cityLoadingText {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #99f6e4;
+}
+
+.cityLoadingRetryBtn {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #2dd4bf;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: #5eead4;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cityLoadingRetryBtn:hover {
+  background: rgba(45, 212, 191, 0.15);
+}

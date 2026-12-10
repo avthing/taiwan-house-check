@@ -1,0 +1,86 @@
+/**
+ * ActiveFilterBar：地圖上方常駐「目前篩選」浮動標籤列（Phase 4 遷移）。
+ * 規則自 src/styles.css 逐字搬移（僅 class 名改 camelCase）；
+ * 定位改為地圖欄內左上（top／left 0.75rem），不再隨抽屜讓位
+ * （.has-drawer-open 已刪除）。
+ */
+
+.activeFilterBar {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 9;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.36rem 0.55rem;
+  border: 1px solid #93c5fd;
+  border-radius: 0.48rem;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 14px rgba(21, 59, 67, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.activeFilterBar.isEmpty {
+  border-color: #f59e0b;
+  background: rgba(255, 251, 235, 0.98);
+}
+
+.activeFilterChips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.filterChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.16rem 0.48rem;
+  border: 1px solid #0284c7;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0c4a6e;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filterChip:hover {
+  background: #bae6fd;
+}
+
+.filterChipX {
+  font-size: 0.68rem;
+  opacity: 0.85;
+}
+
+.filterMatchSummary {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #153b43;
+  font-variant-numeric: tabular-nums;
+}
+
+.filterClearAllBtn {
+  padding: 0.16rem 0.48rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--surface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.filterClearAllBtn:hover {
+  background: #ffebee;
+}
+
+.filterEmptyWarning {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #92400e;
+}

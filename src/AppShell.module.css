@@ -1,0 +1,144 @@
+/**
+ * 新版桌機版面骨架（Phase 4，依 ui-draft）：
+ * 頂部指令列 48px（橫跨全寬）＋左側工作區 360px＋地圖＋右側檢視面板 380px。
+ * 工作區／檢視面板收合時對應欄寬為 0（地圖吃掉空間；MapLibre 預設
+ * trackResize 會跟著容器縮放，不需手動 resize）。
+ * 窄螢幕（≤899px）：單欄（指令列＋地圖），工作區與檢視面板改為
+ * 浮動覆蓋層（左側抽屜／底部面板）。
+ */
+
+.appShell {
+  width: 100vw;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-columns: var(--workspace-width) minmax(0, 1fr) var(--inspector-width);
+  grid-template-areas:
+    'topbar topbar topbar'
+    'workspace map inspector';
+  overflow: hidden;
+  background: var(--surface-panel);
+}
+
+.appShell.workspaceClosed {
+  grid-template-columns: 0 minmax(0, 1fr) var(--inspector-width);
+}
+
+.appShell.inspectorClosed {
+  grid-template-columns: var(--workspace-width) minmax(0, 1fr) 0;
+}
+
+.appShell.workspaceClosed.inspectorClosed {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+
+.topbarArea {
+  grid-area: topbar;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspaceArea {
+  grid-area: workspace;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mapArea {
+  grid-area: map;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inspectorArea {
+  grid-area: inspector;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 工作區收合時的地圖左緣展開按鈕（浮在地圖左上） */
+.workspaceExpandBtn {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.48rem 0.78rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #153b43;
+  cursor: pointer;
+}
+
+.workspaceExpandBtn:hover {
+  background: var(--surface-muted);
+}
+
+@media (max-width: 899px) {
+  .appShell,
+  .appShell.workspaceClosed,
+  .appShell.inspectorClosed,
+  .appShell.workspaceClosed.inspectorClosed {
+    grid-template-rows: 48px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'topbar'
+      'map';
+  }
+
+  /* 工作區改為左側浮動抽屜 */
+  .workspaceArea {
+    position: fixed;
+    top: 48px;
+    left: 0;
+    bottom: 0;
+    width: min(var(--workspace-width), 88vw);
+    z-index: 40;
+    box-shadow: 6px 0 24px rgba(21, 59, 67, 0.2);
+    transform: translateX(0);
+    transition: transform 250ms ease-out, visibility 250ms ease-out;
+    overflow: visible;
+  }
+
+  .workspaceArea.workspaceAreaClosed {
+    transform: translateX(-105%);
+    visibility: hidden;
+  }
+
+  /* 檢視面板改為底部面板 */
+  .inspectorArea {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    max-height: 68dvh;
+    border-radius: 0.9rem 0.9rem 0 0;
+    box-shadow: 0 -8px 28px rgba(21, 59, 67, 0.25);
+    transform: translateY(0);
+    transition: transform 250ms ease-out, visibility 250ms ease-out;
+    overflow: visible;
+  }
+
+  .inspectorArea.inspectorAreaClosed {
+    transform: translateY(105%);
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspaceArea,
+  .inspectorArea {
+    transition: none !important;
+  }
+}

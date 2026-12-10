@@ -1,3 +1,4 @@
+import styles from './NimbyFilterControls.module.css';
 import {
   NIMBY_SUBCATEGORIES,
   applyNimbyDisplayPreset,
@@ -18,11 +19,11 @@ export type NimbyFilterControlsProps = {
 export function NimbyFilterControls({ filter, tabIndex, onChange }: NimbyFilterControlsProps) {
   const hidden = new Set(filter.hidden);
   return (
-    <div className="nimby-filter-controls" aria-label="嫌惡設施子類別顯示篩選">
-      <div className="nimby-filter-presets" role="group" aria-label="顯示篩選快捷">
+    <div className={styles.nimbyFilterControls} aria-label="嫌惡設施子類別顯示篩選">
+      <div className={styles.nimbyFilterPresets} role="group" aria-label="顯示篩選快捷">
         <button
           type="button"
-          className="nimby-filter-preset-btn"
+          className={styles.nimbyFilterPresetBtn}
           tabIndex={tabIndex}
           onClick={() => onChange(applyNimbyDisplayPreset('all'))}
         >
@@ -30,7 +31,7 @@ export function NimbyFilterControls({ filter, tabIndex, onChange }: NimbyFilterC
         </button>
         <button
           type="button"
-          className="nimby-filter-preset-btn"
+          className={styles.nimbyFilterPresetBtn}
           tabIndex={tabIndex}
           onClick={() => onChange(applyNimbyDisplayPreset('scored'))}
         >
@@ -38,16 +39,16 @@ export function NimbyFilterControls({ filter, tabIndex, onChange }: NimbyFilterC
         </button>
         <button
           type="button"
-          className="nimby-filter-preset-btn"
+          className={styles.nimbyFilterPresetBtn}
           tabIndex={tabIndex}
           onClick={() => onChange(applyNimbyDisplayPreset('none'))}
         >
           清空
         </button>
       </div>
-      <div className="nimby-filter-list">
+      <div className={styles.nimbyFilterList}>
         {NIMBY_SUBCATEGORIES.map((subcategory) => (
-          <label key={subcategory} className="nimby-filter-item">
+          <label key={subcategory} className={styles.nimbyFilterItem}>
             <input
               type="checkbox"
               checked={!hidden.has(subcategory)}
@@ -58,7 +59,7 @@ export function NimbyFilterControls({ filter, tabIndex, onChange }: NimbyFilterC
           </label>
         ))}
       </div>
-      <p className="nimby-filter-note">顯示篩選不影響評分</p>
+      <p className={styles.nimbyFilterNote}>顯示篩選不影響評分</p>
     </div>
   );
 }

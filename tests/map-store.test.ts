@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createMapStore } from '../src/store/mapStore';
+import type { LayerEntry } from '../src/layerTypes';
+import { PRICE_FILTER_STORAGE_KEY } from '../src/priceFilter';
+
+function fakeLayer(overrides: Partial<LayerEntry> & { id: string }): LayerEntry {
+  return {
+    dataUrl: `/data/x/${overrides.id}.geojson`,
+    status: 'available',
+    reason: null,
+    usageNotice: '測試',
+    coverage: { area: '測試', includedCategories: [], excludedCategories: [], notes: null },
+    importedAt: null,
+    serviceType: 'static',
+    sources: [],
+    ...overrides,
+  } as unknown as LayerEntry;
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+
+describe('createMapStore 初始狀態', () => {
+  it('無 URL 時以預設值建立（台北、預設視角、預設三圖層）', () => {
+    const store = createMapStore('');
+    const s = store.getState();
+    expect(s.cityId).toBe('taipei');
+    expect(s.camera).toEqual({ lng: 121.545, lat: 25.042, zoom: 12.5 });
+    expect([...s.enabledLayerIds].sort()).toEqual(['district-boundary', 'district-price', 'price-points']);
+    expect(s.layersFromUrl).toBe(false);
+    expect(s.restoreSeq).toBe(0);
+  });
+
+  it('URL 明確值優先於預設值（城市、視角、圖層、寺廟開關）', () => {
+    const store = createMapStore('?v=1&city=taichung&c=120.8,24.2,13&layers=district-boundary,flood-potential&temple=1');
+    const s = store.getState();
+    expect(s.cityId).toBe('taichung');
+    expect(s.camera).toEqual({ lng: 120.8, lat: 24.2, zoom: 13 });
+    expect([...s.enabledLayerIds].sort()).toEqual(['district-boundary', 'flood-potential']);
+    expect(s.layersFromUrl).toBe(true);
+    expect(s.includeTempleNimby).toBe(true);
+    expect(s.restoreSeq).toBe(1);
+  });
+
+  it('URL 篩選優先於 localStorage 舊值', () => {
+    window.localStorage.setItem(
+      PRICE_FILTER_STORAGE_KEY,
+      JSON.stringify({ basis: 'total', minPrice: 1000, maxPrice: 2000, categories: ['highrise'] }),
+    );
+    const store = createMapStore('?v=1&pfMin=3000&pfMax=5000');
+    const s = store.getState();
+    expect(s.priceFilter.minPrice).toBe(3000);
+    expect(s.priceFilter.maxPrice).toBe(5000);
+    expect(s.priceFilter.categories).toHaveLength(5);
+  });
+
+  it('無 URL 篩選時沿用 localStorage', () => {
+    window.localStorage.setItem(
+      PRICE_FILTER_STORAGE_KEY,
+      JSON.stringify({ basis: 'total', minPrice: 1000, maxPrice: 2000, categories: ['highrise'] }),
+    );
+    const store = createMapStore('');
+    expect(store.getState().priceFilter.minPrice).toBe(1000);
+  });
+});
+
+describe('setCity / setCamera', () => {
+  it('切換城市時視角重設為該城市預設', () => {
+    const store = createMapStore('');
+    store.getState().setCity('kaohsiung');
+    const s = store.getState();
+    expect(s.cityId).toBe('kaohsiung');
+    expect(s.camera).toEqual({ lng: 120.35, lat: 22.95, zoom: 10.5 });
+  });
+
+  it('未知城市忽略', () => {
+    const store = createMapStore('');
+    store.getState().setCity('nowhere');
+    expect(store.getState().cityId).toBe('taipei');
+  });
+
+  it('setCamera 忽略非法值、相同值不產生新狀態', () => {
+    const store = createMapStore('');
+    const before = store.getState();
+    store.getState().setCamera({ lng: Number.NaN, lat: 25, zoom: 12 });
+    expect(store.getState()).toBe(before);
+    store.getState().setCamera({ lng: 121.545, lat: 25.042, zoom: 12.5 });
+    expect(store.getState()).toBe(before);
+  });
+});
+
+describe('applyManifestLayerDefaults', () => {
+  const layers = [
+    fakeLayer({ id: 'district-boundary' }),
+    fakeLayer({ id: 'district-price' }),
+    fakeLayer({ id: 'price-points' }),
+    fakeLayer({ id: 'flood-potential', scenarios: [{ id: 's200', label: '200mm', unit: 'mm', dataUrl: '/x' }, { id: 's500', label: '500mm', unit: 'mm', dataUrl: '/y' }] }),
+    fakeLayer({ id: 'poi-schools' }),
+  ];
+
+  it('無 URL 圖層時重算預設（現行行為）：只開三個預設圖層', () => {
+    const store = createMapStore('');
+    store.getState().toggleLayer('flood-potential');
+    expect(store.getState().enabledLayerIds.has('flood-potential')).toBe(true);
+    store.getState().applyManifestLayerDefaults(layers);
+    expect([...store.getState().enabledLayerIds].sort()).toEqual(['district-boundary', 'district-price', 'price-points']);
+    expect(store.getState().defaultOpacities['district-price']).toBe(0.35);
+    expect(store.getState().defaultScenarios['flood-potential']).toBe('s200');
+  });
+
+  it('有 URL 圖層時與可用圖層取交集（分享設定不被 manifest 預設覆蓋）', () => {
+    const store = createMapStore('?v=1&layers=district-boundary,flood-potential,poi-unknown');
+    store.getState().applyManifestLayerDefaults(layers);
+    expect([...store.getState().enabledLayerIds].sort()).toEqual(['district-boundary', 'flood-potential']);
+  });
+
+  it('情境現值只保留 manifest 確實提供的 id，其餘退回預設', () => {
+    const store = createMapStore('?v=1&sc=flood-potential:s999');
+    store.getState().applyManifestLayerDefaults(layers);
+    expect(store.getState().selectedScenarios['flood-potential']).toBe('s200');
+    store.getState().setScenario('flood-potential', 's500');
+    store.getState().applyManifestLayerDefaults(layers);
+    expect(store.getState().selectedScenarios['flood-potential']).toBe('s500');
+  });
+
+  it('透明度現值優先於 manifest 預設', () => {
+    const store = createMapStore('?v=1&op=flood-potential:0.5');
+    store.getState().applyManifestLayerDefaults(layers);
+    expect(store.getState().opacities['flood-potential']).toBe(0.5);
+    expect(store.getState().opacities['district-price']).toBe(0.35);
+  });
+});
+
+describe('applyUrlState（popstate）', () => {
+  it('缺席欄位重設為預設，城市與視角變化遞增 restoreSeq', () => {
+    const store = createMapStore('?v=1&city=taichung&layers=district-boundary,flood-potential&fill=1');
+    store.getState().applyManifestLayerDefaults([
+      fakeLayer({ id: 'district-boundary' }),
+      fakeLayer({ id: 'district-price' }),
+      fakeLayer({ id: 'price-points' }),
+      fakeLayer({ id: 'flood-potential' }),
+    ]);
+    const beforeSeq = store.getState().restoreSeq;
+    // 模擬返回到另一城市的歷史紀錄：圖層與 fill 重設，城市改為台南。
+    store.getState().applyUrlState({ cityId: 'tainan' }, { resetMissing: true });
+    const s = store.getState();
+    expect([...s.enabledLayerIds].sort()).toEqual(['district-boundary', 'district-price', 'price-points']);
+    expect(s.cityId).toBe('tainan');
+    expect(s.showPriceFill).toBe(false);
+    expect(s.restoreSeq).toBeGreaterThan(beforeSeq);
+  });
+
+  it('resetMissing 為 false 時缺席欄位沿用現值', () => {
+    const store = createMapStore('');
+    store.getState().setShowPriceFill(true);
+    store.getState().applyUrlState({ cityId: 'tainan' });
+    expect(store.getState().showPriceFill).toBe(true);
+    expect(store.getState().cityId).toBe('tainan');
+  });
+});
+
+describe('篩選 setter 寫回 localStorage', () => {
+  it('setPriceFilter 同步寫入 storage', () => {
+    const store = createMapStore('');
+    store.getState().setPriceFilter({ basis: 'unit', minPrice: 55, maxPrice: 90, categories: ['highrise'] });
+    const raw = window.localStorage.getItem(PRICE_FILTER_STORAGE_KEY);
+    expect(JSON.parse(raw!).minPrice).toBe(55);
+  });
+
+  it('setOpacity 拒絕越界值', () => {
+    const store = createMapStore('');
+    store.getState().setOpacity('flood-potential', 1.5);
+    expect(store.getState().opacities['flood-potential']).toBeUndefined();
+  });
+});

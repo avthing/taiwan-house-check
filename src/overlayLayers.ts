@@ -36,11 +36,7 @@ const OVERLAY_Z_ORDER = [
   'price-points-icons',
 ] as const;
 
-export function defaultOpacityFor(layerId: string): number {
-  if (layerId === 'active-fault' || isPoiLayerId(layerId)) return 0.95;
-  if (layerId === 'district-price') return 0.35;
-  return 0.72;
-}
+import { defaultOpacityFor } from './layerDefaults';
 
 export function buildWmsTileTemplate(dataUrl: string): string {
   const url = new URL(dataUrl, window.location.origin);

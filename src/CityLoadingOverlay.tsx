@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import styles from './CityLoadingOverlay.module.css';
 
 /**
  * 城市切換全畫面載入 overlay（Three.js 版）。
@@ -29,7 +30,7 @@ async function startCityScene(host: HTMLElement): Promise<SceneHandle | null> {
   const HEIGHT = 190;
   renderer.setSize(WIDTH, HEIGHT);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.domElement.className = 'city-loading-canvas';
+  renderer.domElement.className = styles.cityLoadingCanvas;
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -155,11 +156,11 @@ export function CityLoadingOverlay({
 
   if (error) {
     return (
-      <div className="city-loading-overlay is-error" role="alert">
-        <div className="city-loading-card">
-          <p className="city-loading-title">切換到{cityName}失敗</p>
-          <p className="city-loading-text">圖層清單載入不成功，請檢查網路後再試一次。</p>
-          <button type="button" className="city-loading-retry-btn" onClick={onRetry}>
+      <div className={`${styles.cityLoadingOverlay} ${styles.isError}`} role="alert" data-testid="city-loading-overlay" data-error="true">
+        <div className={styles.cityLoadingCard}>
+          <p className={styles.cityLoadingTitle}>切換到{cityName}失敗</p>
+          <p className={styles.cityLoadingText}>圖層清單載入不成功，請檢查網路後再試一次。</p>
+          <button type="button" className={styles.cityLoadingRetryBtn} onClick={onRetry}>
             重新載入
           </button>
         </div>
@@ -168,14 +169,14 @@ export function CityLoadingOverlay({
   }
 
   return (
-    <div className="city-loading-overlay" role="status" aria-live="polite">
-      <div className="city-loading-card">
+    <div className={styles.cityLoadingOverlay} role="status" aria-live="polite" data-testid="city-loading-overlay">
+      <div className={styles.cityLoadingCard}>
         {fallback ? (
           <span className="layer-spinner layer-spinner-lg" aria-hidden="true" />
         ) : (
-          <div ref={hostRef} className="city-loading-canvas-host" aria-hidden="true" />
+          <div ref={hostRef} className={styles.cityLoadingCanvasHost} aria-hidden="true" />
         )}
-        <p className="city-loading-text">
+        <p className={styles.cityLoadingText}>
           正在切換到{cityName}，載入底圖與圖層中…
         </p>
       </div>

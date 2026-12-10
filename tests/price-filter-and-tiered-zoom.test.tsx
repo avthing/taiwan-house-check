@@ -302,8 +302,8 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
     expect(sliders[0].getAttribute('aria-valuemin')).toBe('0');
     expect(sliders[0].getAttribute('aria-valuemax')).toBe('10000');
 
-    // 點「2,000–3,000 萬」快速選項
-    const presetBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('.filter-preset-btn'))
+    // 點「2,000–3,000 萬」快速選項（Phase 4：改 CSS Module 後以文字查詢，不再依賴全域 class）
+    const presetBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button'))
       .find((b) => b.textContent === '2,000–3,000 萬')!;
     await act(async () => { presetBtn.click(); });
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
@@ -321,7 +321,6 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
       root.render(
         <ActiveFilterBar
           filter={filter}
-          drawerOpen={false}
           matchedBuildingCount={0}
           matchedTransactionCount={0}
           loadingAllDistricts={false}
@@ -334,7 +333,7 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
     expect(host.textContent).toContain('公寓');
     expect(host.textContent).toContain('目前篩選條件下沒有符合的成交，請放寬條件');
 
-    const clearBtn = host.querySelector<HTMLButtonElement>('.filter-clear-all-btn')!;
+    const clearBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '清除全部')!; // Phase 4：改 CSS Module，以文字查詢
     await act(async () => { clearBtn.click(); });
     expect(onChange).toHaveBeenCalledWith(createDefaultPriceFilter());
   });
@@ -367,10 +366,10 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
 
     const rows = host.querySelectorAll('tbody tr');
     expect(rows).toHaveLength(2);
-    expect(rows[0].classList.contains('is-filtered-out')).toBe(true);
+    // Phase 4：改 CSS Module 後以「不在篩選範圍」標示文字驗證淡化列（jsdom 不套用樣式，class 名已雜湊）
     expect(rows[0].textContent).toContain('不在篩選範圍');
-    expect(rows[1].classList.contains('is-filtered-out')).toBe(false);
+    expect(rows[1].textContent).not.toContain('不在篩選範圍');
     // 摘要均價只用符合篩選的 85 萬／坪計算
-    expect(host.querySelector('.building-detail-summary-grid')?.textContent).toContain('85.00 萬／坪');
+    expect(host.querySelector('[aria-label="建物基本與價格摘要"]')?.textContent).toContain('85.00 萬／坪');
   });
 });

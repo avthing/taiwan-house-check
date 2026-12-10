@@ -1,0 +1,189 @@
+/**
+ * SearchFilterPanel：工作區「探索篩選」頁（Phase 4 遷移＋新版面）。
+ * 規則自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變；
+ * 例外：浮動定位（absolute／transform／is-open／is-closed）與關閉按鈕已刪除——
+ * 本面板現為工作區內的靜態頁面，佔滿工作區 body（flex: 1）。
+ * 地址搜尋已移至頂部指令列，不在本頁。
+ */
+
+.searchFilterPane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-panel);
+}
+
+.searchFilterPaneHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.searchFilterPaneTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #153b43;
+}
+
+.searchFilterPaneBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.searchFilterFieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.searchFilterFieldset:disabled {
+  opacity: 0.55;
+}
+
+.searchFilterSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.searchFilterSectionTitle {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #153b43;
+}
+
+.searchFilterUnavailable {
+  margin: 0;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid #f0d9a8;
+  border-radius: 0.42rem;
+  background: #fffaf0;
+  font-size: 0.76rem;
+  color: #6d4c00;
+}
+
+.searchFilterRange {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.searchFilterRangeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.searchFilterRangeLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #153b43;
+}
+
+.searchFilterScoreValue {
+  font-size: 0.76rem;
+  color: var(--focus);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.searchFilterRangeInputs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.searchFilterRangeInputs input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.searchFilterRangeSliders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.searchFilterRangeSliders input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent, #1f6f78);
+}
+
+.searchFilterHint {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.searchFilterCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  color: #153b43;
+  cursor: pointer;
+}
+
+.searchFilterError {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--danger);
+}
+
+.searchFilterPaneFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.searchFilterCount {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #153b43;
+  font-variant-numeric: tabular-nums;
+}
+
+.searchFilterClearBtn {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.searchFilterClearBtn:hover:not(:disabled) {
+  background: #ffebee;
+}
+
+.searchFilterClearBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

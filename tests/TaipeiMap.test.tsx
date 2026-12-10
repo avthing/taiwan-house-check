@@ -6,6 +6,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Map, NavigationControl, Popup, addProtocol, removeProtocol } from 'maplibre-gl';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { resetMapStore } from '../src/store/mapStore';
 
 const map = vi.hoisted(() => ({
   addControl: vi.fn(),
@@ -47,6 +48,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/');
+  resetMapStore('');
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
   vi.stubEnv('VITE_DEV_BASEMAP_URL', undefined);
   host = document.createElement('div');
@@ -86,9 +89,10 @@ it('POI 與畫在上方的成交圖示重疊時，點擊不開啟 POI Popup', as
   await act(async () => { root.render(<TaipeiMap />); });
   const [, onLoad] = map.on.mock.calls.find(([type]) => type === 'load')!;
   await act(async () => { onLoad(); });
-  const living = host.querySelector<HTMLButtonElement>('[data-category="living"]')!;
-  await act(async () => { living.click(); });
-  const checkbox = host.querySelector<HTMLInputElement>('.layer-checkbox-label input')!;
+  // Phase 4：圖層在工作區「全部圖層」分頁，先切換分頁再勾醫療與生活區段第一個圖層
+  const layersTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) => b.textContent === '全部圖層')!;
+  await act(async () => { layersTab.click(); });
+  const checkbox = host.querySelector<HTMLInputElement>('section[aria-label="醫療與生活"] input[type="checkbox"]')!;
   await act(async () => { checkbox.click(); });
   const [, , onPoiClick] = map.on.mock.calls.find(([type, id]) => type === 'click' && id === 'overlay-poi-medical-icons')!;
 
@@ -251,11 +255,11 @@ it('點擊活動斷層地質敏感區「看有資料的地方」時自動勾選�
 
   await act(async () => { root.render(<TaipeiMap />); });
 
-  // 切換至「自然現象」分類以顯示斷層與敏感區圖層
-  const hazardBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="hazard"]')!;
-  await act(async () => { hazardBtn.click(); });
+  // Phase 4：圖層在工作區「全部圖層」分頁，先切換分頁再找斷層與敏感區圖層
+  const layersTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) => b.textContent === '全部圖層')!;
+  await act(async () => { layersTab.click(); });
 
-  const notice = host.querySelector('.layer-prominent-notice');
+  const notice = host.querySelector('[aria-label="活動斷層地質敏感區臺北市說明"]');
   expect(notice?.textContent).toContain('臺北市與新北市目前沒有公告的活動斷層地質敏感區');
 
   const checkboxes = host.querySelectorAll<HTMLInputElement>('#layer-drawer input[type="checkbox"]');
@@ -267,7 +271,7 @@ it('點擊活動斷層地質敏感區「看有資料的地方」時自動勾選�
   expect(checkboxes[0].checked).toBe(true);
 
   // 再點「看有資料的地方」：應飛往台中車籠埔 (120.75, 24.15, z11)、自動勾選敏感區，且活動斷層線維持勾選不受影響
-  const jumpBtn = host.querySelector<HTMLButtonElement>('.layer-jump-btn')!;
+  const jumpBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '看有資料的地方')!; // Phase 4：改 CSS Module，以文字查詢
   await act(async () => { jumpBtn.click(); });
 
   expect(map.flyTo).toHaveBeenCalledWith(expect.objectContaining({
@@ -306,5 +310,5 @@ it('頂欄提供城市切換下拉選單，選擇新北市後改向 /api/layers?
   });
 
   expect(fetchSpy).toHaveBeenCalledWith('/api/layers?city=newtaipei', expect.any(Object));
-  expect(host.querySelector('.floating-brand')?.textContent).toBe('台灣買房環境查詢地圖');
+  expect(host.querySelector('h1')?.textContent).toBe('台灣買房環境查詢地圖'); // Phase 4：品牌改放頂部指令列，以 h1 查詢
 });

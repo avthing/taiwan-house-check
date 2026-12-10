@@ -1,0 +1,264 @@
+/**
+ * PriceFilterControls：金額範圍與房屋類型篩選控制項（Phase 4 遷移）。
+ * 規則自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變。
+ * 注意：.layer-mode-group／.layer-mode-btn 為 LayerPanel 共用，仍留全域；
+ * 本元件的基準切換按鈕繼續用全域 class。
+ */
+
+.priceFilterBox {
+  margin-top: 0.55rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid #d4e3e0;
+  border-radius: 0.42rem;
+  background: #f8fbfa;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.priceFilterHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.priceFilterTitle {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #153b43;
+}
+
+.priceFilterResetBtn {
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 0.28rem;
+  background: var(--surface);
+  font-size: 0.72rem;
+  color: var(--danger);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.priceFilterResetBtn:hover {
+  background: #ffebee;
+}
+
+.filterRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+}
+
+.filterSublabel {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.filterPresets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.26rem;
+}
+
+.filterPresetBtn {
+  padding: 0.18rem 0.44rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.71rem;
+  color: #264850;
+  cursor: pointer;
+}
+
+.filterPresetBtn:hover {
+  background: #e0f2f1;
+}
+
+.filterPresetBtn.isActive {
+  background: var(--focus);
+  border-color: var(--focus);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* 雙把手範圍滑桿 */
+.dualSliderWrap {
+  position: relative;
+  height: 1.5rem;
+  display: flex;
+  align-items: center;
+}
+
+.dualSliderTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 5px;
+  border-radius: 999px;
+  background: #d3e1de;
+}
+
+.dualSliderFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--focus);
+}
+
+.dualSliderInput {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: 100%;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dualSliderInput::-webkit-slider-thumb {
+  pointer-events: auto;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--focus);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.dualSliderInput::-moz-range-thumb {
+  pointer-events: auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--focus);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.filterNumInputs {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.73rem;
+}
+
+.filterNumField {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  color: var(--muted);
+}
+
+.filterNumField input {
+  width: 100%;
+  padding: 0.24rem 0.38rem;
+  border: 1px solid var(--line);
+  border-radius: 0.28rem;
+  background: var(--surface);
+  font: inherit;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: #153b43;
+}
+
+.filterNumSep {
+  margin-top: 0.9rem;
+  color: var(--muted);
+}
+
+.filterNumUnit {
+  margin-top: 0.9rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.filterUnlimitedCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  color: #264850;
+  cursor: pointer;
+}
+
+.filterUnlimitedCheck input {
+  accent-color: var(--focus);
+}
+
+.filterErrorMsg {
+  margin: 0;
+  font-size: 0.73rem;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.filterCategories {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid #dfeae8;
+}
+
+.filterCategoryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.28rem;
+}
+
+.filterCatOption {
+  display: flex;
+  align-items: center;
+  gap: 0.26rem;
+  padding: 0.22rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--surface);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.filterCatOption.isChecked {
+  background: #e0f2f1;
+  border-color: #80cbc4;
+}
+
+.filterCatOption input {
+  margin: 0;
+  accent-color: var(--focus);
+}
+
+.filterCatSvg {
+  flex-shrink: 0;
+  color: #153b43;
+}
+
+.filterCatName {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.filterCatCount {
+  font-size: 0.66rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.filterLoadingNote {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--accent);
+}

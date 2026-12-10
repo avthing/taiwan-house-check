@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+
+import { describe, expect, it } from 'vitest';
+import { decodeUrlSearch, encodeUrlState } from '../src/store/urlCodec';
+import type { UrlShareState } from '../src/store/urlCodec';
+import { createDefaultPriceFilter } from '../src/priceFilter';
+import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
+import { createDefaultSearchFilter } from '../src/searchFilter';
+
+function defaultState(): UrlShareState {
+  return {
+    cityId: 'taipei',
+    camera: { lng: 121.545, lat: 25.042, zoom: 12.5 },
+    enabledLayerIds: new Set(['district-boundary', 'district-price', 'price-points']),
+    showPriceFill: false,
+    priceDisplayMode: 'unit',
+    opacities: {},
+    selectedScenarios: {},
+    priceFilter: createDefaultPriceFilter(),
+    nimbyDisplayFilter: createDefaultNimbyDisplayFilter(),
+    searchFilter: createDefaultSearchFilter(),
+    includeTempleNimby: false,
+  };
+}
+
+const EMPTY_DEFAULTS = { defaultOpacities: {}, defaultScenarios: {} };
+
+describe('encodeUrlState', () => {
+  it('全部預設時編碼為空字串（裸路徑）', () => {
+    expect(encodeUrlState(defaultState(), EMPTY_DEFAULTS)).toBe('');
+  });
+
+  it('城市與視角：非預設城市寫入 city，非預設視角寫入 c', () => {
+    const state = defaultState();
+    state.cityId = 'taichung';
+    state.camera = { lng: 120.72, lat: 24.16, zoom: 11 };
+    const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+    expect(encoded).toContain('city=taichung');
+    // 台中預設視角即為該座標，c 應省略。
+    expect(encoded).not.toContain('c=');
+  });
+
+  it('視角偏離城市預設時寫入 c（四捨五入到 4／4／1 位）', () => {
+    const state = defaultState();
+    state.camera = { lng: 121.54555, lat: 25.04244, zoom: 12.54 };
+    expect(encodeUrlState(state, EMPTY_DEFAULTS)).toContain('c=121.5456,25.0424,12.5');
+  });
+
+  it('圖層集合與預設不同時寫入 layers（排序後）', () => {
+    const state = defaultState();
+    state.enabledLayerIds = new Set(['price-points', 'flood-potential', 'district-price']);
+    expect(encodeUrlState(state, EMPTY_DEFAULTS)).toContain(
+      'layers=district-price,flood-potential,price-points',
+    );
+  });
+
+  it('透明度與情境只寫入與 manifest 預設不同的項目', () => {
+    const state = defaultState();
+    state.opacities = { 'district-price': 0.35, 'flood-potential': 0.5 };
+    state.selectedScenarios = { 'flood-potential': 's500' };
+    const encoded = encodeUrlState(state, {
+      defaultOpacities: { 'district-price': 0.35, 'flood-potential': 0.72 },
+      defaultScenarios: { 'flood-potential': 's200' },
+    });
+    expect(encoded).toContain('op=flood-potential:0.5');
+    expect(encoded).not.toContain('district-price');
+    expect(encoded).toContain('sc=flood-potential:s500');
+  });
+
+  it('價格與搜尋篩選、嫌惡顯示、寺廟開關完整編碼', () => {
+    const state = defaultState();
+    state.priceFilter = { basis: 'total', minPrice: 1000, maxPrice: 3000, categories: ['highrise', 'apartment'] };
+    state.searchFilter = { ...createDefaultSearchFilter(), minScore: 70, post921Only: true };
+    state.nimbyDisplayFilter = { hidden: ['變電所', '機場'] };
+    state.includeTempleNimby = true;
+    const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+    expect(encoded).toContain('pfMin=1000');
+    expect(encoded).toContain('pfMax=3000');
+    expect(encoded).toContain('pfCats=highrise,apartment');
+    expect(encoded).toContain('sfScore=70');
+    expect(encoded).toContain('sf921=1');
+    expect(encoded).toContain('nimby=');
+    expect(encoded).toContain('temple=1');
+  });
+});
+
+describe('decodeUrlSearch', () => {
+  it('空字串與未知版本回傳空物件', () => {
+    expect(decodeUrlSearch('')).toEqual({});
+    expect(decodeUrlSearch('?v=99&city=taichung')).toEqual({});
+  });
+
+  it('完整網址 round-trip 還原', () => {
+    const state = defaultState();
+    state.cityId = 'kaohsiung';
+    state.camera = { lng: 120.35, lat: 22.95, zoom: 10.5 };
+    state.enabledLayerIds = new Set(['district-boundary', 'flood-potential']);
+    state.showPriceFill = true;
+    state.priceFilter = { basis: 'unit', minPrice: 55, maxPrice: 90, categories: ['highrise'] };
+    state.searchFilter = { ...createDefaultSearchFilter(), minScore: 70, hasManagementOnly: true };
+    state.nimbyDisplayFilter = { hidden: ['寺廟／宮廟'] };
+    const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+    const decoded = decodeUrlSearch(`?${encoded}`);
+    expect(decoded.cityId).toBe('kaohsiung');
+    // 高雄預設視角即為該座標，c 省略，decode 無 camera。
+    expect(decoded.camera).toBeUndefined();
+    expect(decoded.enabledLayerIds).toEqual(['district-boundary', 'flood-potential']);
+    expect(decoded.showPriceFill).toBe(true);
+    expect(decoded.priceFilter).toEqual({ basis: 'unit', minPrice: 55, maxPrice: 90, categories: ['highrise'] });
+    expect(decoded.searchFilter?.minScore).toBe(70);
+    expect(decoded.searchFilter?.hasManagementOnly).toBe(true);
+    expect(decoded.nimbyDisplayFilter).toEqual({ hidden: ['寺廟／宮廟'] });
+  });
+
+  it('視角 round-trip：偏離預設的視角編解碼一致', () => {
+    const state = defaultState();
+    state.camera = { lng: 121.6, lat: 25.05, zoom: 14 };
+    const decoded = decodeUrlSearch(`?${encodeUrlState(state, EMPTY_DEFAULTS)}`);
+    expect(decoded.camera).toEqual({ lng: 121.6, lat: 25.05, zoom: 14 });
+  });
+
+  it('未知城市、越界數字、未知類別一律丟棄', () => {
+    const decoded = decodeUrlSearch('?v=1&city=nowhere&c=999,999,99&pfCats=highrise,unknown-cat');
+    expect(decoded.cityId).toBeUndefined();
+    expect(decoded.camera).toBeUndefined();
+    // pfCats 含未知類別時只保留已知者。
+    expect(decoded.priceFilter?.categories).toEqual(['highrise']);
+    expect(decoded.priceFilter?.minPrice).toBeNull();
+    // 數字非法時整組 pf 丟棄。
+    expect(decodeUrlSearch('?v=1&pfMin=-5').priceFilter).toBeUndefined();
+  });
+
+  it('範圍不合法的篩選整組丟棄', () => {
+    const decoded = decodeUrlSearch('?v=1&pfMin=3000&pfMax=1000&sfScore=150');
+    expect(decoded.priceFilter).toBeUndefined();
+    expect(decoded.searchFilter).toBeUndefined();
+  });
+
+  it('透明度越界值丟棄、合法值保留', () => {
+    const decoded = decodeUrlSearch('?v=1&op=flood-potential:1.5,district-price:0.35');
+    expect(decoded.opacities).toEqual({ 'district-price': 0.35 });
+  });
+});

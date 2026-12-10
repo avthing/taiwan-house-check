@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import styles from './LivabilityScorePanel.module.css';
+import guideStyles from './ScoringGuide.module.css';
 import {
   LIVABILITY_LOW_SCORE_EXPLANATIONS,
   LIVABILITY_SCORING_RULES,
@@ -79,7 +81,7 @@ export function LivabilityScorePanel({
 
   function renderItemDetail(item: LivabilityItem) {
     return (
-      <div className="livability-item-detail">
+      <div className={styles.livabilityItemDetail}>
         {item.scored ? (
           <>
             <p>
@@ -94,45 +96,45 @@ export function LivabilityScorePanel({
         ) : (
           <p>此面向缺少可用資料，未計分，也不列入總分計算。</p>
         )}
-        {item.updatedAt && <p className="livability-item-date">資料更新日期：{item.updatedAt}</p>}
+        {item.updatedAt && <p className={styles.livabilityItemDate}>資料更新日期：{item.updatedAt}</p>}
       </div>
     );
   }
 
   return (
-    <section className="livability-panel" aria-label="環境參考分數">
-      <header className="livability-header">
-        <div className="livability-title-wrap">
-          <h3 className="livability-title">環境參考分數</h3>
-          <span className="livability-badge">參考分數</span>
+    <section className={styles.livabilityPanel} aria-label="環境參考分數">
+      <header className={styles.livabilityHeader}>
+        <div className={styles.livabilityTitleWrap}>
+          <h3 className={styles.livabilityTitle}>環境參考分數</h3>
+          <span className={styles.livabilityBadge}>參考分數</span>
         </div>
-        <strong className="livability-total" data-testid="livability-total">{total}</strong>
+        <strong className={styles.livabilityTotal} data-testid="livability-total">{total}</strong>
       </header>
-      <p className="livability-summary" data-testid="livability-summary">
+      <p className={styles.livabilitySummary} data-testid="livability-summary">
         加權得分 <strong>{formatScoreNum(breakdown.baseScore)}</strong>
         {' − '}
-        總扣分 <strong className={breakdown.totalDeduction > 0 ? 'is-deduction' : ''}>{formatScoreNum(breakdown.totalDeduction)}</strong>
+        總扣分 <strong className={breakdown.totalDeduction > 0 ? styles.isDeduction : ''}>{formatScoreNum(breakdown.totalDeduction)}</strong>
         {' ＝ '}
         總分 <strong>{total}</strong>
       </p>
-      <p className="livability-note">
+      <p className={styles.livabilityNote}>
         依建物周邊設施距離與淹水模擬範圍計算，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
         公式：交通、生活機能、醫療、公園四面向加權平均（未計分面向不列入），再扣自然災害與嫌惡設施扣分，總分介於 0–100。
       </p>
-      <details className="scoring-guide-details is-in-panel">
-        <summary className="scoring-guide-summary">
+      <details className={`${guideStyles.scoringGuideDetails} ${guideStyles.isInPanel}`}>
+        <summary className={guideStyles.scoringGuideSummary}>
           查看給分標準（為何附近有超商分數仍偏低？）
         </summary>
-        <div className="scoring-guide-body">
-          <ul className="scoring-guide-list">
+        <div className={guideStyles.scoringGuideBody}>
+          <ul className={guideStyles.scoringGuideList}>
             {LIVABILITY_SCORING_RULES.map((entry) => (
               <li key={entry.label}>
                 <strong>{entry.label}：</strong>{entry.rule}
               </li>
             ))}
           </ul>
-          <div className="scoring-guide-faq-title">為何附近明明有超商，分數卻偏低？</div>
-          <ul className="scoring-guide-list">
+          <div className={guideStyles.scoringGuideFaqTitle}>為何附近明明有超商，分數卻偏低？</div>
+          <ul className={guideStyles.scoringGuideList}>
             {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
               <li key={text}>{text}</li>
             ))}
@@ -140,13 +142,14 @@ export function LivabilityScorePanel({
         </div>
       </details>
 
-      <div className="livability-weights" aria-label="權重調整">
-        <span className="livability-weights-label">
+      <div className={styles.livabilityWeights} aria-label="權重調整">
+        <span className={styles.livabilityWeightsLabel}>
           權重調整{weightsChanged ? '（已自訂）' : '（預設）'}
         </span>
         {WEIGHT_FIELDS.map((field) => (
-          <label key={field.key} className="livability-weight-row">
-            <span className="livability-weight-name">{field.label}</span>
+          <label key={field.key} className={styles.livabilityWeightRow}>
+            {/* livability-weight-name 原本就沒有對應規則，搬移時不留空 class */}
+            <span>{field.label}</span>
             <input
               type="range"
               min={0}
@@ -156,41 +159,41 @@ export function LivabilityScorePanel({
               aria-label={`${field.label}權重`}
               onChange={(ev) => handleWeightChange(field.key, Number(ev.target.value))}
             />
-            <span className="livability-weight-value">{weights[field.key]}%</span>
+            <span className={styles.livabilityWeightValue}>{weights[field.key]}%</span>
           </label>
         ))}
         {weightsChanged && (
-          <button type="button" className="livability-weight-reset" onClick={() => setWeights({ ...score.weights })}>
+          <button type="button" className={styles.livabilityWeightReset} onClick={() => setWeights({ ...score.weights })}>
             回復預設權重
           </button>
         )}
       </div>
 
-      <div className="livability-group" aria-label="得分項目">
-        <p className="livability-group-title">
+      <div className={styles.livabilityGroup} aria-label="得分項目">
+        <p className={styles.livabilityGroupTitle}>
           得分細項（加權小計 {formatScoreNum(breakdown.baseScore)} 分）
         </p>
-        <ul className="livability-items">
+        <ul className={styles.livabilityItems}>
           {breakdown.positive.map(({ item, normalizedWeightPct, weightedContribution }) => {
             const expanded = expandedKey === item.key;
             return (
-              <li key={item.key} className="livability-item">
+              <li key={item.key} className={styles.livabilityItem}>
                 <button
                   type="button"
-                  className="livability-item-head"
+                  className={styles.livabilityItemHead}
                   aria-expanded={expanded}
                   onClick={() => setExpandedKey(expanded ? null : item.key)}
                 >
-                  <span className="livability-item-label">{item.label}</span>
+                  <span className={styles.livabilityItemLabel}>{item.label}</span>
                   {item.scored && weightedContribution !== null && (
-                    <span className="livability-item-contrib">
+                    <span className={styles.livabilityItemContrib}>
                       權重 {formatScoreNum(normalizedWeightPct)}% → +{formatScoreNum(weightedContribution)}
                     </span>
                   )}
-                  <span className={`livability-item-points${item.scored ? ' is-positive' : ' is-unscored'}`}>
+                  <span className={`${styles.livabilityItemPoints}${item.scored ? ` ${styles.isPositive}` : ` ${styles.isUnscored}`}`}>
                     {formatPositivePoints(item.points, item.scored)}
                   </span>
-                  <span className="livability-item-toggle" aria-hidden="true">{expanded ? '收合' : '展開'}</span>
+                  <span className={styles.livabilityItemToggle} aria-hidden="true">{expanded ? '收合' : '展開'}</span>
                 </button>
                 {expanded && renderItemDetail(item)}
               </li>
@@ -199,29 +202,29 @@ export function LivabilityScorePanel({
         </ul>
       </div>
 
-      <div className="livability-group" aria-label="扣分項目">
-        <p className="livability-group-title is-deduction">
+      <div className={styles.livabilityGroup} aria-label="扣分項目">
+        <p className={`${styles.livabilityGroupTitle} ${styles.isDeduction}`}>
           扣分細項（合計扣 {formatScoreNum(breakdown.totalDeduction)} 分）
         </p>
-        <ul className="livability-items">
+        <ul className={styles.livabilityItems}>
           {breakdown.deductions.map(({ item, deduction }) => {
             const expanded = expandedKey === item.key;
             const hasDed = item.scored && deduction !== null && deduction > 0;
             return (
-              <li key={item.key} className="livability-item">
+              <li key={item.key} className={styles.livabilityItem}>
                 <button
                   type="button"
-                  className="livability-item-head"
+                  className={styles.livabilityItemHead}
                   aria-expanded={expanded}
                   onClick={() => setExpandedKey(expanded ? null : item.key)}
                 >
-                  <span className="livability-item-label">{item.label}</span>
+                  <span className={styles.livabilityItemLabel}>{item.label}</span>
                   <span
-                    className={`livability-item-points${!item.scored ? ' is-unscored' : hasDed ? ' is-deduction' : ' is-zero-deduction'}`}
+                    className={`${styles.livabilityItemPoints}${!item.scored ? ` ${styles.isUnscored}` : hasDed ? ` ${styles.isDeduction}` : ` ${styles.isZeroDeduction}`}`}
                   >
                     {formatDeductionPoints(deduction, item.scored)}
                   </span>
-                  <span className="livability-item-toggle" aria-hidden="true">{expanded ? '收合' : '展開'}</span>
+                  <span className={styles.livabilityItemToggle} aria-hidden="true">{expanded ? '收合' : '展開'}</span>
                 </button>
                 {expanded && renderItemDetail(item)}
               </li>
@@ -231,7 +234,7 @@ export function LivabilityScorePanel({
       </div>
 
       {updatedDates.length > 0 && (
-        <p className="livability-footer">
+        <p className={styles.livabilityFooter}>
           資料更新日期：{updatedDates.map(([key, date]) => `${score.items.find((i) => i.key === key)?.label ?? key} ${date}`).join('、')}
         </p>
       )}

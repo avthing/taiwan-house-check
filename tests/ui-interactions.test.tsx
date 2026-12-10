@@ -120,7 +120,7 @@ describe('行政區均價卡片與離線搜尋 UI 互動（3.2 / 3.4）', () => 
       );
     });
 
-    const input = host.querySelector<HTMLInputElement>('input.address-search-input')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label^="搜尋"]')! // Phase 4：AddressSearch 改 CSS Module，以 aria-label 查詢;
     const setValue = (val: string) => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       setter.call(input, val);
@@ -133,7 +133,7 @@ describe('行政區均價卡片與離線搜尋 UI 互動（3.2 / 3.4）', () => 
       await vi.advanceTimersByTimeAsync(200);
     });
 
-    const firstOption = host.querySelector<HTMLButtonElement>('.search-candidate-btn')!;
+    const firstOption = host.querySelector<HTMLButtonElement>('[role="option"] button')! // Phase 4：AddressSearch 改 CSS Module，以 role 查詢;
     expect(firstOption.textContent).toContain('臺北市信義區市府路1號');
 
     await act(async () => { firstOption.click(); });

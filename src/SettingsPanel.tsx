@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import styles from './SettingsPanel.module.css';
 
 export type SettingsPanelProps = {
   open: boolean;
@@ -33,18 +34,18 @@ export function SettingsPanel({ open, includeTempleNimby, onIncludeTempleNimbyCh
 
   return (
     <div
-      className="settings-backdrop"
+      className={styles.settingsBackdrop}
       role="presentation"
       onClick={(ev) => {
         if (ev.target === ev.currentTarget) onClose();
       }}
     >
-      <div className="settings-panel" role="dialog" aria-modal="true" aria-label="設定">
-        <header className="settings-header">
-          <h2 className="settings-title">設定</h2>
+      <div className={styles.settingsPanel} role="dialog" aria-modal="true" aria-label="設定">
+        <header className={styles.settingsHeader}>
+          <h2 className={styles.settingsTitle}>設定</h2>
           <button
             type="button"
-            className="settings-close"
+            className={styles.settingsClose}
             aria-label="關閉設定"
             onClick={onClose}
             ref={closeBtnRef}
@@ -53,12 +54,12 @@ export function SettingsPanel({ open, includeTempleNimby, onIncludeTempleNimbyCh
           </button>
         </header>
 
-        <section className="settings-section" aria-label="評分偏好">
-          <h3 className="settings-section-title">評分偏好</h3>
-          <label className="settings-toggle-row">
-            <span className="settings-toggle-text">
-              <span className="settings-toggle-label">將寺廟／宮廟列入嫌惡設施計分</span>
-              <span className="settings-toggle-desc">
+        <section className={styles.settingsSection} aria-label="評分偏好">
+          <h3 className={styles.settingsSectionTitle}>評分偏好</h3>
+          <label className={styles.settingsToggleRow}>
+            <span className={styles.settingsToggleText}>
+              <span className={styles.settingsToggleLabel}>將寺廟／宮廟列入嫌惡設施計分</span>
+              <span className={styles.settingsToggleDesc}>
                 寺廟／宮廟一律顯示於地圖上，預設不列入扣分。開啟後比照高壓電塔輕級距扣分
                 （≤100m −8、≤300m −4、≤500m −1），與其他嫌惡設施合計上限 −15；
                 逐棟分數與行政區平均分會即時切換，設定會記在這台裝置上。
@@ -66,7 +67,7 @@ export function SettingsPanel({ open, includeTempleNimby, onIncludeTempleNimbyCh
             </span>
             <input
               type="checkbox"
-              className="settings-toggle-input"
+              className={styles.settingsToggleInput}
               role="switch"
               aria-label="將寺廟／宮廟列入嫌惡設施計分"
               checked={includeTempleNimby}

@@ -45,10 +45,6 @@ export const PANEL_CATEGORIES: readonly PanelCategoryDefinition[] = [
   },
 ] as const;
 
-export function isPanelCategoryId(value: unknown): value is PanelCategoryId {
-  return value === 'district' || value === 'hazard' || value === 'transit' || value === 'living' || value === 'nimby';
-}
-
 export type PanelGroupId = PanelCategoryId;
 
 export type LegendSwatch = {

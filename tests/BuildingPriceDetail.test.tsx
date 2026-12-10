@@ -127,7 +127,7 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(dialog.textContent).toContain('臺北市大安區忠孝東路四段216巷27弄1號');
 
     // 標題區先呈現建物摘要（近 4 季均價、最近成交、屋齡、完工年月、型態、總樓層、電梯）
-    const summaryGrid = host.querySelector('.building-detail-summary-grid')!;
+    const summaryGrid = host.querySelector('[aria-label="建物基本與價格摘要"]')! // Phase 4：改 CSS Module，以 aria-label 查詢;
     expect(summaryGrid.textContent).toContain('105.00 萬／坪');
     expect(summaryGrid.textContent).toContain('110.0 萬／坪（3,300 萬）');
     expect(summaryGrid.textContent).toContain('20.5 年');
@@ -145,12 +145,12 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(rows[1].textContent).toContain('2026-05-15');
     expect(rows[1].textContent).toContain('5／12 層');
     expect(rows[1].textContent).toContain('坡道平面');
-    expect(rows[1].querySelectorAll('.tx-info-tag')).toHaveLength(2);
+    expect([...rows[1].querySelectorAll('td')].at(-1)!.querySelector('span')!.childElementCount).toBe(2); // Phase 4：改 CSS Module，以交易性質欄的標籤數驗證
     expect(rows[1].textContent).toContain('增建');
     expect(rows[1].textContent).toContain('陽台外推');
 
     // 表尾統計與非特殊平均單價
-    const footer = host.querySelector('.building-detail-footer')!;
+    const footer = host.querySelector('footer')! // Phase 4：改 CSS Module，明細面板只有一個 footer;
     expect(footer.textContent).toContain('共 3 筆成交');
     expect(footer.textContent).toContain('非特殊交易 2 筆平均單價 105.00 萬／坪');
 
@@ -182,10 +182,10 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
       );
     });
 
-    const section = host.querySelector('.building-detail-poi-summary')!;
+    const section = host.querySelector('[aria-label="周邊設施距離統計"]')! // Phase 4：改 CSS Module，以 aria-label 查詢;
     expect(section).toBeTruthy();
     expect(section.textContent).toContain('周邊設施（直線距離）');
-    const rows = section.querySelectorAll('.building-detail-poi-row');
+    const rows = section.querySelectorAll('li') // Phase 4：改 CSS Module，設施列即 li;
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('臺北捷運出入口');
     expect(rows[0].textContent).toContain('500m 內 1');
@@ -206,7 +206,7 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
         />,
       );
     });
-    expect(host.querySelector('.building-detail-poi-summary')?.textContent).toContain('設施數量計算中');
+    expect(host.querySelector('[aria-label="周邊設施距離統計"]')?.textContent).toContain('設施數量計算中');
 
     await act(async () => {
       root.render(
@@ -216,7 +216,7 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
         />,
       );
     });
-    expect(host.querySelector('.building-detail-poi-summary')).toBeNull();
+    expect(host.querySelector('[aria-label="周邊設施距離統計"]')).toBeNull();
   });
 
   it('createBuildingMarkerElement：標記為可聚焦按鈕、顯示單價/總價切換與 ×N 徽章，特殊棟不標價格', () => {
@@ -321,8 +321,6 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     await act(async () => {
       root.render(
         <LayerPanel
-          drawerOpen
-          onDrawerOpenChange={vi.fn()}
           layers={layers}
           loading={false}
           manifestError={false}
@@ -340,7 +338,8 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
       );
     });
 
-    const totalBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('.layer-mode-btn'))
+    // Phase 4：改 CSS Module，以 role="radio" 查詢顯示模式切換
+    const totalBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
       .find((b) => b.textContent === '總價')!;
     expect(totalBtn).toBeTruthy();
     await act(async () => { totalBtn.click(); });

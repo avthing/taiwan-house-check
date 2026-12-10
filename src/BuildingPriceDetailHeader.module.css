@@ -4,8 +4,8 @@
  * token 在此子樹解析為 A 方向數值（群青墨藍 #1E3A5F、陶土紅 #C2412D、
  * 暖紙白 #F7F6F2、面板 6px／控制項 4px 圓角、IBM Plex Mono 數字）。
  * 版面骨架（flex 排列、間距、字級）維持原樣，只換色彩、圓角與字體。
- * 注意：LocationScorePanel 仍共用 styles.css 的 .building-detail-header
- * 等全域規則，本模組只服務 BuildingPriceDetail 的標頭。
+ * 注意：LocationScorePanel 的標頭改用 BuildingDetail.module.css 的共用規則，
+ * 本模組只服務 BuildingPriceDetail 的標頭。
  */
 
 .header {

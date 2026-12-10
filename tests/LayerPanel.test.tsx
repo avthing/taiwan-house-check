@@ -67,7 +67,7 @@ const sampleLayers: LayerEntry[] = [
   },
 ];
 
-describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
+describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3）', () => {
   let host: HTMLDivElement;
   let root: Root;
 
@@ -84,8 +84,7 @@ describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
     vi.unstubAllGlobals();
   });
 
-  it('依五分類功能列切換抽屜內容、呈現徽章、獨立勾選、不可用禁用、空分類友善提示，並可按 Esc 關閉抽屜', async () => {
-    const onDrawerOpenChange = vi.fn();
+  it('五分類一次堆疊呈現、區段標頭顯示啟用數、獨立勾選、不可用禁用、空分類友善提示', async () => {
     const onToggleLayer = vi.fn();
     const onTogglePriceFill = vi.fn();
     const onOpacityChange = vi.fn();
@@ -94,8 +93,6 @@ describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
     await act(async () => {
       root.render(
         <LayerPanel
-          drawerOpen
-          onDrawerOpenChange={onDrawerOpenChange}
           layers={sampleLayers}
           loading={false}
           manifestError={false}
@@ -111,30 +108,27 @@ describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
       );
     });
 
-    const railBtns = host.querySelectorAll<HTMLButtonElement>('.rail-btn');
-    expect(railBtns).toHaveLength(5);
-    const districtBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="district"]')!;
-    const hazardBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="hazard"]')!;
-    const transitBtn = host.querySelector<HTMLButtonElement>('.rail-btn[data-category="transit"]')!;
+    // Phase 4：不再有左側 rail／抽屜開合，五分類一次堆疊呈現
+    expect(host.querySelector('nav')).toBeNull();
     const drawer = host.querySelector<HTMLElement>('#layer-drawer')!;
+    expect(drawer).toBeTruthy();
+    const sections = [...host.querySelectorAll('section[aria-label]')].map((el) => el.getAttribute('aria-label'));
+    expect(sections).toEqual(['行政區', '自然現象', '交通服務', '醫療與生活', '嫌惡設施']);
 
-    expect(districtBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(hazardBtn.getAttribute('aria-label')).toContain('自然現象（已啟用 1 層）');
-    expect(hazardBtn.querySelector('.rail-badge')?.textContent).toBe('1');
-    expect(drawer.hasAttribute('inert')).toBe(false);
+    // 區段標頭顯示各分類啟用數
+    const hazardSection = host.querySelector('section[aria-label="自然現象"]')!;
+    expect(hazardSection.textContent).toContain('已啟用 1／2 層');
+    const districtSection = host.querySelector('section[aria-label="行政區"]')!;
+    expect(districtSection.textContent).toContain('已啟用 0／1 層');
 
-    // 預設在「行政區」分類：看到不可用的 district-price 並禁用
-    let checkboxes = drawer.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    // 「行政區」區段：看到不可用的 district-price 並禁用
+    let checkboxes = districtSection.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
     expect(checkboxes).toHaveLength(1);
     expect(checkboxes[0].disabled).toBe(true);
     expect(host.textContent).toContain('尚未取得當期實價樣本。');
 
-    // 點「自然現象」按鈕切換分類（抽屜不收合，內容切換）
-    await act(async () => { hazardBtn.click(); });
-    expect(hazardBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(host.querySelector('.layer-panel-title')?.textContent).toBe('自然現象');
-
-    checkboxes = drawer.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    // 「自然現象」區段：淹水已勾、液化可勾
+    checkboxes = hazardSection.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
     expect(checkboxes).toHaveLength(2);
     expect(checkboxes[0].checked).toBe(true);  // 淹水
     expect(checkboxes[1].disabled).toBe(false); // 液化
@@ -162,60 +156,10 @@ describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
     });
     expect(onScenarioChange).toHaveBeenCalledWith('flood-potential', '130mm');
 
-    // 切換到目前無資料的「交通」分類，顯示友善說明與預計加入清單（不得為空白抽屜）
-    await act(async () => { transitBtn.click(); });
-    expect(host.querySelector('.empty-category-box')?.textContent).toContain('預計加入');
-    expect(host.querySelector('.empty-category-box')?.textContent).toContain('臺北捷運車站出入口');
-
-    // 再點同一個已開啟分類按鈕應觸發收合
-    await act(async () => { transitBtn.click(); });
-    expect(onDrawerOpenChange).toHaveBeenCalledWith(false);
-
-    // 按 Escape 觸發關閉抽屜
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    });
-    expect(onDrawerOpenChange).toHaveBeenCalledTimes(2);
-  });
-
-  it('收合抽屜時按鈕 aria-expanded=false，且抽屜具 inert 與內部所有互動元素不可 Tab 聚焦', async () => {
-    const onDrawerOpenChange = vi.fn();
-    await act(async () => {
-      root.render(
-        <LayerPanel
-          drawerOpen={false}
-          onDrawerOpenChange={onDrawerOpenChange}
-          layers={sampleLayers}
-          loading={false}
-          manifestError={false}
-          enabledLayerIds={new Set(['flood-potential'])}
-          showPriceFill={false}
-          opacities={{}}
-          selectedScenarios={{}}
-          onToggleLayer={vi.fn()}
-          onTogglePriceFill={vi.fn()}
-          onOpacityChange={vi.fn()}
-          onScenarioChange={vi.fn()}
-        />,
-      );
-    });
-
-    const railBtn = host.querySelector<HTMLButtonElement>('.rail-btn')!;
-    const drawer = host.querySelector<HTMLElement>('#layer-drawer')!;
-    expect(railBtn.getAttribute('aria-expanded')).toBe('false');
-    expect(drawer.getAttribute('aria-hidden')).toBe('true');
-    expect(drawer.hasAttribute('inert')).toBe(true);
-
-    // 抽屜內每個按鈕、核取方塊與選單均設有 tabIndex=-1，收合時不可被 Tab 聚焦
-    const focusables = drawer.querySelectorAll<HTMLElement>('button, input, select, a');
-    expect(focusables.length).toBeGreaterThan(0);
-    for (const el of focusables) {
-      expect(el.tabIndex).toBe(-1);
-    }
-
-    // 點擊側欄按鈕觸發展開
-    await act(async () => { railBtn.click(); });
-    expect(onDrawerOpenChange).toHaveBeenCalledWith(true);
+    // 目前無資料的「交通服務」區段直接顯示友善說明與預計加入清單（不得為空白區段）
+    const transitSection = host.querySelector('section[aria-label="交通服務"]')!;
+    expect(transitSection.textContent).toContain('預計加入');
+    expect(transitSection.textContent).toContain('臺北捷運車站出入口');
   });
 
   it('活動斷層地質敏感區常駐顯著提示與「看有資料的地方」按鈕', async () => {
@@ -239,9 +183,6 @@ describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
     await act(async () => {
       root.render(
         <LayerPanel
-          drawerOpen
-          activeCategory="hazard"
-          onDrawerOpenChange={vi.fn()}
           layers={layersWithSensitive}
           loading={false}
           manifestError={false}
@@ -258,11 +199,11 @@ describe('左側抽屜圖層面板與 manifest 驅動（3.1 / 3.3）', () => {
       );
     });
 
-    const notice = host.querySelector('.layer-prominent-notice')!;
+    const notice = host.querySelector('[aria-label="活動斷層地質敏感區臺北市說明"]')!; // Phase 4：改 CSS Module，以 aria-label 查詢
     expect(notice).toBeTruthy();
     expect(notice.textContent).toContain('臺北市與新北市目前沒有公告的活動斷層地質敏感區（山腳斷層尚未公告），所以這裡看不到圖面；其他縣市有資料。');
 
-    const jumpBtn = host.querySelector<HTMLButtonElement>('.layer-jump-btn')!;
+    const jumpBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '看有資料的地方')!; // Phase 4：改 CSS Module，以文字查詢
     expect(jumpBtn.textContent).toBe('看有資料的地方');
     await act(async () => { jumpBtn.click(); });
     expect(onJump).toHaveBeenCalledOnce();

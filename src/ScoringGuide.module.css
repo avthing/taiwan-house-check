@@ -1,0 +1,54 @@
+/**
+ * 給分標準說明（ScoringGuide，共用樣式）。
+ * LivabilityScorePanel 與 LayerPanel 內嵌同一份給分標準說明，規則共用：
+ * 自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變。
+ * `.legend-subblock` 是 LayerPanel 圖例區塊的修飾，仍留全域。
+ */
+
+.scoringGuideDetails {
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.scoringGuideDetails.isInPanel {
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #d5e5e2;
+  border-radius: 0.45rem;
+  background: #f6fbfa;
+}
+
+.scoringGuideSummary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent, #1f6f78);
+  list-style-position: inside;
+}
+
+.scoringGuideBody {
+  margin-top: 0.4rem;
+}
+
+.scoringGuideLead {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+}
+
+.scoringGuideFaqTitle {
+  margin: 0.45rem 0 0.25rem;
+  font-weight: 700;
+  color: #153b43;
+}
+
+.scoringGuideList {
+  margin: 0;
+  padding-left: 1.05rem;
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+}
+
+.scoringGuideList strong {
+  color: var(--ink);
+}

@@ -1,0 +1,323 @@
+/**
+ * 可分享 URL 的版本化編解碼（Phase 3）。
+ *
+ * 設計（見 materials/04 Codex 建議：URL 用一個版本化 codec 加 History API）：
+ * - 扁平參數，一律 `key=value`；多值以 `,` 連接、鍵值對以 `:` 連接，
+ *   序列化時手動組裝（encodeURIComponent 逐項編碼），保持網址可讀；
+ *   解析用 URLSearchParams。
+ * - 預設值不進 URL：沒有任何非預設狀態時編碼結果為空字串（裸路徑）。
+ * - `v=1` 為 codec 版本；未來改版時 decode 依版本分流，未知版本整個忽略。
+ * - decode 嚴格驗證：未知城市、越界數字、未知類別／子類別、不合法範圍
+ *   一律丟棄該參數（或該組參數），絕不拋錯、不回退到奇怪狀態。
+ * - 選取明細與搜尋輸入不進 URL（任務書第 4 節）。
+ */
+import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
+import { ALL_BUILDING_CATEGORIES, createDefaultPriceFilter, validatePriceRange } from '../priceFilter';
+import type { PriceFilterBasis, PriceFilterState } from '../priceFilter';
+import { createDefaultNimbyDisplayFilter, NIMBY_SUBCATEGORIES } from '../nimbyDisplayFilter';
+import type { NimbyDisplayFilterState } from '../nimbyDisplayFilter';
+import { createDefaultSearchFilter, validateSearchFilter } from '../searchFilter';
+import type { BuildingSearchFilterState } from '../searchFilter';
+import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
+
+export const URL_CODEC_VERSION = 1;
+
+/** URL 參數未指定圖層時的預設啟用集合（與 TaipeiMap 初始狀態一致）。 */
+export const DEFAULT_ENABLED_LAYER_IDS: readonly string[] = ['district-boundary', 'district-price', 'price-points'];
+
+export type CameraState = {
+  lng: number;
+  lat: number;
+  zoom: number;
+};
+
+/** 進 URL 的可分享狀態（選取明細與搜尋輸入不在內）。 */
+export type UrlShareState = {
+  cityId: string;
+  camera: CameraState;
+  enabledLayerIds: ReadonlySet<string> | readonly string[];
+  showPriceFill: boolean;
+  priceDisplayMode: PriceDisplayMode;
+  opacities: Readonly<Record<string, number>>;
+  selectedScenarios: Readonly<Record<string, string>>;
+  priceFilter: PriceFilterState;
+  nimbyDisplayFilter: NimbyDisplayFilterState;
+  searchFilter: BuildingSearchFilterState;
+  includeTempleNimby: boolean;
+};
+
+/** 編碼時用來判斷「是否為預設值」的 manifest 衍生預設（由 store 提供）。 */
+export type UrlEncodeDefaults = {
+  defaultOpacities: Readonly<Record<string, number>>;
+  defaultScenarios: Readonly<Record<string, string>>;
+};
+
+/**
+ * decode 回傳：只有 URL 實際帶有且驗證通過的欄位才出現；
+ * 缺席的欄位由呼叫端決定要沿用現值或重設為預設（popstate 時重設，初次載入時以預設補齊）。
+ */
+export type DecodedUrlState = {
+  cityId?: string;
+  camera?: CameraState;
+  enabledLayerIds?: string[];
+  showPriceFill?: boolean;
+  priceDisplayMode?: PriceDisplayMode;
+  opacities?: Record<string, number>;
+  selectedScenarios?: Record<string, string>;
+  priceFilter?: PriceFilterState;
+  nimbyDisplayFilter?: NimbyDisplayFilterState;
+  searchFilter?: BuildingSearchFilterState;
+  includeTempleNimby?: boolean;
+};
+
+const CITY_IDS = new Set(CITY_CONFIGS.map((c) => c.id));
+const CATEGORY_SET = new Set<string>(ALL_BUILDING_CATEGORIES);
+const NIMBY_SET = new Set<string>(NIMBY_SUBCATEGORIES);
+const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+
+function roundCamera(camera: CameraState): CameraState {
+  return {
+    lng: Math.round(camera.lng * 10000) / 10000,
+    lat: Math.round(camera.lat * 10000) / 10000,
+    zoom: Math.round(camera.zoom * 10) / 10,
+  };
+}
+
+function cameraEquals(a: CameraState, b: CameraState): boolean {
+  const ra = roundCamera(a);
+  const rb = roundCamera(b);
+  return ra.lng === rb.lng && ra.lat === rb.lat && ra.zoom === rb.zoom;
+}
+
+function defaultCameraFor(cityId: string): CameraState {
+  const city = getCityConfig(cityId);
+  return { lng: city.center[0], lat: city.center[1], zoom: city.defaultZoom };
+}
+
+function parseFiniteNumber(raw: string | null, min: number, max: number): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min || value > max) return null;
+  return value;
+}
+
+/**
+ * 分組數字參數解析：參數出現但值非法（非數字或越界）時整組丟棄，
+ * 避免被竄改的分享網址被靜默解讀成另一組篩選。
+ */
+function parseGroupNumbers(
+  params: URLSearchParams,
+  keys: readonly string[],
+  min: number,
+  max: number,
+): { values: Record<string, number | null>; invalid: boolean } {
+  const values: Record<string, number | null> = {};
+  let invalid = false;
+  for (const key of keys) {
+    const raw = params.get(key);
+    if (raw === null || raw.trim() === '') {
+      values[key] = null;
+      continue;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < min || value > max) {
+      invalid = true;
+      values[key] = null;
+    } else {
+      values[key] = value;
+    }
+  }
+  return { values, invalid };
+}
+
+/** 序列化：非預設才寫入；全部預設時回傳空字串。 */
+export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults): string {
+  const parts: string[] = [`v=${URL_CODEC_VERSION}`];
+  const push = (key: string, value: string) => {
+    parts.push(`${key}=${value}`);
+  };
+
+  if (state.cityId !== DEFAULT_CITY_ID) push('city', encodeURIComponent(state.cityId));
+
+  const camera = roundCamera(state.camera);
+  if (!cameraEquals(state.camera, defaultCameraFor(state.cityId))) {
+    push('c', `${camera.lng},${camera.lat},${camera.zoom}`);
+  }
+
+  const enabled = [...state.enabledLayerIds].sort();
+  const defaultSet = new Set(DEFAULT_ENABLED_LAYER_IDS);
+  if (enabled.length !== DEFAULT_ENABLED_LAYER_IDS.length || enabled.some((id) => !defaultSet.has(id))) {
+    push('layers', enabled.map((id) => encodeURIComponent(id)).join(','));
+  }
+
+  if (state.showPriceFill) push('fill', '1');
+  if (state.priceDisplayMode !== 'unit') push('pm', encodeURIComponent(state.priceDisplayMode));
+
+  const opEntries = Object.entries(state.opacities)
+    .filter(([id, value]) => defaults.defaultOpacities[id] === undefined || defaults.defaultOpacities[id] !== value)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  if (opEntries.length > 0) {
+    push('op', opEntries.map(([id, value]) => `${encodeURIComponent(id)}:${value}`).join(','));
+  }
+
+  const scEntries = Object.entries(state.selectedScenarios)
+    .filter(([id, value]) => defaults.defaultScenarios[id] === undefined || defaults.defaultScenarios[id] !== value)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  if (scEntries.length > 0) {
+    push('sc', scEntries.map(([id, value]) => `${encodeURIComponent(id)}:${encodeURIComponent(value)}`).join(','));
+  }
+
+  const pf = state.priceFilter;
+  const defaultPf = createDefaultPriceFilter();
+  const pfCatsChanged = pf.categories.length !== ALL_BUILDING_CATEGORIES.length
+    || pf.categories.some((c) => !CATEGORY_SET.has(c));
+  if (pf.basis !== defaultPf.basis || pf.minPrice !== null || pf.maxPrice !== null || pfCatsChanged) {
+    if (pf.basis !== 'total') push('pfBasis', encodeURIComponent(pf.basis));
+    if (pf.minPrice !== null) push('pfMin', String(pf.minPrice));
+    if (pf.maxPrice !== null) push('pfMax', String(pf.maxPrice));
+    if (pfCatsChanged) push('pfCats', pf.categories.map((c) => encodeURIComponent(c)).join(','));
+  }
+
+  const sf = state.searchFilter;
+  const defaultSf = createDefaultSearchFilter();
+  if (sf.unitMin !== defaultSf.unitMin || sf.unitMax !== defaultSf.unitMax
+    || sf.totalMin !== defaultSf.totalMin || sf.totalMax !== defaultSf.totalMax
+    || sf.minScore !== defaultSf.minScore || sf.post921Only || sf.hasManagementOnly) {
+    if (sf.unitMin !== null) push('sfUnitMin', String(sf.unitMin));
+    if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
+    if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
+    if (sf.totalMax !== null) push('sfTotalMax', String(sf.totalMax));
+    if (sf.minScore !== null) push('sfScore', String(sf.minScore));
+    if (sf.post921Only) push('sf921', '1');
+    if (sf.hasManagementOnly) push('sfMgmt', '1');
+  }
+
+  if (state.nimbyDisplayFilter.hidden.length > 0) {
+    push('nimby', state.nimbyDisplayFilter.hidden.map((s) => encodeURIComponent(s)).join(','));
+  }
+
+  if (state.includeTempleNimby) push('temple', '1');
+
+  // 只有 v=1（無任何非預設狀態）時回傳空字串，網址保持裸路徑。
+  if (parts.length === 1) return '';
+  return parts.join('&');
+}
+
+/** 解析：未知版本或格式錯誤時回傳空物件（呼叫端以預設值處理）。 */
+export function decodeUrlSearch(search: string): DecodedUrlState {
+  const out: DecodedUrlState = {};
+  if (!search) return out;
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const version = params.get('v');
+  if (version !== null && version !== String(URL_CODEC_VERSION)) return {};
+
+  const city = params.get('city');
+  if (city !== null && CITY_IDS.has(city)) out.cityId = city;
+
+  const cameraRaw = params.get('c');
+  if (cameraRaw !== null) {
+    const [lngRaw, latRaw, zoomRaw] = cameraRaw.split(',');
+    const lng = parseFiniteNumber(lngRaw ?? null, -180, 180);
+    const lat = parseFiniteNumber(latRaw ?? null, -90, 90);
+    const zoom = parseFiniteNumber(zoomRaw ?? null, 0, 22);
+    if (lng !== null && lat !== null && zoom !== null) out.camera = { lng, lat, zoom };
+  }
+
+  const layersRaw = params.get('layers');
+  if (layersRaw !== null) {
+    const ids = layersRaw.split(',').map((s) => s.trim()).filter((s) => ID_PATTERN.test(s));
+    if (ids.length > 0) out.enabledLayerIds = [...new Set(ids)];
+  }
+
+  const fillRaw = params.get('fill');
+  if (fillRaw === '1') out.showPriceFill = true;
+  else if (fillRaw === '0') out.showPriceFill = false;
+
+  const pmRaw = params.get('pm');
+  if (pmRaw === 'unit' || pmRaw === 'total') out.priceDisplayMode = pmRaw;
+
+  const opRaw = params.get('op');
+  if (opRaw !== null) {
+    const entries: Record<string, number> = {};
+    for (const pair of opRaw.split(',')) {
+      const [id, valueRaw] = pair.split(':');
+      if (!id || valueRaw === undefined || !ID_PATTERN.test(id)) continue;
+      const value = parseFiniteNumber(valueRaw, 0, 1);
+      if (value !== null) entries[id] = value;
+    }
+    if (Object.keys(entries).length > 0) out.opacities = entries;
+  }
+
+  const scRaw = params.get('sc');
+  if (scRaw !== null) {
+    const entries: Record<string, string> = {};
+    for (const pair of scRaw.split(',')) {
+      const [id, scenario] = pair.split(':');
+      if (!id || !scenario || !ID_PATTERN.test(id) || !ID_PATTERN.test(scenario)) continue;
+      entries[id] = scenario;
+    }
+    if (Object.keys(entries).length > 0) out.selectedScenarios = entries;
+  }
+
+  const hasPf = params.has('pfBasis') || params.has('pfMin') || params.has('pfMax') || params.has('pfCats');
+  if (hasPf) {
+    const basisRaw = params.get('pfBasis');
+    const basis: PriceFilterBasis = basisRaw === 'unit' ? 'unit' : 'total';
+    const { values: pfNums, invalid: pfInvalid } = parseGroupNumbers(params, ['pfMin', 'pfMax'], 0, 100000);
+    if ((basisRaw !== null && basisRaw !== 'total' && basisRaw !== 'unit') || pfInvalid) {
+      // basis 非法或數字非法：整組 pf 丟棄。
+    } else {
+      const minPrice = pfNums.pfMin;
+      const maxPrice = pfNums.pfMax;
+      const catsRaw = params.get('pfCats');
+      const categories: BuildingCategory[] = catsRaw !== null
+        ? (catsRaw.split(',').map((s) => s.trim()).filter((c): c is BuildingCategory => CATEGORY_SET.has(c)) as BuildingCategory[])
+        : [...ALL_BUILDING_CATEGORIES];
+      const filter: PriceFilterState = {
+        basis,
+        minPrice,
+        maxPrice,
+        categories: categories.length > 0 ? [...new Set(categories)] : [...ALL_BUILDING_CATEGORIES],
+      };
+      if (validatePriceRange(minPrice, maxPrice) === null) out.priceFilter = filter;
+    }
+  }
+
+  const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
+    || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt');
+  if (hasSf) {
+    const { values: sfNums, invalid: sfInvalid } = parseGroupNumbers(
+      params,
+      ['sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax'],
+      0,
+      100000,
+    );
+    const { values: sfScore, invalid: sfScoreInvalid } = parseGroupNumbers(params, ['sfScore'], 0, 100);
+    if (sfInvalid || sfScoreInvalid) {
+      // 數字非法：整組 sf 丟棄。
+    } else {
+      const filter: BuildingSearchFilterState = {
+        unitMin: sfNums.sfUnitMin,
+        unitMax: sfNums.sfUnitMax,
+        totalMin: sfNums.sfTotalMin,
+        totalMax: sfNums.sfTotalMax,
+        minScore: sfScore.sfScore,
+        post921Only: params.get('sf921') === '1',
+        hasManagementOnly: params.get('sfMgmt') === '1',
+      };
+      if (validateSearchFilter(filter) === null) out.searchFilter = filter;
+    }
+  }
+
+  const nimbyRaw = params.get('nimby');
+  if (nimbyRaw !== null) {
+    const hidden = nimbyRaw.split(',').map((s) => s.trim()).filter((s) => NIMBY_SET.has(s));
+    if (hidden.length > 0) out.nimbyDisplayFilter = { hidden: [...new Set(hidden)] };
+  }
+
+  const templeRaw = params.get('temple');
+  if (templeRaw === '1') out.includeTempleNimby = true;
+  else if (templeRaw === '0') out.includeTempleNimby = false;
+
+  return out;
+}
