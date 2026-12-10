@@ -3,10 +3,14 @@ import type { ReactNode } from 'react';
 import styles from './VerdictCard.module.css';
 import {
   applyTempleNimbyPreference,
+  buildFactorReason,
+  buildHazardContributingReasons,
+  buildNimbyReason,
   computeLivabilityBreakdown,
 } from './livabilityScore';
-import type { BuildingLivabilityScore, LivabilityFactorKey } from './livabilityScore';
+import type { BuildingLivabilityScore, LivabilityFactorKey, LivabilityWeights } from './livabilityScore';
 import { buildVerdictSummary, selectVerdictFactors } from './verdictCard';
+import type { VerdictFactor } from './verdictCard';
 import type { BuildingPointProperties } from './buildingPointsTypes';
 
 /**
@@ -83,28 +87,43 @@ export type VerdictCardProps = {
   building: BuildingPointProperties;
   /** 使用者設定：寺廟／宮廟列入嫌惡計分時，以同一組量測重組分數顯示。 */
   includeTempleNimby?: boolean;
+  /** 四面向權重（設定頁偏好；未傳時用建物預設權重，與評分面板一致）。 */
+  weights?: LivabilityWeights;
   onClose: () => void;
   /** 完整明細（成交明細＋分數面板），收在「查看完整明細」展開區。 */
   children?: ReactNode;
 };
 
-export function VerdictCard({ building, includeTempleNimby = false, onClose, children }: VerdictCardProps) {
+export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, onClose, children }: VerdictCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const score: BuildingLivabilityScore | null = building.livability ?? null;
   const adjusted = useMemo(
     () => (score ? applyTempleNimbyPreference(score, includeTempleNimby) : null),
     [score, includeTempleNimby],
   );
+  const weights = weightsProp ?? adjusted?.weights;
   const factors = useMemo(
-    () => (adjusted ? selectVerdictFactors(adjusted.items, adjusted.weights) : []),
-    [adjusted],
+    () => (adjusted && weights ? selectVerdictFactors(adjusted.items, weights) : []),
+    [adjusted, weights],
   );
   const total = useMemo(
-    () => (adjusted ? computeLivabilityBreakdown(adjusted.items, adjusted.weights).total : null),
-    [adjusted],
+    () => (adjusted && weights ? computeLivabilityBreakdown(adjusted.items, weights).total : null),
+    [adjusted, weights],
   );
   const summary = useMemo(() => buildVerdictSummary(factors), [factors]);
   const maxAbs = factors.reduce((max, f) => Math.max(max, Math.abs(f.contribution)), 0);
+
+  /** 前三項一句話原因（檢視面板重寫，2026-12-10 八題共識 Q1／Q3）：只陳述量測事實。 */
+  function factorReason(factor: VerdictFactor): string | null {
+    if (!adjusted) return null;
+    if (factor.kind === 'deduction' && factor.key === 'hazard') {
+      return buildHazardContributingReasons(adjusted.measurements.hazard);
+    }
+    if (factor.kind === 'deduction' && factor.key === 'nimby') {
+      return buildNimbyReason(adjusted.measurements.nimby, includeTempleNimby);
+    }
+    return buildFactorReason(factor.key, adjusted.measurements);
+  }
 
   return (
     <section className={styles.verdictCard} aria-label={`${building.address} 結論`}>
@@ -126,29 +145,33 @@ export function VerdictCard({ building, includeTempleNimby = false, onClose, chi
           </div>
           {summary && <p className={styles.verdictSummary} data-testid="verdict-summary">{summary}</p>}
           <ul className={styles.verdictFactors} aria-label="影響總分最大的三項">
-            {factors.map((factor) => (
-              <li key={factor.key} className={styles.verdictFactor}>
-                <span className={`${styles.verdictIcon}${factor.kind === 'deduction' ? ` ${styles.isDeduction}` : ''}`}>
-                  <VerdictIcon factorKey={factor.key} />
-                </span>
-                <span className={styles.verdictFactorLabel}>{factor.label}</span>
-                <span className={styles.verdictBarTrack} aria-hidden="true">
+            {factors.map((factor) => {
+              const reason = factorReason(factor);
+              return (
+                <li key={factor.key} className={styles.verdictFactor}>
+                  <span className={`${styles.verdictIcon}${factor.kind === 'deduction' ? ` ${styles.isDeduction}` : ''}`}>
+                    <VerdictIcon factorKey={factor.key} />
+                  </span>
+                  <span className={styles.verdictFactorLabel}>{factor.label}</span>
+                  <span className={styles.verdictBarTrack} aria-hidden="true">
+                    <span
+                      className={`${styles.verdictBarFill}${factor.kind === 'deduction' ? ` ${styles.isDeduction}` : ''}`}
+                      style={{ width: `${maxAbs > 0 ? (Math.abs(factor.contribution) / maxAbs) * 100 : 0}%` }}
+                    />
+                  </span>
                   <span
-                    className={`${styles.verdictBarFill}${factor.kind === 'deduction' ? ` ${styles.isDeduction}` : ''}`}
-                    style={{ width: `${maxAbs > 0 ? (Math.abs(factor.contribution) / maxAbs) * 100 : 0}%` }}
-                  />
-                </span>
-                <span
-                  className={`${styles.verdictFactorValue}${factor.kind === 'deduction' ? ` ${styles.isDeduction}` : ''}`}
-                  data-testid={`verdict-factor-${factor.key}`}
-                >
-                  {formatContribution(factor.contribution)}
-                </span>
-              </li>
-            ))}
+                    className={`${styles.verdictFactorValue}${factor.kind === 'deduction' ? ` ${styles.isDeduction}` : ''}`}
+                    data-testid={`verdict-factor-${factor.key}`}
+                  >
+                    {formatContribution(factor.contribution)}
+                  </span>
+                  {reason && <span className={styles.verdictFactorReason}>{reason}</span>}
+                </li>
+              );
+            })}
           </ul>
           <p className={styles.verdictNote}>
-            總分 0–100，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
+            僅供環境參考，不含價格資訊。
           </p>
         </>
       ) : (

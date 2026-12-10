@@ -1,20 +1,46 @@
 import { useEffect, useRef } from 'react';
 import styles from './SettingsPanel.module.css';
+import guideStyles from './ScoringGuide.module.css';
+import {
+  DEFAULT_LIVABILITY_WEIGHTS,
+  LIVABILITY_LOW_SCORE_EXPLANATIONS,
+  LIVABILITY_SCORING_RULES,
+} from './livabilityScore';
+import type { LivabilityWeights } from './livabilityScore';
+
+const WEIGHT_FIELDS: readonly { key: keyof LivabilityWeights; label: string }[] = [
+  { key: 'transit', label: '交通' },
+  { key: 'living', label: '生活機能' },
+  { key: 'medical', label: '醫療' },
+  { key: 'park', label: '公園' },
+];
 
 export type SettingsPanelProps = {
   open: boolean;
   /** 寺廟／宮廟是否列入嫌惡設施計分（預設 false）。 */
   includeTempleNimby: boolean;
   onIncludeTempleNimbyChange: (next: boolean) => void;
+  /** 環境參考分數四面向權重（未傳時用預設權重）。 */
+  livabilityWeights?: LivabilityWeights;
+  onLivabilityWeightsChange?: (next: LivabilityWeights) => void;
   onClose: () => void;
 };
 
 /**
  * 設定面板（2026-12-09 新增）：頁首齒輪按鈕開啟的 modal。
- * v1 僅「評分偏好」一區一項 — 寺廟／宮廟計分開關；之後的偏好往此面板新增區塊，不另開入口。
- * 開關切換即時生效（逐棟分數、建物明細、行政區平均分同步換成預算的另一組分數），並存 localStorage。
+ * 「評分偏好」區：寺廟／宮廟計分開關＋四面向權重滑桿（2026-12-10 檢視面板重寫，
+ * 權重滑桿自檢視面板移入此處，與寺廟開關放一起；面板上不再留滑桿）。
+ * 「評分方式」區：給分標準與常見疑問的唯一去處（面板內不再重複出現）。
+ * 開關與滑桿切換即時生效，並存 localStorage。
  */
-export function SettingsPanel({ open, includeTempleNimby, onIncludeTempleNimbyChange, onClose }: SettingsPanelProps) {
+export function SettingsPanel({
+  open,
+  includeTempleNimby,
+  onIncludeTempleNimbyChange,
+  livabilityWeights = DEFAULT_LIVABILITY_WEIGHTS,
+  onLivabilityWeightsChange = () => {},
+  onClose,
+}: SettingsPanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -31,6 +57,8 @@ export function SettingsPanel({ open, includeTempleNimby, onIncludeTempleNimbyCh
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const weightsChanged = WEIGHT_FIELDS.some((f) => livabilityWeights[f.key] !== DEFAULT_LIVABILITY_WEIGHTS[f.key]);
 
   return (
     <div
@@ -74,6 +102,61 @@ export function SettingsPanel({ open, includeTempleNimby, onIncludeTempleNimbyCh
               onChange={(ev) => onIncludeTempleNimbyChange(ev.target.checked)}
             />
           </label>
+
+          <div className={styles.settingsWeights} aria-label="權重調整">
+            <p className={styles.settingsWeightsLabel}>
+              權重調整{weightsChanged ? '（已自訂）' : '（預設）'}
+            </p>
+            {WEIGHT_FIELDS.map((field) => (
+              <label key={field.key} className={styles.settingsWeightRow}>
+                <span>{field.label}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={60}
+                  step={5}
+                  value={livabilityWeights[field.key]}
+                  aria-label={`${field.label}權重`}
+                  onChange={(ev) => onLivabilityWeightsChange({
+                    ...livabilityWeights,
+                    [field.key]: Number(ev.target.value),
+                  })}
+                />
+                <span className={styles.settingsWeightValue}>{livabilityWeights[field.key]}%</span>
+              </label>
+            ))}
+            {weightsChanged && (
+              <button
+                type="button"
+                className={styles.settingsWeightReset}
+                onClick={() => onLivabilityWeightsChange({ ...DEFAULT_LIVABILITY_WEIGHTS })}
+              >
+                回復預設權重
+              </button>
+            )}
+          </div>
+        </section>
+
+        <section className={styles.settingsSection} aria-label="評分方式">
+          <h3 className={styles.settingsSectionTitle}>評分方式</h3>
+          <div className={guideStyles.scoringGuideBody}>
+            <p className={guideStyles.scoringGuideLead}>
+              總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；行政區卡片為該區近 4 季成交建物之平均。
+            </p>
+            <ul className={guideStyles.scoringGuideList}>
+              {LIVABILITY_SCORING_RULES.map((entry) => (
+                <li key={entry.label}>
+                  <strong>{entry.label}：</strong>{entry.rule}
+                </li>
+              ))}
+            </ul>
+            <div className={guideStyles.scoringGuideFaqTitle}>為何附近明明有超商，分數卻偏低？</div>
+            <ul className={guideStyles.scoringGuideList}>
+              {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+          </div>
         </section>
       </div>
     </div>

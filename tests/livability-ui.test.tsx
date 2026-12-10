@@ -92,7 +92,7 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     vi.unstubAllGlobals();
   });
 
-  it('顯示總分、各面向分數與「參考分數」標示，展開可看最近設施與距離', async () => {
+  it('顯示總分、各面向分數與「參考分數」標示，一行格式附一句話原因，展開只看數據', async () => {
     const building = sampleBuilding(true);
     await act(async () => {
       root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
@@ -101,7 +101,7 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     const panel = host.querySelector('section[aria-label="環境參考分數"]')! // Phase 4：LivabilityScorePanel 改 CSS Module，以 aria-label 查詢;
     expect(panel).toBeTruthy();
     expect(panel.textContent).toContain('參考分數');
-    expect(panel.textContent).toContain('不是房價預測');
+    expect(panel.textContent).toContain('僅供環境參考，不含價格資訊。');
     expect(panel.querySelector('[data-testid="livability-total"]')?.textContent).toBe(String(building.livability!.score));
 
     // 六面向列齊全；得分細項與扣分細項分組，淹水與嫌惡扣分以「扣 N 分」呈現
@@ -110,34 +110,41 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     expect(summary.textContent).toContain('總扣分');
     expect(panel.textContent).toContain('得分細項');
     expect(panel.textContent).toContain('扣分細項');
-    expect(panel.textContent).toContain('權重');
-    // Phase 4：改 CSS Module，以 aria-expanded 查詢細項按鈕
+    // 檢視面板重寫：方法論說明與權重滑桿已移出面板（前者在設定頁「評分方式」，後者在設定頁「評分偏好」）
+    expect(panel.textContent).not.toContain('權重調整');
+    expect(panel.textContent).not.toContain('查看給分標準');
+    expect(panel.textContent).not.toContain('為何附近明明有超商，分數卻偏低');
+    expect(panel.textContent).not.toContain('1–4 家 20 分');
+    expect(host.querySelector('details')).toBeNull();
+    // Phase 4：改 CSS Module，以 aria-expanded 查詢細項按鈕（4 加分面向＋嫌惡設施；災害子項為純文字行）
     const heads = [...host.querySelectorAll('button[aria-expanded]')];
-    expect(heads).toHaveLength(6);
+    expect(heads).toHaveLength(5);
     expect(panel.textContent).toContain('扣 13 分');
     expect(panel.textContent).toContain('扣 3 分');
 
-    // 展開交通面向：最近設施、距離、資料日期
+    // 每一行皆為「分數＋一句話原因」：交通報最近捷運出口與公車加分，生活報 500m 內家數
     const transitHead = heads.find((h) => h.textContent?.includes('交通'))!;
+    expect(transitHead.textContent).toContain('最近捷運出入口「捷運忠孝復興站」約 250 公尺；公車站 80 公尺內，加 10 分');
+    const livingHead = heads.find((h) => h.textContent?.includes('生活機能'))!;
+    expect(livingHead.textContent).toContain('500 公尺內超商／超市／市場共 12 家');
+    const nimbyHead = heads.find((h) => h.textContent?.includes('嫌惡設施'))!;
+    expect(nimbyHead.textContent).toContain('最近加油站約 450 公尺');
+
+    // 展開交通面向：最近設施、距離、加權貢獻、資料日期（只看數據，不含方法論說明）
     await act(async () => { (transitHead as HTMLButtonElement).click(); });
     const detail = transitHead.closest('li')!.querySelector('div')!; // Phase 4：改 CSS Module，細項展開內容為按鈕同層 li 內的 div
     expect(detail.textContent).toContain('捷運忠孝復興站');
     expect(detail.textContent).toContain('250 公尺');
+    expect(detail.textContent).toContain('權重');
     expect(detail.textContent).toContain('2026-12-07');
+    expect(detail.textContent).not.toContain('滿分');
+    expect(detail.textContent).not.toContain('歸零');
 
-    // 展開自然災害：明細逐項列出五種災害（液化標「無資料」），舊圖磚硬編碼文案已移除
-    const hazardHead = heads.find((h) => h.textContent?.includes('自然災害'))!;
-    await act(async () => { (hazardHead as HTMLButtonElement).click(); });
-    expect(panel.textContent).toContain('土壤液化：無資料');
-    expect(panel.textContent).toContain('活動斷層：資料未提供');
-    expect(panel.textContent).toContain('合計扣 13 分');
+    // 自然災害改為子項各一行：淹水扣 13 分；其餘四項無資料，合併成一句帶過（舊圖磚硬編碼文案已移除）
+    expect(panel.textContent).toContain('淹水');
+    expect(panel.textContent).toContain('其他災害');
+    expect(panel.textContent).toContain('活動斷層、土壤液化、土石流、地質敏感區無資料');
     expect(panel.textContent).not.toContain('無法逐棟計算');
-
-    // 內含可展開的給分標準與「為何附近有超商分數仍偏低」說明
-    const guide = host.querySelector('details')! // Phase 4：改 CSS Module，給分標準以 details 元素查詢;
-    expect(guide).toBeTruthy();
-    expect(guide.textContent).toContain('1–4 家 20 分');
-    expect(guide.textContent).toContain('為何附近明明有超商，分數卻偏低');
   });
 
   it('無評分資料的建物不顯示分數面板', async () => {
@@ -164,24 +171,15 @@ describe('建物明細環境參考分數面板（3.3）', () => {
     expect(host.querySelector('section[aria-label="環境參考分數"]')?.textContent).toContain('未計分');
   });
 
-  it('調整權重滑桿後總分即時重算', async () => {
+  it('面板不再含權重滑桿（已移入設定頁「評分偏好」）；滑桿改由設定頁驅動，見 temple-settings-ui', async () => {
     const building = sampleBuilding(true);
     await act(async () => {
       root.render(<BuildingPriceDetail building={building} period="2025 Q4～2026 Q3" onClose={() => {}} />);
     });
-    const totalEl = host.querySelector('[data-testid="livability-total"]')!;
-    const before = Number(totalEl.textContent);
-    const slider = host.querySelector<HTMLInputElement>('input[aria-label="交通權重"]')!;
-    expect(slider).toBeTruthy();
-    await act(async () => {
-      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-      nativeSetter.call(slider, '0');
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    const after = Number(host.querySelector('[data-testid="livability-total"]')!.textContent);
-    // 交通原為滿分面向，權重歸零後總分應下降（重新正規化其餘面向）
-    expect(after).toBeLessThan(before);
-    expect(host.querySelector('section[aria-label="環境參考分數"]')?.textContent).toContain('已自訂');
+    expect(host.querySelector('input[aria-label="交通權重"]')).toBeNull();
+    expect(host.querySelector('input[aria-label="生活機能權重"]')).toBeNull();
+    expect(host.querySelector('section[aria-label="環境參考分數"]')?.textContent).not.toContain('權重調整');
+    expect(host.querySelector('section[aria-label="環境參考分數"]')?.textContent).not.toContain('回復預設權重');
   });
 });
 

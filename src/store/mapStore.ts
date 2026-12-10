@@ -40,8 +40,11 @@ import {
 import type { BuildingSearchFilterState } from '../searchFilter';
 import {
   loadIncludeTempleNimby,
+  loadLivabilityWeights,
   saveIncludeTempleNimby,
+  saveLivabilityWeights,
 } from '../scoringPreferences';
+import type { LivabilityWeights } from '../livabilityScore';
 import {
   DEFAULT_MODE,
   loadModePreference,
@@ -114,10 +117,13 @@ export type MapStoreState = {
   nimbyDisplayFilter: NimbyDisplayFilterState;
   searchFilter: BuildingSearchFilterState;
   includeTempleNimby: boolean;
+  /** 環境參考分數四面向權重（使用者偏好，不進 URL；預設 30／25／15／10）。 */
+  livabilityWeights: LivabilityWeights;
   setPriceFilter: (next: PriceFilterState) => void;
   setNimbyDisplayFilter: (next: NimbyDisplayFilterState) => void;
   setSearchFilter: (next: BuildingSearchFilterState) => void;
   setIncludeTempleNimby: (next: boolean) => void;
+  setLivabilityWeights: (next: LivabilityWeights) => void;
 
   /** 套用 URL 解碼結果；resetMissing 時，缺席的欄位重設為預設（popstate 用）。 */
   applyUrlState: (decoded: DecodedUrlState, opts?: { resetMissing?: boolean }) => void;
@@ -132,7 +138,7 @@ function buildInitialState(search: string): Omit<MapStoreState,
   'setCity' | 'setCamera' | 'setMode' | 'toggleLayer' | 'setEnabledLayerIds' | 'setShowPriceFill'
   | 'setPriceDisplayMode' | 'setOpacity' | 'setScenario' | 'applyManifestLayerDefaults'
   | 'setPriceFilter' | 'setNimbyDisplayFilter' | 'setSearchFilter' | 'setIncludeTempleNimby'
-  | 'applyUrlState'> {
+  | 'setLivabilityWeights' | 'applyUrlState'> {
   const decoded = decodeUrlSearch(search);
   const cityId = decoded.cityId ?? DEFAULT_CITY_ID;
   const camera = decoded.camera ?? defaultCameraFor(cityId);
@@ -156,6 +162,7 @@ function buildInitialState(search: string): Omit<MapStoreState,
     nimbyDisplayFilter: decoded.nimbyDisplayFilter ?? loadNimbyDisplayFilterFromStorage(),
     searchFilter: decoded.searchFilter ?? loadSearchFilterFromStorage(),
     includeTempleNimby: decoded.includeTempleNimby ?? loadIncludeTempleNimby(),
+    livabilityWeights: loadLivabilityWeights(),
   };
 }
 
@@ -278,6 +285,11 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
     setIncludeTempleNimby: (next: boolean) => {
       set({ includeTempleNimby: next });
       saveIncludeTempleNimby(next);
+    },
+
+    setLivabilityWeights: (next: LivabilityWeights) => {
+      set({ livabilityWeights: { ...next } });
+      saveLivabilityWeights(next);
     },
 
     applyUrlState: (decoded: DecodedUrlState, opts?: { resetMissing?: boolean }) => {

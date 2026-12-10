@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 describe('位置環境評分面板（LocationScorePanel）', () => {
-  it('ready：顯示「無成交紀錄」標示、總分與因子，且不含任何價格資訊', async () => {
+  it('ready：頂部縮成一句「僅環境評分，不含價格資訊。」、總分與因子，且不含任何價格資訊', async () => {
     const score = buildLivabilityScore(sampleMeasurements(), {});
     await act(async () => {
       root.render(
@@ -55,14 +55,56 @@ describe('位置環境評分面板（LocationScorePanel）', () => {
     });
     const panel = host.querySelector('[data-location-score-panel="true"]');
     expect(panel).toBeTruthy();
-    expect(panel!.textContent).toContain('此位置無成交紀錄，僅環境評分');
-    expect(panel!.textContent).toContain('五種自然災害（淹水、活動斷層、土壤液化、土石流、地質敏感區）');
+    expect(host.querySelector('[data-testid="location-score-notice"]')?.textContent).toBe('僅環境評分，不含價格資訊。');
+    expect(panel!.textContent).not.toContain('五種自然災害');
     expect(panel!.textContent).toContain('臺北市大安區測試路99號');
     expect(host.querySelector('[data-testid="livability-total"]')?.textContent).toBe(String(score.score));
     // 不得出現價格或成交資訊
     expect(panel!.textContent).not.toContain('萬／坪');
     expect(panel!.textContent).not.toContain('成交明細');
     expect(panel!.textContent).not.toContain('總價');
+  });
+
+  it('最近設施表：新手模式不顯示，專家模式預設收合', async () => {
+    const score = buildLivabilityScore(sampleMeasurements(), {});
+    const poiSummary = [
+      { layerId: 'poi-schools', title: '學校', counts: [2, 5, 9] },
+      { layerId: 'poi-pharmacy', title: '藥局', counts: [1, 3, 6] },
+    ];
+    await act(async () => {
+      root.render(
+        <LocationScorePanel
+          point={POINT}
+          district="大安區"
+          status="ready"
+          score={score}
+          poiSummary={poiSummary}
+          mode="novice"
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(host.querySelector('[data-location-score-panel="true"]')).toBeTruthy();
+    expect(host.textContent).not.toContain('周邊設施（直線距離）');
+
+    await act(async () => {
+      root.render(
+        <LocationScorePanel
+          point={POINT}
+          district="大安區"
+          status="ready"
+          score={score}
+          poiSummary={poiSummary}
+          mode="expert"
+          onClose={() => {}}
+        />,
+      );
+    });
+    const details = host.querySelector('details');
+    expect(details).toBeTruthy();
+    expect(details!.textContent).toContain('周邊設施（直線距離）');
+    expect(details!.textContent).toContain('學校');
+    expect(details!.open).toBe(false);
   });
 
   it('outside：顯示不在涵蓋範圍訊息，且不渲染分數', async () => {

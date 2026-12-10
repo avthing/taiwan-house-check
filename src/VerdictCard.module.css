@@ -105,6 +105,13 @@
   gap: 0.5rem;
 }
 
+.verdictFactorReason {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 .verdictIcon {
   display: inline-flex;
   color: var(--accent);

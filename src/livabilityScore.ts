@@ -462,6 +462,233 @@ export function formatHazardSummary(hazard: LivabilityMeasurements['hazard']): s
   return null;
 }
 
+/** 一行原因用距離短格式（「250 公尺」「1.2 公里」；null＝無資料）。 */
+export function formatDistanceShort(distanceM: number | null): string | null {
+  if (distanceM === null || !Number.isFinite(distanceM)) return null;
+  if (distanceM < 1000) return `${Math.round(distanceM)} 公尺`;
+  return `${(distanceM / 1000).toFixed(1)} 公里`;
+}
+
+/**
+ * 加分面向一行原因（檢視面板重寫，2026-12-10 八題共識 Q1／Q3）：
+ * 只陳述量測事實（最近設施、距離、家數），不重述計分規則——規則集中在設定頁「評分方式」。
+ * 災害／嫌惡面向不走此函式（見 buildHazardSubLines／buildNimbyReason）。
+ */
+export function buildFactorReason(
+  key: LivabilityFactorKey,
+  measurements: LivabilityMeasurements,
+): string | null {
+  if (!measurements) return null;
+  if (key === 'transit') {
+    const t = measurements.transit;
+    if (!t) return null;
+    if (t.busPrimary === true) {
+      const parts: string[] = [];
+      if (t.busDistanceM !== null) {
+        parts.push(`最近公車站約 ${formatDistanceShort(t.busDistanceM)}`);
+      }
+      const railDistanceM = t.railDistanceM ?? null;
+      if (railDistanceM !== null) {
+        const railName = t.railNearestName ? `「${t.railNearestName}」` : '';
+        const bonus = railStationBonus(railDistanceM);
+        parts.push(bonus > 0
+          ? `台鐵站${railName}${formatDistanceShort(railDistanceM)}內，加 ${bonus} 分`
+          : `最近台鐵站${railName}約 ${formatDistanceShort(railDistanceM)}`);
+      }
+      return parts.length > 0 ? parts.join('；') : null;
+    }
+    if (t.mrtDistanceM === null) return null;
+    const name = t.mrtNearestName ? `「${t.mrtNearestName}」` : '';
+    const base = `最近捷運出入口${name}約 ${formatDistanceShort(t.mrtDistanceM)}`;
+    const busBonus = t.busDistanceM === null ? 0 : t.busDistanceM <= 100 ? 10 : t.busDistanceM <= 300 ? 5 : 0;
+    return busBonus > 0 && t.busDistanceM !== null
+      ? `${base}；公車站 ${formatDistanceShort(t.busDistanceM)}內，加 ${busBonus} 分`
+      : base;
+  }
+  if (key === 'living') {
+    if (!measurements.living) return null;
+    return `500 公尺內超商／超市／市場共 ${measurements.living.storeCount500} 家`;
+  }
+  if (key === 'medical') {
+    const med = measurements.medical;
+    if (!med) return null;
+    if (med.nearestDistanceM === null) return null;
+    const name = med.nearestName ? `「${med.nearestName}」` : '';
+    if (med.nearestKind === 'hospital') return `最近醫院${name}約 ${formatDistanceShort(med.nearestDistanceM)}`;
+    if (med.nearestKind === 'clinic') return `最近診所${name}約 ${formatDistanceShort(med.nearestDistanceM)}`;
+    return `最近醫療設施${name}約 ${formatDistanceShort(med.nearestDistanceM)}`;
+  }
+  if (key === 'park') {
+    const p = measurements.park;
+    if (!p) return null;
+    if (p.nearestDistanceM === null) return null;
+    const name = p.nearestName ? `「${p.nearestName}」` : '';
+    return `最近公園${name}約 ${formatDistanceShort(p.nearestDistanceM)}；800 公尺內共 ${p.count800} 處`;
+  }
+  return null;
+}
+
+export type HazardSubLine = {
+  id: 'flood' | 'fault' | 'liquefaction' | 'debrisFlow' | 'sensitive';
+  label: string;
+  deduction: number;
+  /** 一行原因（距離／等級／是否在範圍內）；無資料者 reason 為「無資料」相關短句。 */
+  reason: string;
+  /** 無資料：誠實標示、不扣分，不可補零假裝量過。 */
+  noData: boolean;
+};
+
+/**
+ * 自然災害五子項各一行（檢視面板重寫，2026-12-10 八題共識 Q4）：
+ * 有扣分的子項各列一行（例「土壤液化 −4：中潛勢」），0 分者由面板合併成一句帶過；
+ * 無資料者標 noData，面板合併行如實註明，不可補零。
+ */
+export function buildHazardSubLines(hazard: LivabilityMeasurements['hazard']): HazardSubLine[] {
+  if (!hazard) return [];
+  const parts = hazardDeductionParts(hazard);
+  const lines: HazardSubLine[] = [];
+  if (hazard.floodScored === false) {
+    lines.push({ id: 'flood', label: '淹水', deduction: 0, reason: '資料未提供', noData: true });
+  } else if (hazard.worstScenario) {
+    lines.push({
+      id: 'flood',
+      label: '淹水',
+      deduction: parts.flood,
+      reason: `${floodScenarioDisplayLabel(hazard.worstScenario)}${hazard.depthLevel ? `（${hazard.depthLevel}）` : ''}`,
+      noData: false,
+    });
+  } else {
+    lines.push({ id: 'flood', label: '淹水', deduction: 0, reason: '不在淹水模擬範圍內', noData: false });
+  }
+  const faultDistance = hazard.faultDistanceM ?? null;
+  if (faultDistance === null) {
+    lines.push({ id: 'fault', label: '活動斷層', deduction: 0, reason: '資料未提供', noData: true });
+  } else {
+    lines.push({
+      id: 'fault',
+      label: '活動斷層',
+      deduction: parts.fault,
+      reason: parts.fault > 0
+        ? `最近斷層線約 ${formatDistanceShort(faultDistance)}`
+        : `最近斷層線約 ${formatDistanceShort(faultDistance)}，超過 500 公尺`,
+      noData: false,
+    });
+  }
+  if (!hazard.liquefactionScored || hazard.liquefactionLevel === null || hazard.liquefactionLevel === undefined) {
+    lines.push({ id: 'liquefaction', label: '土壤液化', deduction: 0, reason: '無資料', noData: true });
+  } else if (hazard.liquefactionLevel === 'none') {
+    lines.push({ id: 'liquefaction', label: '土壤液化', deduction: 0, reason: '無潛勢', noData: false });
+  } else {
+    lines.push({
+      id: 'liquefaction',
+      label: '土壤液化',
+      deduction: parts.liquefaction,
+      reason: LIQUEFACTION_LEVEL_LABEL[hazard.liquefactionLevel],
+      noData: false,
+    });
+  }
+  if (hazard.debrisFlowScored !== true) {
+    lines.push({ id: 'debrisFlow', label: '土石流', deduction: 0, reason: '資料未提供', noData: true });
+  } else if (hazard.debrisFlowRisk) {
+    lines.push({
+      id: 'debrisFlow',
+      label: '土石流',
+      deduction: parts.debrisFlow,
+      reason: `${DEBRIS_FLOW_RISK_LABEL[hazard.debrisFlowRisk]}，落在影響範圍內`,
+      noData: false,
+    });
+  } else {
+    lines.push({ id: 'debrisFlow', label: '土石流', deduction: 0, reason: '不在影響範圍內', noData: false });
+  }
+  if (hazard.sensitiveScored !== true) {
+    lines.push({ id: 'sensitive', label: '地質敏感區', deduction: 0, reason: '資料未提供', noData: true });
+  } else if (hazard.sensitiveLandslide === true) {
+    lines.push({ id: 'sensitive', label: '地質敏感區', deduction: parts.sensitive, reason: '位於山崩與地滑敏感區內', noData: false });
+  } else {
+    lines.push({ id: 'sensitive', label: '地質敏感區', deduction: 0, reason: '不在山崩與地滑敏感區內', noData: false });
+  }
+  return lines;
+}
+
+/**
+ * 災害 0 分合併行原因（檢視面板重寫，2026-12-10 八題共識 Q4）：
+ * 例「斷層、土石流、地質敏感區皆無影響」「斷層、土石流皆無影響（土壤液化無資料）」。
+ * 全數無資料時回傳 null，由面板改以「未計分」行呈現，不可寫 0 分假裝量過。
+ */
+export function buildHazardZeroReason(lines: readonly HazardSubLine[]): string | null {
+  const zero = lines.filter((l) => !l.noData && l.deduction === 0);
+  const noData = lines.filter((l) => l.noData);
+  if (zero.length === 0) return null;
+  const base = `${zero.map((l) => l.label).join('、')}皆無影響`;
+  return noData.length > 0 ? `${base}（${noData.map((l) => l.label).join('、')}無資料）` : base;
+}
+
+/** 結論卡災害原因：有扣分的子項以「標籤：原因」串起，例「淹水：24 小時累積雨量 650 mm 情境、土壤液化：中潛勢」。 */
+export function buildHazardContributingReasons(hazard: LivabilityMeasurements['hazard']): string | null {
+  if (!hazard) return null;
+  const contributing = buildHazardSubLines(hazard).filter((l) => !l.noData && l.deduction > 0);
+  if (contributing.length === 0) return null;
+  return contributing.map((l) => `${l.label}：${l.reason}`).join('、');
+}
+
+/**
+ * 嫌惡設施一行原因（檢視面板重寫，2026-12-10 八題共識 Q1／Q4）：
+ * 有扣分時報貢獻組（單組報設施名、多組報各組距離）；0 分時報最近設施距離與不扣分原因；
+ * 寺廟預設不列入時如實附註；無量測時回傳 null（面板顯示「未計分」）。
+ */
+export function buildNimbyReason(
+  nimby: LivabilityMeasurements['nimby'],
+  includeTemple: boolean,
+): string | null {
+  if (!nimby) return null;
+  const groups = nimbyGroupDistances(nimby);
+  const stdDed = nimbyDeduction(groups.standardDistanceM);
+  const towerDed = nimbyTowerDeduction(groups.towerDistanceM);
+  const templeDed = includeTemple ? nimbyTempleDeduction(groups.templeDistanceM) : 0;
+  const contributing: { label: string; distanceM: number; kind: 'standard' | 'tower' | 'temple' }[] = [];
+  if (stdDed > 0 && groups.standardDistanceM !== null) {
+    contributing.push({ label: '標準組', distanceM: groups.standardDistanceM, kind: 'standard' });
+  }
+  if (towerDed > 0 && groups.towerDistanceM !== null) {
+    contributing.push({ label: '高壓電塔', distanceM: groups.towerDistanceM, kind: 'tower' });
+  }
+  if (templeDed > 0 && groups.templeDistanceM !== null) {
+    contributing.push({ label: '寺廟／宮廟', distanceM: groups.templeDistanceM, kind: 'temple' });
+  }
+  const templeNote = (): string | null => {
+    if (includeTemple || groups.templeDistanceM === null || groups.templeDistanceM > 500) return null;
+    if (nimbyTempleDeduction(groups.templeDistanceM) <= 0) return null;
+    return `寺廟／宮廟最近約 ${formatDistanceShort(groups.templeDistanceM)}，預設不列入計分`;
+  };
+  if (contributing.length === 1) {
+    const only = contributing[0];
+    const nearestMatchesGroup = (only.kind === 'tower' && nimby.nearestKind === NIMBY_TOWER_SUBCATEGORY)
+      || (only.kind === 'temple' && nimby.nearestKind === NIMBY_TEMPLE_SUBCATEGORY)
+      || (only.kind === 'standard' && nimby.nearestKind !== null
+        && nimby.nearestKind !== NIMBY_TOWER_SUBCATEGORY && nimby.nearestKind !== NIMBY_TEMPLE_SUBCATEGORY);
+    const base = nearestMatchesGroup && nimby.nearestKind
+      ? `最近${nimby.nearestKind}約 ${formatDistanceShort(nimby.distanceM)}`
+      : `${only.label}最近約 ${formatDistanceShort(only.distanceM)}`;
+    const note = templeNote();
+    return note && !base.includes('寺廟') ? `${base}；${note}` : base;
+  }
+  if (contributing.length > 1) {
+    return contributing.map((c) => `${c.label}最近約 ${formatDistanceShort(c.distanceM)}`).join('、');
+  }
+  if (nimby.distanceM !== null && nimby.distanceM <= 500) {
+    if (nimby.nearestKind === NIMBY_TEMPLE_SUBCATEGORY && !includeTemple) {
+      return `最近寺廟／宮廟約 ${formatDistanceShort(nimby.distanceM)}，預設不列入計分`;
+    }
+    return `最近${nimby.nearestKind ?? '嫌惡設施'}約 ${formatDistanceShort(nimby.distanceM)}，僅呈現不扣分`;
+  }
+  if (nimby.distanceM !== null) {
+    const base = `最近${nimby.nearestKind ?? '嫌惡設施'}約 ${formatDistanceShort(nimby.distanceM)}，超過 500 公尺不扣分`;
+    const note = templeNote();
+    return note ? `${base}；${note}` : base;
+  }
+  return null;
+}
+
 /** 計入嫌惡扣分的高壓電塔子類別名稱（與建置端 nimby 圖層 subcategory 一致）。 */
 export const NIMBY_TOWER_SUBCATEGORY = '高壓電塔';
 
@@ -555,6 +782,11 @@ export function nimbyGroupDistances(measurements: LivabilityMeasurements['nimby'
   }
   if (measurements.nearestKind === NIMBY_TEMPLE_SUBCATEGORY) {
     return { standardDistanceM: null, towerDistanceM: null, templeDistanceM: measurements.distanceM };
+  }
+  // 機場與矯正機關僅呈現、不計分（nimby-facilities-expansion 決策 1 方案 A）：舊版量測未分組時
+  // 不得回推為標準組，否則 300 公尺機場會被誤算 −8。分組量測（建置端／即時量測）本來就帶分組欄位，不走此分支。
+  if (measurements.nearestKind === '機場' || measurements.nearestKind === '矯正機關') {
+    return { standardDistanceM: null, towerDistanceM: null, templeDistanceM: null };
   }
   return { standardDistanceM: measurements.distanceM, towerDistanceM: null, templeDistanceM: null };
 }

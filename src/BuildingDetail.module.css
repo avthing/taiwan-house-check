@@ -110,6 +110,11 @@
   color: #153b43;
 }
 
+.buildingDetailPoiDetails summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
 .buildingDetailPoiNote {
   margin: 0;
   font-size: 0.72rem;

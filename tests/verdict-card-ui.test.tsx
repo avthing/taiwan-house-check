@@ -5,8 +5,9 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VerdictCard } from '../src/VerdictCard';
+import { buildLivabilityScore } from '../src/livabilityScore';
+import type { BuildingLivabilityScore, LivabilityItem, LivabilityMeasurements } from '../src/livabilityScore';
 import type { BuildingPointProperties } from '../src/buildingPointsTypes';
-import type { BuildingLivabilityScore, LivabilityItem } from '../src/livabilityScore';
 
 function livabilityScore(items: LivabilityItem[]): BuildingLivabilityScore {
   return {
@@ -90,6 +91,24 @@ describe('VerdictCard', () => {
     expect(container.querySelector('[data-testid="verdict-factor-hazard"]')?.textContent).toBe('-20');
     expect(container.querySelector('[data-testid="verdict-factor-nimby"]')).toBeNull();
     expect(container.textContent).toContain('臺北市大同區錦西街 46 號');
+  });
+
+  it('前三項附一句話原因（只陳述量測事實）', () => {
+    const measurements: LivabilityMeasurements = {
+      transit: { mrtNearestName: '捷運忠孝復興站', mrtDistanceM: 250, busNearestName: '仁愛敦化路口', busDistanceM: 80, busBonus: 10 },
+      living: { storeCount500: 12, nearestName: '全家便利商店', nearestDistanceM: 60 },
+      medical: { nearestName: '某診所', nearestKind: 'clinic', nearestDistanceM: 300, hospitalDistanceM: 1200, clinicDistanceM: 300 },
+      park: { nearestName: '敦安公園', nearestDistanceM: 200, count800: 9 },
+      hazard: { worstScenario: null, depthLevel: null, minDepthCm: null, deduction: 0, liquefactionScored: false },
+      nimby: { nearestName: '中油加油站', nearestKind: '加油站', distanceM: 450, deduction: 3 },
+    };
+    const score = buildLivabilityScore(measurements, {});
+    renderCard(score);
+    // 前三項（交通、生活機能、醫療）各附一句話原因
+    expect(container.textContent).toContain('最近捷運出入口「捷運忠孝復興站」約 250 公尺；公車站 80 公尺內，加 10 分');
+    expect(container.textContent).toContain('500 公尺內超商／超市／市場共 12 家');
+    expect(container.textContent).toContain('最近診所「某診所」約 300 公尺');
+    expect(container.textContent).toContain('僅供環境參考，不含價格資訊。');
   });
 
   it('無環境分數時顯示無分數說明、不顯示總分', () => {

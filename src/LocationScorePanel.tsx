@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { FOCUS_RADII_M } from './focusMode';
 import type { PoiRadiusSummary } from './focusMode';
-import type { BuildingLivabilityScore } from './livabilityScore';
+import type { BuildingLivabilityScore, LivabilityWeights } from './livabilityScore';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
+import type { UiMode } from './modePreference';
+import { PoiRadiusTable } from './PoiRadiusTable';
 import styles from './BuildingDetail.module.css';
 import locStyles from './LocationScorePanel.module.css';
 import { unscoredFactorNotes } from './locationScore';
@@ -24,8 +25,12 @@ export type LocationScorePanelProps = {
   score: BuildingLivabilityScore | null;
   /** 使用者設定：寺廟／宮廟是否列入嫌惡設施計分（傳給評分面板切換顯示分數）。 */
   includeTempleNimby?: boolean;
+  /** 四面向權重（設定頁偏好；未傳時用建物預設權重）。 */
+  weights?: LivabilityWeights;
   /** 專注模式圈內設施統計（undefined＝不顯示；null＝計算中；陣列＝結果）。 */
   poiSummary?: PoiRadiusSummary[] | null;
+  /** 介面模式：新手不顯示「最近設施」表，專家預設收合；未傳時視為專家。 */
+  mode?: UiMode;
   onClose: () => void;
 };
 
@@ -34,7 +39,7 @@ export type LocationScorePanelProps = {
  * 與建物明細面板並列但不顯示任何價格或成交資訊，並明確標示無成交紀錄；
  * 關閉與 Esc 行為與專注模式一致（關閉即清除評分點與距離圈，不留半套狀態）。
  */
-export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, poiSummary, onClose }: LocationScorePanelProps) {
+export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, weights, poiSummary, mode = 'expert', onClose }: LocationScorePanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -92,7 +97,7 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
 
       <div className={styles.buildingDetailBody}>
         <p className={locStyles.locationScoreNotice} data-testid="location-score-notice" role="note">
-          此位置無成交紀錄，僅環境評分：依周邊設施距離與五種自然災害（淹水、活動斷層、土壤液化、土石流、地質敏感區）即時計算，不含任何價格資訊。
+          僅環境評分，不含價格資訊。
         </p>
 
         {status === 'outside' && (
@@ -125,32 +130,10 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
             )}
 
             {poiSummary !== undefined && (
-              <div className={styles.buildingDetailPoiSummary} aria-label="周邊設施距離統計">
-                <h3 className={styles.buildingDetailPoiTitle}>周邊設施（直線距離）</h3>
-                {poiSummary === null ? (
-                  <p className={styles.buildingDetailPoiNote}>設施數量計算中…</p>
-                ) : poiSummary.length === 0 ? (
-                  <p className={styles.buildingDetailPoiNote}>此城市未提供設施點位圖層</p>
-                ) : (
-                  <ul className={styles.buildingDetailPoiList}>
-                    {poiSummary.map((item) => (
-                      <li key={item.layerId} className={styles.buildingDetailPoiRow}>
-                        <span className={styles.buildingDetailPoiName}>{item.title}</span>
-                        <span className={styles.buildingDetailPoiCounts}>
-                          {FOCUS_RADII_M.map((radius, i) => (
-                            <span key={radius} className={styles.buildingDetailPoiCount}>
-                              {radius}m 內 <strong>{item.counts[i] ?? 0}</strong>
-                            </span>
-                          ))}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <PoiRadiusTable poiSummary={poiSummary} mode={mode} />
             )}
 
-            <LivabilityScorePanel score={score} includeTempleNimby={includeTempleNimby} />
+            <LivabilityScorePanel score={score} includeTempleNimby={includeTempleNimby} weights={weights} />
           </>
         )}
       </div>

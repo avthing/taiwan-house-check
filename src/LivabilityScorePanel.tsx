@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import styles from './LivabilityScorePanel.module.css';
-import guideStyles from './ScoringGuide.module.css';
 import {
-  LIVABILITY_LOW_SCORE_EXPLANATIONS,
-  LIVABILITY_SCORING_RULES,
+  HAZARD_MAX_DEDUCTION,
   applyTempleNimbyPreference,
+  buildFactorReason,
+  buildHazardSubLines,
+  buildHazardZeroReason,
+  buildNimbyReason,
   computeLivabilityBreakdown,
+  hazardDeductionParts,
+  nimbyGroupDistances,
 } from './livabilityScore';
 import type {
   BuildingLivabilityScore,
@@ -13,13 +17,6 @@ import type {
   LivabilityItem,
   LivabilityWeights,
 } from './livabilityScore';
-
-const WEIGHT_FIELDS: readonly { key: keyof LivabilityWeights; label: string }[] = [
-  { key: 'transit', label: '交通' },
-  { key: 'living', label: '生活機能' },
-  { key: 'medical', label: '醫療' },
-  { key: 'park', label: '公園' },
-];
 
 function formatDistance(distanceM: number | null): string {
   if (distanceM === null || !Number.isFinite(distanceM)) return '—';
@@ -39,33 +36,36 @@ function formatPositivePoints(points: number | null, scored: boolean): string {
 function formatDeductionPoints(deduction: number | null, scored: boolean): string {
   if (!scored || deduction === null) return '未計分';
   if (deduction > 0) return `扣 ${formatScoreNum(deduction)} 分`;
-  return '扣 0 分（無扣分）';
+  return '扣 0 分';
 }
 
 /**
- * 建物環境參考分數面板（livability-categories-score 任務 3.3）。
- * 顯示總分、得分細項與扣分細項，可展開看最近設施、距離與計分說明；
- * 權重可由使用者調整（僅加分四面向），調整後以共用公式即時重算總分與各面向加權貢獻。
+ * 建物環境參考分數面板（livability-categories-score 任務 3.3；2026-12-10 檢視面板文字重寫）。
+ * 每個因素一行說完（分數＋一句話原因），方法論說明與權重滑桿已移出面板：
+ * 給分標準與常見疑問集中在設定頁「評分方式」，權重滑桿在設定頁「評分偏好」。
+ * 點「展開」只顯示原始數據（最近設施距離、家數、加權貢獻、資料日期），不顯示方法論文字。
  * 分數一律標示「參考分數」，文案不涉及房價預測或適居結論。
  */
 export function LivabilityScorePanel({
   score: rawScore,
   includeTempleNimby = false,
+  weights: weightsProp,
 }: {
   score: BuildingLivabilityScore;
   /** 使用者設定：寺廟／宮廟列入嫌惡計分時，以同一組量測重組分數顯示（預設不列入）。 */
   includeTempleNimby?: boolean;
+  /** 四面向權重（設定頁偏好；未傳時用建物預設權重）。 */
+  weights?: LivabilityWeights;
 }) {
   const score = useMemo(
     () => applyTempleNimbyPreference(rawScore, includeTempleNimby),
     [rawScore, includeTempleNimby],
   );
-  const [weights, setWeights] = useState<LivabilityWeights>({ ...score.weights });
+  const weights = weightsProp ?? score.weights;
   const [expandedKey, setExpandedKey] = useState<LivabilityFactorKey | null>(null);
 
   const breakdown = useMemo(() => computeLivabilityBreakdown(score.items, weights), [score.items, weights]);
   const total = breakdown.total;
-  const weightsChanged = WEIGHT_FIELDS.some((f) => weights[f.key] !== score.weights[f.key]);
 
   const updatedDates = useMemo(() => {
     const dates = new Map<string, string>();
@@ -75,11 +75,43 @@ export function LivabilityScorePanel({
     return [...dates.entries()];
   }, [score.items]);
 
-  function handleWeightChange(key: keyof LivabilityWeights, value: number) {
-    setWeights((prev) => ({ ...prev, [key]: value }));
-  }
+  // 自然災害五子項：有扣分各列一行、0 分合併成一句、無資料如實標示（見 livabilityScore.ts）。
+  const hazardItem = breakdown.deductions.find((d) => d.item.key === 'hazard');
+  const hazardParts = hazardDeductionParts(score.measurements.hazard);
+  const hazardRawSum = hazardParts.flood + hazardParts.fault + hazardParts.liquefaction
+    + hazardParts.debrisFlow + hazardParts.sensitive;
+  const hazardLines = buildHazardSubLines(score.measurements.hazard);
+  const hazardContributing = hazardItem?.item.scored
+    ? hazardLines.filter((line) => !line.noData && line.deduction > 0)
+    : [];
+  const hazardZeroReason = hazardItem?.item.scored ? buildHazardZeroReason(hazardLines) : null;
+  const hazardNoDataLabels = hazardItem?.item.scored
+    ? hazardLines.filter((line) => line.noData).map((line) => line.label)
+    : [];
+  const hazardMergedRow = hazardItem?.item.scored
+    ? hazardContributing.length > 0
+      ? hazardZeroReason !== null
+        ? { label: '其他災害', pointsText: '0 分', reason: hazardZeroReason }
+        : hazardNoDataLabels.length > 0
+          ? { label: '其他災害', pointsText: '未計分', reason: `${hazardNoDataLabels.join('、')}無資料` }
+          : null
+      : hazardZeroReason !== null
+        ? { label: '自然災害', pointsText: '0 分', reason: hazardZeroReason }
+        : hazardNoDataLabels.length > 0
+          ? { label: '自然災害', pointsText: '未計分', reason: `${hazardNoDataLabels.join('、')}無資料` }
+          : null
+    : null;
 
-  function renderItemDetail(item: LivabilityItem) {
+  const nimbyDeduction = breakdown.deductions.find((d) => d.item.key === 'nimby');
+  const nimbyReason = nimbyDeduction
+    ? buildNimbyReason(score.measurements.nimby, includeTempleNimby)
+    : null;
+
+  function renderItemDetail(
+    item: LivabilityItem,
+    normalizedWeightPct: number,
+    weightedContribution: number | null,
+  ) {
     return (
       <div className={styles.livabilityItemDetail}>
         {item.scored ? (
@@ -88,7 +120,35 @@ export function LivabilityScorePanel({
               最近設施：{item.nearest ?? '—'}
               {item.distanceM !== null ? `（距離 ${formatDistance(item.distanceM)}）` : ''}
             </p>
-            {item.detail && <p>{item.detail}</p>}
+            {weightedContribution !== null && (
+              <p>權重 {formatScoreNum(normalizedWeightPct)}% → 加權貢獻 +{formatScoreNum(weightedContribution)}</p>
+            )}
+          </>
+        ) : (
+          <p>此面向缺少可用資料，未計分，也不列入總分計算。</p>
+        )}
+        {item.updatedAt && <p className={styles.livabilityItemDate}>資料更新日期：{item.updatedAt}</p>}
+      </div>
+    );
+  }
+
+  function renderNimbyDetail(item: LivabilityItem) {
+    const groups = nimbyGroupDistances(score.measurements.nimby);
+    const groupLines: string[] = [];
+    if (groups.standardDistanceM !== null) groupLines.push(`標準組最近約 ${formatDistance(groups.standardDistanceM)}`);
+    if (groups.towerDistanceM !== null) groupLines.push(`高壓電塔最近約 ${formatDistance(groups.towerDistanceM)}`);
+    if (groups.templeDistanceM !== null) {
+      groupLines.push(`寺廟／宮廟最近約 ${formatDistance(groups.templeDistanceM)}${includeTempleNimby ? '（已列入計分）' : '（預設不列入計分）'}`);
+    }
+    return (
+      <div className={styles.livabilityItemDetail}>
+        {item.scored ? (
+          <>
+            <p>
+              最近設施：{item.nearest ?? '—'}
+              {item.distanceM !== null ? `（距離 ${formatDistance(item.distanceM)}）` : ''}
+            </p>
+            {groupLines.length > 0 && <p>{groupLines.join('；')}</p>}
           </>
         ) : (
           <p>此面向缺少可用資料，未計分，也不列入總分計算。</p>
@@ -114,57 +174,7 @@ export function LivabilityScorePanel({
         {' ＝ '}
         總分 <strong>{total}</strong>
       </p>
-      <p className={styles.livabilityNote}>
-        依建物周邊設施距離與五種自然災害（淹水、活動斷層、土壤液化、土石流、地質敏感區）計算，僅供環境概覽參考，不是房價預測，也不是適居與否的結論。
-        公式：交通、生活機能、醫療、公園四面向加權平均（未計分面向不列入），再扣自然災害與嫌惡設施扣分，總分介於 0–100。圖資為 1:25,000 初級精度，非個案鑑定。
-      </p>
-      <details className={`${guideStyles.scoringGuideDetails} ${guideStyles.isInPanel}`}>
-        <summary className={guideStyles.scoringGuideSummary}>
-          查看給分標準（為何附近有超商分數仍偏低？）
-        </summary>
-        <div className={guideStyles.scoringGuideBody}>
-          <ul className={guideStyles.scoringGuideList}>
-            {LIVABILITY_SCORING_RULES.map((entry) => (
-              <li key={entry.label}>
-                <strong>{entry.label}：</strong>{entry.rule}
-              </li>
-            ))}
-          </ul>
-          <div className={guideStyles.scoringGuideFaqTitle}>為何附近明明有超商，分數卻偏低？</div>
-          <ul className={guideStyles.scoringGuideList}>
-            {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        </div>
-      </details>
-
-      <div className={styles.livabilityWeights} aria-label="權重調整">
-        <span className={styles.livabilityWeightsLabel}>
-          權重調整{weightsChanged ? '（已自訂）' : '（預設）'}
-        </span>
-        {WEIGHT_FIELDS.map((field) => (
-          <label key={field.key} className={styles.livabilityWeightRow}>
-            {/* livability-weight-name 原本就沒有對應規則，搬移時不留空 class */}
-            <span>{field.label}</span>
-            <input
-              type="range"
-              min={0}
-              max={60}
-              step={5}
-              value={weights[field.key]}
-              aria-label={`${field.label}權重`}
-              onChange={(ev) => handleWeightChange(field.key, Number(ev.target.value))}
-            />
-            <span className={styles.livabilityWeightValue}>{weights[field.key]}%</span>
-          </label>
-        ))}
-        {weightsChanged && (
-          <button type="button" className={styles.livabilityWeightReset} onClick={() => setWeights({ ...score.weights })}>
-            回復預設權重
-          </button>
-        )}
-      </div>
+      <p className={styles.livabilityNote}>僅供環境參考，不含價格資訊。</p>
 
       <div className={styles.livabilityGroup} aria-label="得分項目">
         <p className={styles.livabilityGroupTitle}>
@@ -173,6 +183,7 @@ export function LivabilityScorePanel({
         <ul className={styles.livabilityItems}>
           {breakdown.positive.map(({ item, normalizedWeightPct, weightedContribution }) => {
             const expanded = expandedKey === item.key;
+            const reason = buildFactorReason(item.key, score.measurements);
             return (
               <li key={item.key} className={styles.livabilityItem}>
                 <button
@@ -182,17 +193,13 @@ export function LivabilityScorePanel({
                   onClick={() => setExpandedKey(expanded ? null : item.key)}
                 >
                   <span className={styles.livabilityItemLabel}>{item.label}</span>
-                  {item.scored && weightedContribution !== null && (
-                    <span className={styles.livabilityItemContrib}>
-                      權重 {formatScoreNum(normalizedWeightPct)}% → +{formatScoreNum(weightedContribution)}
-                    </span>
-                  )}
                   <span className={`${styles.livabilityItemPoints}${item.scored ? ` ${styles.isPositive}` : ` ${styles.isUnscored}`}`}>
                     {formatPositivePoints(item.points, item.scored)}
                   </span>
                   <span className={styles.livabilityItemToggle} aria-hidden="true">{expanded ? '收合' : '展開'}</span>
+                  {reason && <span className={styles.livabilityItemReason}>{reason}</span>}
                 </button>
-                {expanded && renderItemDetail(item)}
+                {expanded && renderItemDetail(item, normalizedWeightPct, weightedContribution)}
               </li>
             );
           })}
@@ -202,31 +209,61 @@ export function LivabilityScorePanel({
       <div className={styles.livabilityGroup} aria-label="扣分項目">
         <p className={`${styles.livabilityGroupTitle} ${styles.isDeduction}`}>
           扣分細項（合計扣 {formatScoreNum(breakdown.totalDeduction)} 分）
+          {hazardRawSum > HAZARD_MAX_DEDUCTION
+            ? `（災害原始合計 ${hazardRawSum} 分，已達上限 20 分）`
+            : ''}
         </p>
         <ul className={styles.livabilityItems}>
-          {breakdown.deductions.map(({ item, deduction }) => {
-            const expanded = expandedKey === item.key;
-            const hasDed = item.scored && deduction !== null && deduction > 0;
-            return (
-              <li key={item.key} className={styles.livabilityItem}>
-                <button
-                  type="button"
-                  className={styles.livabilityItemHead}
-                  aria-expanded={expanded}
-                  onClick={() => setExpandedKey(expanded ? null : item.key)}
+          {hazardItem && !hazardItem.item.scored && (
+            <li className={styles.livabilityItem}>
+              <div className={styles.livabilityItemLine}>
+                <span className={styles.livabilityItemLabel}>自然災害</span>
+                <span className={`${styles.livabilityItemPoints} ${styles.isUnscored}`}>未計分</span>
+              </div>
+            </li>
+          )}
+          {hazardContributing.map((line) => (
+            <li key={line.id} className={styles.livabilityItem}>
+              <div className={styles.livabilityItemLine}>
+                <span className={styles.livabilityItemLabel}>{line.label}</span>
+                <span className={`${styles.livabilityItemPoints} ${styles.isDeduction}`}>
+                  扣 {formatScoreNum(line.deduction)} 分
+                </span>
+                <span className={styles.livabilityItemReason}>{line.reason}</span>
+              </div>
+            </li>
+          ))}
+          {hazardMergedRow && (
+            <li className={styles.livabilityItem}>
+              <div className={styles.livabilityItemLine}>
+                <span className={styles.livabilityItemLabel}>{hazardMergedRow.label}</span>
+                <span className={`${styles.livabilityItemPoints} ${styles.isZeroDeduction}`}>
+                  {hazardMergedRow.pointsText}
+                </span>
+                <span className={styles.livabilityItemReason}>{hazardMergedRow.reason}</span>
+              </div>
+            </li>
+          )}
+          {nimbyDeduction && (
+            <li key={nimbyDeduction.item.key} className={styles.livabilityItem}>
+              <button
+                type="button"
+                className={styles.livabilityItemHead}
+                aria-expanded={expandedKey === 'nimby'}
+                onClick={() => setExpandedKey(expandedKey === 'nimby' ? null : 'nimby')}
+              >
+                <span className={styles.livabilityItemLabel}>{nimbyDeduction.item.label}</span>
+                <span
+                  className={`${styles.livabilityItemPoints}${!nimbyDeduction.item.scored ? ` ${styles.isUnscored}` : nimbyDeduction.deduction !== null && nimbyDeduction.deduction > 0 ? ` ${styles.isDeduction}` : ` ${styles.isZeroDeduction}`}`}
                 >
-                  <span className={styles.livabilityItemLabel}>{item.label}</span>
-                  <span
-                    className={`${styles.livabilityItemPoints}${!item.scored ? ` ${styles.isUnscored}` : hasDed ? ` ${styles.isDeduction}` : ` ${styles.isZeroDeduction}`}`}
-                  >
-                    {formatDeductionPoints(deduction, item.scored)}
-                  </span>
-                  <span className={styles.livabilityItemToggle} aria-hidden="true">{expanded ? '收合' : '展開'}</span>
-                </button>
-                {expanded && renderItemDetail(item)}
-              </li>
-            );
-          })}
+                  {formatDeductionPoints(nimbyDeduction.deduction, nimbyDeduction.item.scored)}
+                </span>
+                <span className={styles.livabilityItemToggle} aria-hidden="true">{expandedKey === 'nimby' ? '收合' : '展開'}</span>
+                {nimbyReason && <span className={styles.livabilityItemReason}>{nimbyReason}</span>}
+              </button>
+              {expandedKey === 'nimby' && renderNimbyDetail(nimbyDeduction.item)}
+            </li>
+          )}
         </ul>
       </div>
 
