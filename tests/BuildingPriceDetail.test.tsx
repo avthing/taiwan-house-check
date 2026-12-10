@@ -16,6 +16,7 @@ import {
 } from '../src/buildingPointsTypes';
 import type { BuildingPointFeature, BuildingPointProperties } from '../src/buildingPointsTypes';
 import { LayerPanel } from '../src/LayerPanel';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import type { LayerEntry } from '../src/layerTypes';
 
 function sampleBuilding(): BuildingPointProperties {
@@ -98,6 +99,11 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
+    localStorage.setItem(
+      LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+      JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+    );
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -108,6 +114,7 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     host.remove();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
   it('BuildingPriceDetail：顯示完整明細表格、特殊交易標示、表尾非特殊均價，並支援 Esc 與關閉按鈕', async () => {

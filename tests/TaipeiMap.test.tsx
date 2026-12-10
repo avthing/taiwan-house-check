@@ -6,6 +6,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Map, NavigationControl, Popup, addProtocol, removeProtocol } from 'maplibre-gl';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import { resetMapStore } from '../src/store/mapStore';
 
 const map = vi.hoisted(() => ({
@@ -50,6 +51,11 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
   resetMapStore('');
+  // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
+  localStorage.setItem(
+    LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+    JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+  );
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
   vi.stubEnv('VITE_DEV_BASEMAP_URL', undefined);
   host = document.createElement('div');
@@ -64,6 +70,7 @@ afterEach(async () => {
   map.getLayer.mockReset();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
 });
 
 it('POI 與畫在上方的成交圖示重疊時，點擊不開啟 POI Popup', async () => {

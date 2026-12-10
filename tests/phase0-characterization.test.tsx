@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AddressSearch } from '../src/AddressSearch';
 import { buildDistrictAriaLabel } from '../src/DistrictPriceCard';
 import type { DistrictCardData } from '../src/districtCardConfig';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import { TaipeiMap } from '../src/TaipeiMap';
 import { resetMapStore } from '../src/store/mapStore';
 
@@ -164,6 +165,11 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
   resetMapStore('');
+  // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
+  localStorage.setItem(
+    LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+    JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+  );
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -178,6 +184,7 @@ afterEach(async () => {
   map.isSourceLoaded.mockReset();
   map.isSourceLoaded.mockReturnValue(false);
   vi.unstubAllGlobals();
+  localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
 });
 
 describe('A. 換城後舊城市逐棟分檔晚到', () => {

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
+import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
 import { resetMapStore } from '../src/store/mapStore';
 
 const map = vi.hoisted(() => ({
@@ -52,6 +53,11 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
   resetMapStore('');
+  // 圖層群組預設為摺疊；本檔測試的是其他行為，先把群組全部展開。
+  localStorage.setItem(
+    LAYER_GROUP_COLLAPSED_STORAGE_KEY,
+    JSON.stringify({ district: false, hazard: false, transit: false, living: false, nimby: false }),
+  );
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -66,6 +72,7 @@ afterEach(async () => {
   map.isSourceLoaded.mockReset();
   map.isSourceLoaded.mockReturnValue(false);
   vi.unstubAllGlobals();
+  localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
 });
 
 function handlerFor(type: string) {
