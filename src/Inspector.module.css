@@ -8,6 +8,7 @@
  */
 
 .inspector {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -19,4 +20,50 @@
 
 .inspector.isClosed {
   visibility: hidden;
+}
+
+/**
+ * 左緣拖曳把手（2026-12-10 Barry 拍板）：8px 命中區（內含 3px 視覺線），
+ * 平常透明，hover／聚焦／拖曳中顯示群青細線＋↔ 游標；行動版（≤899px，
+ * 底部面板）不給拖，直接隱藏。
+ */
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+
+.resizeHandle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: transparent;
+  transition: background-color 150ms ease-out;
+}
+
+.resizeHandle:hover::after,
+.resizeHandle:focus-visible::after,
+.resizeHandle:active::after {
+  background: var(--accent);
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 899px) {
+  .resizeHandle {
+    display: none;
+  }
 }

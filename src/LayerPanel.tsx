@@ -15,6 +15,16 @@ import type { LayerEntry, PanelCategoryId } from './layerTypes';
 import type { LayerLoadStatus } from './layerLoading';
 import { LIVABILITY_LOW_SCORE_EXPLANATIONS, LIVABILITY_SCORING_RULES } from './livabilityScore';
 import { getPoiIconDataUrl } from './poiIconSprites';
+import { loadCollapsedLayerGroups, saveCollapsedLayerGroups } from './layerGroupCollapsed';
+import {
+  NIMBY_SCORED_SUBCATEGORIES,
+  NIMBY_SUBCATEGORIES,
+  applyNimbyDisplayPreset,
+  createDefaultNimbyDisplayFilter,
+  toggleNimbySubcategory,
+  visibleNimbySubcategories,
+} from './nimbyDisplayFilter';
+import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
 
 export type DistrictPriceSummary = {
   period: string;
@@ -37,8 +47,10 @@ export type LayerPanelProps = {
   priceSummary?: DistrictPriceSummary | null;
   /** 可選的「逐棟成交」內嵌篩選器插槽（供 4d 金額與房屋類型篩選置於逐棟成交區塊內）。 */
   pricePointsFilterSlot?: React.ReactNode;
-  /** 可選的「嫌惡設施」子類別顯示篩選插槽（純顯示，不影響評分）。 */
-  nimbyFilterSlot?: React.ReactNode;
+  /** 嫌惡設施子類別顯示篩選狀態（純顯示，不影響評分）；未傳入時以預設值顯示。 */
+  nimbyFilter?: NimbyDisplayFilterState;
+  /** 嫌惡子類別顯示篩選變更（切換單一子類別或快捷預設時呼叫）。 */
+  onNimbyFilterChange?: (next: NimbyDisplayFilterState) => void;
   /** 各圖層即時載入狀態（loading＝列內 spinner、error＝失敗提示＋重試）；未傳入時不顯示。 */
   layerLoadStates?: Readonly<Record<string, LayerLoadStatus>>;
   onRetryLayer?: (layerId: string) => void;
@@ -107,7 +119,8 @@ export function LayerPanel({
   selectedScenarios,
   priceSummary,
   pricePointsFilterSlot,
-  nimbyFilterSlot,
+  nimbyFilter = createDefaultNimbyDisplayFilter(),
+  onNimbyFilterChange,
   layerLoadStates,
   onRetryLayer,
   onToggleLayer,
@@ -118,6 +131,34 @@ export function LayerPanel({
   onScenarioChange,
 }: LayerPanelProps) {
   const [expandedInfoIds, setExpandedInfoIds] = useState<Record<string, boolean>>({});
+  /** 圖層群組收合狀態（2026-12-10：預設全部展開，記 localStorage，不進 URL）。 */
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() =>
+    loadCollapsedLayerGroups(PANEL_CATEGORIES.map((c) => c.id)),
+  );
+
+  function toggleGroupCollapse(catId: PanelCategoryId) {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [catId]: !prev[catId] };
+      saveCollapsedLayerGroups(next);
+      return next;
+    });
+  }
+
+  /** 嫌惡子類別顯示狀態（純顯示，不影響評分；圖層開關由是否可見連動，見 TaipeiMap）。 */
+  const nimbyHidden = new Set(nimbyFilter.hidden);
+  const nimbyVisible = visibleNimbySubcategories(nimbyFilter);
+  /** 子類別圖示（對照 layerTypes 的嫌惡圖例，以標籤去括號後對應）。 */
+  const nimbyIconBySubcategory = new Map(
+    (getLayerLegend('poi-nimby-facilities')?.items ?? []).map((item) => [item.label.split('（')[0], item.iconKey]),
+  );
+
+  function handleNimbySubcategoryToggle(subcategory: string) {
+    onNimbyFilterChange?.(toggleNimbySubcategory(nimbyFilter, subcategory));
+  }
+
+  function handleNimbyPreset(preset: 'all' | 'scored' | 'none') {
+    onNimbyFilterChange?.(applyNimbyDisplayPreset(preset));
+  }
 
   const layersByCategory = new Map<PanelCategoryId, LayerEntry[]>();
   for (const cat of PANEL_CATEGORIES) layersByCategory.set(cat.id, []);
@@ -130,163 +171,112 @@ export function LayerPanel({
     setExpandedInfoIds((prev) => ({ ...prev, [layerId]: !prev[layerId] }));
   }
 
-  function renderLayerItem(layer: LayerEntry) {
-    const interactive = isLayerInteractive(layer);
-    const checked = enabledLayerIds.has(layer.id);
-    const loadStatus = checked ? layerLoadStates?.[layer.id] : undefined;
-    const infoOpen = Boolean(expandedInfoIds[layer.id]);
-    const legend = getLayerLegend(layer.id);
+  /**
+   * 嫌惡設施子區段（2026-12-10 Barry 拍板）：11 個子類別拆成圖層清單裡各自
+   * 獨立的勾選列（與捷運出口、YouBike 同級），不再有總開關；預設只勾計分項目，
+   * 快捷 全部／只看計分項目／清空保留。純顯示篩選，不影響評分。
+   * 圖層本身的開關由是否可見連動（見 TaipeiMap 的同步 effect）：至少一個
+   * 子類別可見時圖層開啟，全不選時圖層關閉。
+   */
+  function renderNimbySubsection(layer: LayerEntry) {
     const opacity = opacities[layer.id] ?? 0.7;
-    const currentScenario = selectedScenarios[layer.id] ?? layer.scenarios?.[0]?.id ?? '';
-
+    const infoOpen = Boolean(expandedInfoIds[layer.id]);
+    const layerEnabled = enabledLayerIds.has(layer.id);
     return (
-      <li key={layer.id} className={`${styles.layerItem}${interactive ? '' : ` ${styles.isDisabled}`}`}>
-        <div className={styles.layerItemRow}>
-          <label className={styles.layerCheckboxLabel}>
-            <input
-              type="checkbox"
-              checked={checked}
-              disabled={!interactive}
-              onChange={() => onToggleLayer(layer.id)}
-            />
-            <span className={styles.layerName}>{getLayerDisplayName(layer)}</span>
-            {loadStatus === 'loading' && (
-              <span className={styles.layerLoadStatus} role="status">
-                <span className="layer-spinner" aria-hidden="true" />
-                載入中…
-              </span>
-            )}
-          </label>
-          <button
-            type="button"
-            className={styles.layerInfoBtn}
-            aria-expanded={infoOpen}
-            aria-label={`${getLayerDisplayName(layer)}說明`}
-            onClick={() => toggleInfo(layer.id)}
-          >
-            說明
-          </button>
-        </div>
-
-        {loadStatus === 'error' && (
-          <p className={styles.layerLoadError} role="alert">
-            <span>圖層載入失敗，請檢查網路後重試。</span>
+      <>
+        <li className={styles.layerItem}>
+          <div className={styles.nimbyFilterPresets} role="group" aria-label="嫌惡設施顯示篩選快捷">
             <button
               type="button"
-              className={styles.layerRetryBtn}
-              onClick={() => onRetryLayer?.(layer.id)}
+              className={styles.nimbyFilterPresetBtn}
+              onClick={() => handleNimbyPreset('all')}
             >
-              重試
+              全部
             </button>
-          </p>
-        )}
-
-        {!interactive && (
-          <p className={styles.layerUnavailableNote}>
-            <span className={`${styles.statusBadge} ${styles.isUnavailable}`}>{statusLabel(layer.status)}</span>
-            {layer.reason?.message ?? '目前無法使用此圖層。'}
-          </p>
-        )}
-
-        {interactive && layer.id === 'fault-sensitive-zone' ? (
-          <div className={styles.layerProminentNotice} role="note" aria-label="活動斷層地質敏感區臺北市說明">
-            <p className={styles.layerProminentNoticeText}>
-              臺北市與新北市目前沒有公告的活動斷層地質敏感區（山腳斷層尚未公告），所以這裡看不到圖面；其他縣市有資料。
-            </p>
             <button
               type="button"
-              className={styles.layerJumpBtn}
-              onClick={() => onJumpToFaultSensitiveDemo?.()}
+              className={styles.nimbyFilterPresetBtn}
+              onClick={() => handleNimbyPreset('scored')}
             >
-              看有資料的地方
+              只看計分項目
+            </button>
+            <button
+              type="button"
+              className={styles.nimbyFilterPresetBtn}
+              onClick={() => handleNimbyPreset('none')}
+            >
+              清空
+            </button>
+            <button
+              type="button"
+              className={styles.layerInfoBtn}
+              aria-expanded={infoOpen}
+              aria-label="嫌惡設施說明"
+              onClick={() => toggleInfo(layer.id)}
+            >
+              說明
             </button>
           </div>
-        ) : interactive && layer.status === 'degraded' && layer.reason && (
-          <p className={styles.layerDegradedNote}>
-            <span className={`${styles.statusBadge} ${styles.isDegraded}`}>{statusLabel(layer.status)}</span>
-            {layer.reason.message}
-          </p>
-        )}
-
-        {interactive && layer.id === 'district-price' && checked && (
-          <div className={styles.layerSubToggle}>
-            <label className={`${styles.layerCheckboxLabel} ${styles.isSub}`}>
-              <input
-                type="checkbox"
-                checked={showPriceFill}
-                onChange={onTogglePriceFill}
-              />
-              <span>區塊著色（淡色輔助）</span>
-            </label>
-          </div>
-        )}
-
-        {interactive && layer.id === 'poi-nimby-facilities' && checked && nimbyFilterSlot}
-
-        {interactive && layer.id === 'price-points' && checked && (
-          <>
-            <div className={styles.layerModeControl} role="radiogroup" aria-label="逐棟標記顯示模式">
-              <span className={styles.layerModeLabel}>顯示：</span>
-              <div className={styles.layerModeGroup}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={priceDisplayMode === 'unit'}
-                  className={`${styles.layerModeBtn}${priceDisplayMode === 'unit' ? ` ${styles.isActive}` : ''}`}
-                  onClick={() => onPriceDisplayModeChange?.('unit')}
-                >
-                  單價
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={priceDisplayMode === 'total'}
-                  className={`${styles.layerModeBtn}${priceDisplayMode === 'total' ? ` ${styles.isActive}` : ''}`}
-                  onClick={() => onPriceDisplayModeChange?.('total')}
-                >
-                  總價
-                </button>
+          <p className={styles.nimbyFilterNote}>顯示篩選不影響評分</p>
+        </li>
+        {NIMBY_SUBCATEGORIES.map((subcategory) => {
+          const checked = !nimbyHidden.has(subcategory);
+          const iconKey = nimbyIconBySubcategory.get(subcategory);
+          const iconUrl = iconKey ? getPoiIconDataUrl(iconKey) : null;
+          const scored = NIMBY_SCORED_SUBCATEGORIES.includes(subcategory);
+          return (
+            <li key={subcategory} className={styles.layerItem}>
+              <div className={styles.layerItemRow}>
+                <label className={styles.layerCheckboxLabel}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => handleNimbySubcategoryToggle(subcategory)}
+                    aria-label={`${subcategory}顯示`}
+                  />
+                  {iconUrl && (
+                    <img className={styles.legendPoiIcon} src={iconUrl} alt="" width={18} height={18} aria-hidden="true" />
+                  )}
+                  <span className={styles.layerName}>{subcategory}</span>
+                  {!scored && <span className={styles.nimbySubTag}>僅呈現</span>}
+                </label>
               </div>
+            </li>
+          );
+        })}
+        {layerEnabled && (
+          <li className={styles.layerItem}>
+            <div className={styles.layerOpacityControl}>
+              <label htmlFor={`opacity-${layer.id}`}>
+                透明度 {Math.round(opacity * 100)}%
+              </label>
+              <input
+                id={`opacity-${layer.id}`}
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                value={Math.round(opacity * 100)}
+                onChange={(e) => onOpacityChange(layer.id, Number(e.target.value) / 100)}
+              />
             </div>
-            {pricePointsFilterSlot}
-          </>
+            {renderLayerLegend(layer)}
+          </li>
         )}
-
-        {interactive && layer.scenarios && layer.scenarios.length > 0 && (
-          <div className={styles.layerScenarioControl}>
-            <label htmlFor={`scenario-${layer.id}`}>降雨情境</label>
-            <select
-              id={`scenario-${layer.id}`}
-              value={currentScenario}
-              onChange={(e) => onScenarioChange(layer.id, e.target.value)}
-            >
-              {layer.scenarios.map((scenario) => (
-                <option key={scenario.id} value={scenario.id}>
-                  {scenario.label}（{scenario.unit}）
-                </option>
-              ))}
-            </select>
-          </div>
+        {infoOpen && (
+          <li className={styles.layerItem}>
+            {renderLayerInfoDrawer(layer)}
+          </li>
         )}
+      </>
+    );
+  }
 
-        {checked && interactive && layer.id !== 'district-boundary' && layer.id !== 'price-points' && layer.id !== 'district-score' && (layer.id !== 'district-price' || showPriceFill) && (
-          <div className={styles.layerOpacityControl}>
-            <label htmlFor={`opacity-${layer.id}`}>
-              透明度 {Math.round(opacity * 100)}%
-            </label>
-            <input
-              id={`opacity-${layer.id}`}
-              type="range"
-              min={10}
-              max={100}
-              step={5}
-              value={Math.round(opacity * 100)}
-              onChange={(e) => onOpacityChange(layer.id, Number(e.target.value) / 100)}
-            />
-          </div>
-        )}
-
-        {legend && (checked || infoOpen) && (
+  /** 圖例區塊（抽出共用：一般圖層列與嫌惡子類別區皆用）。 */
+  function renderLayerLegend(layer: LayerEntry) {
+    const legend = getLayerLegend(layer.id);
+    if (!legend) return null;
+    return (
           <div className={styles.layerLegend} aria-label={`${getLayerDisplayName(layer)}圖例`}>
             {legend.unit && <div className={styles.legendUnit}>{legend.unit}</div>}
             {layer.id === 'district-price' && priceSummary && (
@@ -391,9 +381,12 @@ export function LayerPanel({
             )}
             {legend.note && <div className={styles.legendNote}>{legend.note}</div>}
           </div>
-        )}
+    );
+  }
 
-        {infoOpen && (
+  /** 說明抽屜（抽出共用：一般圖層列與嫌惡子類別區皆用）。 */
+  function renderLayerInfoDrawer(layer: LayerEntry) {
+    return (
           <div className={styles.layerInfoDrawer} role="region" aria-label={`${getLayerDisplayName(layer)}詳細說明`}>
             <p className={styles.layerUsageNotice}><strong>用途與限制：</strong>{layer.usageNotice}</p>
             <p className={styles.layerMetaLine}><strong>覆蓋範圍：</strong>{layer.coverage.area}</p>
@@ -447,7 +440,166 @@ export function LayerPanel({
               )}
             </div>
           </div>
+    );
+  }
+
+  function renderLayerItem(layer: LayerEntry) {
+    const interactive = isLayerInteractive(layer);
+    const checked = enabledLayerIds.has(layer.id);
+    const loadStatus = checked ? layerLoadStates?.[layer.id] : undefined;
+    const infoOpen = Boolean(expandedInfoIds[layer.id]);
+    const legend = getLayerLegend(layer.id);
+    const opacity = opacities[layer.id] ?? 0.7;
+    const currentScenario = selectedScenarios[layer.id] ?? layer.scenarios?.[0]?.id ?? '';
+
+    return (
+      <li key={layer.id} className={`${styles.layerItem}${interactive ? '' : ` ${styles.isDisabled}`}`}>
+        <div className={styles.layerItemRow}>
+          <label className={styles.layerCheckboxLabel}>
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={!interactive}
+              onChange={() => onToggleLayer(layer.id)}
+            />
+            <span className={styles.layerName}>{getLayerDisplayName(layer)}</span>
+            {loadStatus === 'loading' && (
+              <span className={styles.layerLoadStatus} role="status">
+                <span className="layer-spinner" aria-hidden="true" />
+                載入中…
+              </span>
+            )}
+          </label>
+          <button
+            type="button"
+            className={styles.layerInfoBtn}
+            aria-expanded={infoOpen}
+            aria-label={`${getLayerDisplayName(layer)}說明`}
+            onClick={() => toggleInfo(layer.id)}
+          >
+            說明
+          </button>
+        </div>
+
+        {loadStatus === 'error' && (
+          <p className={styles.layerLoadError} role="alert">
+            <span>圖層載入失敗，請檢查網路後重試。</span>
+            <button
+              type="button"
+              className={styles.layerRetryBtn}
+              onClick={() => onRetryLayer?.(layer.id)}
+            >
+              重試
+            </button>
+          </p>
         )}
+
+        {!interactive && (
+          <p className={styles.layerUnavailableNote}>
+            <span className={`${styles.statusBadge} ${styles.isUnavailable}`}>{statusLabel(layer.status)}</span>
+            {layer.reason?.message ?? '目前無法使用此圖層。'}
+          </p>
+        )}
+
+        {interactive && layer.id === 'fault-sensitive-zone' ? (
+          <div className={styles.layerProminentNotice} role="note" aria-label="活動斷層地質敏感區臺北市說明">
+            <p className={styles.layerProminentNoticeText}>
+              臺北市與新北市目前沒有公告的活動斷層地質敏感區（山腳斷層尚未公告），所以這裡看不到圖面；其他縣市有資料。
+            </p>
+            <button
+              type="button"
+              className={styles.layerJumpBtn}
+              onClick={() => onJumpToFaultSensitiveDemo?.()}
+            >
+              看有資料的地方
+            </button>
+          </div>
+        ) : interactive && layer.status === 'degraded' && layer.reason && (
+          <p className={styles.layerDegradedNote}>
+            <span className={`${styles.statusBadge} ${styles.isDegraded}`}>{statusLabel(layer.status)}</span>
+            {layer.reason.message}
+          </p>
+        )}
+
+        {interactive && layer.id === 'district-price' && checked && (
+          <div className={styles.layerSubToggle}>
+            <label className={`${styles.layerCheckboxLabel} ${styles.isSub}`}>
+              <input
+                type="checkbox"
+                checked={showPriceFill}
+                onChange={onTogglePriceFill}
+              />
+              <span>區塊著色（淡色輔助）</span>
+            </label>
+          </div>
+        )}
+
+        {interactive && layer.id === 'price-points' && checked && (
+          <>
+            <div className={styles.layerModeControl} role="radiogroup" aria-label="逐棟標記顯示模式">
+              <span className={styles.layerModeLabel}>顯示：</span>
+              <div className={styles.layerModeGroup}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={priceDisplayMode === 'unit'}
+                  className={`${styles.layerModeBtn}${priceDisplayMode === 'unit' ? ` ${styles.isActive}` : ''}`}
+                  onClick={() => onPriceDisplayModeChange?.('unit')}
+                >
+                  單價
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={priceDisplayMode === 'total'}
+                  className={`${styles.layerModeBtn}${priceDisplayMode === 'total' ? ` ${styles.isActive}` : ''}`}
+                  onClick={() => onPriceDisplayModeChange?.('total')}
+                >
+                  總價
+                </button>
+              </div>
+            </div>
+            {pricePointsFilterSlot}
+          </>
+        )}
+
+        {interactive && layer.scenarios && layer.scenarios.length > 0 && (
+          <div className={styles.layerScenarioControl}>
+            <label htmlFor={`scenario-${layer.id}`}>降雨情境</label>
+            <select
+              id={`scenario-${layer.id}`}
+              value={currentScenario}
+              onChange={(e) => onScenarioChange(layer.id, e.target.value)}
+            >
+              {layer.scenarios.map((scenario) => (
+                <option key={scenario.id} value={scenario.id}>
+                  {scenario.label}（{scenario.unit}）
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {checked && interactive && layer.id !== 'district-boundary' && layer.id !== 'price-points' && layer.id !== 'district-score' && (layer.id !== 'district-price' || showPriceFill) && (
+          <div className={styles.layerOpacityControl}>
+            <label htmlFor={`opacity-${layer.id}`}>
+              透明度 {Math.round(opacity * 100)}%
+            </label>
+            <input
+              id={`opacity-${layer.id}`}
+              type="range"
+              min={10}
+              max={100}
+              step={5}
+              value={Math.round(opacity * 100)}
+              onChange={(e) => onOpacityChange(layer.id, Number(e.target.value) / 100)}
+            />
+          </div>
+        )}
+
+        {legend && (checked || infoOpen) && renderLayerLegend(layer)}
+
+        {infoOpen && renderLayerInfoDrawer(layer)}
       </li>
     );
   }
@@ -465,17 +617,64 @@ export function LayerPanel({
 
       {!loading && !manifestError && PANEL_CATEGORIES.map((cat) => {
         const items = layersByCategory.get(cat.id) ?? [];
-        const enabledCount = items.filter((l) => enabledLayerIds.has(l.id)).length;
+        // 嫌惡分類：poi-nimby-facilities 不以一般圖層列呈現，改以 11 個子類別
+        // 獨立列呈現；計數改為「其他圖層啟用數＋可見子類別數／其他圖層數＋11」。
+        const nimbyLayer = cat.id === 'nimby'
+          ? items.find((l) => l.id === 'poi-nimby-facilities')
+          : undefined;
+        const displayItems = nimbyLayer ? items.filter((l) => l.id !== 'poi-nimby-facilities') : items;
+        const enabledCount = nimbyLayer
+          ? displayItems.filter((l) => enabledLayerIds.has(l.id)).length + nimbyVisible.length
+          : items.filter((l) => enabledLayerIds.has(l.id)).length;
+        const totalCount = nimbyLayer ? displayItems.length + NIMBY_SUBCATEGORIES.length : items.length;
+        // 收合＋全選（2026-12-10）：全選只動可互動圖層；嫌惡組另加 11 個子類別。
+        const collapsed = Boolean(collapsedGroups[cat.id]);
+        const interactiveItems = displayItems.filter(isLayerInteractive);
+        const hasSelectable = interactiveItems.length > 0 || nimbyLayer !== undefined;
+        const allSelected = hasSelectable
+          && interactiveItems.every((l) => enabledLayerIds.has(l.id))
+          && (nimbyLayer ? nimbyVisible.length === NIMBY_SUBCATEGORIES.length : true);
+        function handleGroupSelectAll(selectAll: boolean) {
+          for (const layer of interactiveItems) {
+            // onToggleLayer 為切換語義（父層翻轉）：只對狀態與目標不同的圖層呼叫。
+            if (enabledLayerIds.has(layer.id) !== selectAll) onToggleLayer(layer.id);
+          }
+          if (
+            nimbyLayer
+            && ((selectAll && nimbyFilter.hidden.length > 0)
+              || (!selectAll && nimbyFilter.hidden.length < NIMBY_SUBCATEGORIES.length))
+          ) {
+            onNimbyFilterChange?.(applyNimbyDisplayPreset(selectAll ? 'all' : 'none'));
+          }
+        }
         return (
           <section key={cat.id} className={styles.layerGroup} aria-label={cat.drawerTitle}>
             <div className={styles.layerGroupHeader}>
-              <span className={styles.layerGroupIcon} aria-hidden="true">
-                <CategoryIcon id={cat.id} />
-              </span>
-              <h3 className={styles.layerGroupTitle}>{cat.drawerTitle}</h3>
-              <span className={styles.layerGroupCount}>已啟用 {enabledCount}／{items.length} 層</span>
+              <button
+                type="button"
+                className={styles.layerGroupToggle}
+                aria-expanded={!collapsed}
+                aria-label={`${cat.drawerTitle}群組${collapsed ? '展開' : '收合'}`}
+                onClick={() => toggleGroupCollapse(cat.id)}
+              >
+                <span className={styles.layerGroupCaret} aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+                <span className={styles.layerGroupIcon} aria-hidden="true">
+                  <CategoryIcon id={cat.id} />
+                </span>
+                <span className={styles.layerGroupTitle}>{cat.drawerTitle}</span>
+                <span className={styles.layerGroupCount}>已啟用 {enabledCount}／{totalCount} 層</span>
+              </button>
+              {hasSelectable && (
+                <button
+                  type="button"
+                  className={styles.layerGroupSelectAll}
+                  onClick={() => handleGroupSelectAll(!allSelected)}
+                >
+                  {allSelected ? '全不選' : '全選'}
+                </button>
+              )}
             </div>
-            {items.length === 0 ? (
+            {!collapsed && (items.length === 0 ? (
               <div className={styles.emptyCategoryBox} role="note">
                 <p className={styles.emptyCategoryTitle}>「{cat.drawerTitle}」目前尚無可用圖層</p>
                 <p className={styles.emptyCategoryDesc}>本分類資料正在盤點或尚未載入，預計加入以下項目：</p>
@@ -487,9 +686,10 @@ export function LayerPanel({
               </div>
             ) : (
               <ul className={styles.layerList}>
-                {items.map((layer) => renderLayerItem(layer))}
+                {displayItems.map((layer) => renderLayerItem(layer))}
+                {nimbyLayer && renderNimbySubsection(nimbyLayer)}
               </ul>
-            )}
+            ))}
           </section>
         );
       })}

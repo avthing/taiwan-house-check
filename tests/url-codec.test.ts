@@ -67,6 +67,16 @@ describe('encodeUrlState', () => {
     expect(encoded).toContain('sc=flood-potential:s500');
   });
 
+  it('嫌惡顯示：預設（只看計分項目）不編碼；全部顯示編為空值 nimby=，解碼還原', () => {
+    const state = defaultState();
+    expect(encodeUrlState(state, EMPTY_DEFAULTS)).not.toContain('nimby');
+
+    state.nimbyDisplayFilter = { hidden: [] };
+    const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+    expect(encoded).toContain('nimby=');
+    expect(decodeUrlSearch(`?${encoded}`).nimbyDisplayFilter).toEqual({ hidden: [] });
+  });
+
   it('價格與搜尋篩選、嫌惡顯示、寺廟開關完整編碼', () => {
     const state = defaultState();
     state.priceFilter = { basis: 'total', minPrice: 1000, maxPrice: 3000, categories: ['highrise', 'apartment'] };

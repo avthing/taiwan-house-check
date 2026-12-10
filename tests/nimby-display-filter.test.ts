@@ -32,26 +32,28 @@ describe('嫌惡設施子類別顯示篩選（純顯示，不影響評分）', (
     expect(NIMBY_SCORED_SUBCATEGORIES).toContain('寺廟／宮廟');
   });
 
-  it('預設全部勾選（全部顯示），且不套 MapLibre filter', () => {
+  it('預設只勾計分項目（隱藏僅呈現的矯正機關／機場），map filter 只含計分項目', () => {
     const state = createDefaultNimbyDisplayFilter();
-    expect(state.hidden).toEqual([]);
-    expect(visibleNimbySubcategories(state)).toEqual([...NIMBY_SUBCATEGORIES]);
-    expect(isNimbyDisplayFilterActive(state)).toBe(false);
-    expect(buildNimbyMapFilter(state)).toBeNull();
+    expect(new Set(state.hidden)).toEqual(new Set(['矯正機關', '機場']));
+    expect(visibleNimbySubcategories(state)).toEqual([...NIMBY_SCORED_SUBCATEGORIES]);
+    expect(isNimbyDisplayFilterActive(state)).toBe(true);
+    const filter = buildNimbyMapFilter(state) as unknown[];
+    expect(filter[0]).toBe('in');
+    expect((filter[2] as unknown[])[1]).toEqual([...NIMBY_SCORED_SUBCATEGORIES]);
   });
 
-  it('取消勾選電塔後，map filter 的 literal 清單不含高壓電塔', () => {
+  it('預設下取消勾選電塔後，map filter 的 literal 清單不含高壓電塔', () => {
     const state = toggleNimbySubcategory(createDefaultNimbyDisplayFilter(), '高壓電塔');
-    expect(state.hidden).toEqual(['高壓電塔']);
+    expect(state.hidden).toEqual(['高壓電塔', '矯正機關', '機場']);
     const filter = buildNimbyMapFilter(state) as unknown[];
     expect(filter[0]).toBe('in');
     const literal = (filter[2] as unknown[])[1] as string[];
     expect(literal).not.toContain('高壓電塔');
     expect(literal).toContain('變電所');
-    expect(literal).toHaveLength(10);
-    // 再勾回來恢復全部顯示
+    expect(literal).toHaveLength(8);
+    // 再勾回來恢復預設（只看計分項目）
     const restored = toggleNimbySubcategory(state, '高壓電塔');
-    expect(buildNimbyMapFilter(restored)).toBeNull();
+    expect(restored).toEqual(createDefaultNimbyDisplayFilter());
   });
 
   it('快捷：全部／只看計分項目／清空', () => {
@@ -68,10 +70,10 @@ describe('嫌惡設施子類別顯示篩選（純顯示，不影響評分）', (
     const storage = fakeStorage();
     const state = toggleNimbySubcategory(createDefaultNimbyDisplayFilter(), '寺廟／宮廟');
     saveNimbyDisplayFilterToStorage(state, storage);
-    expect(loadNimbyDisplayFilterFromStorage(storage).hidden).toEqual(['寺廟／宮廟']);
+    expect(loadNimbyDisplayFilterFromStorage(storage).hidden).toEqual(['寺廟／宮廟', '矯正機關', '機場']);
 
     const broken = fakeStorage({ 'taiwan-house-check.nimbyDisplayFilter': '{not-json' });
-    expect(loadNimbyDisplayFilterFromStorage(broken).hidden).toEqual([]);
+    expect(new Set(loadNimbyDisplayFilterFromStorage(broken).hidden)).toEqual(new Set(['矯正機關', '機場']));
 
     const unknown = fakeStorage({
       'taiwan-house-check.nimbyDisplayFilter': JSON.stringify({ hidden: ['不存在的類別', '機場'] }),

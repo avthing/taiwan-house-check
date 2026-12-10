@@ -123,6 +123,9 @@
   display: flex;
   flex-direction: column;
   gap: 0.28rem;
+  /* Q11（2026-12-10 Barry 拍板）：面板拉窄時三欄（500m／1000m／1500m）維持三欄、
+     橫向捲動，不改上下堆疊。 */
+  overflow-x: auto;
 }
 
 .buildingDetailPoiRow {
@@ -131,6 +134,7 @@
   justify-content: space-between;
   gap: 0.6rem;
   font-size: 0.74rem;
+  min-width: max-content;
 }
 
 .buildingDetailPoiName {
