@@ -73,8 +73,8 @@
 
 ## 已知限制
 
-- 土石流向量檔未取得：沙箱連不上 data.moa.gov.tw（DNS 解析為 198.18.233.217，但 TLS 交握後伺服器直接斷線；curl／wget／python、IPv4／IPv6 皆失敗）；鏡像 agridata.lingcheng.tw 同樣 000、data.nat.gov.tw 502；246.ardswc.gov.tw 只有 115 年度 1,753 條清單、無幾何；img.ardswc.gov.tw API 404；NCDR dmap 是 JS 應用、無直接下載連結；NCDR dwgis1 MAP0627 服務 404（已退役）。**收尾須由 Barry 或瀏覽器任務下載 J25／J73 SHP**（https://data.moa.gov.tw/open_detail.aspx?id=J25 或 J73），放到 `data-incoming/hazards/debris-flow/` 後重跑組裝；Risk 欄位實際值以下載到的 SHP 為準。
-- 土石流 115 年 SHP 未上架（平臺最新為 114 年度 1,745 條；115 年度 J73 1,753 條已於 2026-01-13 上架但沙箱抓不到）。
+- 土石流向量檔已取得（2026-12-10，見下方「土石流收尾」）：J73 115 年度 1,753 條為主、J25 114 年度為對照；Risk 實際四值含「持續觀察」，已歸入 low（Barry 已追認）。
+- 土石流 115 年 SHP 已上架（J73，2026-01-13 上架；先前「未上架」的說法作廢）。
 - 大規模崩塌 94 處 SHP 未查到；坡地災害潛勢分析圖僅 WMS、無向量。
 - 液化 2021 年圖元沿用：ArcGIS 第 3 版中非更新縣市沿用 2021 年第 2 版圖元（Yr=2021 者 163 features）。
 - 高雄敏感區 SHP 轉換時以 TWD97 平面 Douglas-Peucker 容差 10m 簡化（1:25,000 精度約 12.5m 內）。
@@ -93,6 +93,17 @@
 
 ## 未做（收尾待辦，不在本分支）
 
-- Release 九市包尚未重建換資產；CI 的 SHA 驗證預期會因資料未更新而需在資產更換後重跑，合併前須走「重建九市包→換九個 Release 資產→重跑 CI→合併」收尾流程。
-- 土石流 SHP 下載後重跑組裝、驗證 Risk 分級與圖層顯示（見已知限制）。
+- Release 九市包尚未重建換資產；CI 的 SHA 驗證預期會因資料未更新而需在資產更換後重跑，合併前須走「重建九市包→換九個 Release 資產→重跑 CI→合併」收尾流程。注意：臺中／高雄／新竹市／新竹縣四市 manifest 仍缺土石流／敏感區條目（完整組裝因門牌地址 CSV 缺失失敗），收尾重建時須在有門牌資料的環境重跑完整組裝、四市 manifest 才會一併產生。
 - 雙模式 redesign 第二批（新手模式內容）等本 PR 開出後再做；第一批模式基礎建設已另開 clone `~/workspace/thc-redesign`（`feat/dual-mode-shell`）偷跑。
+
+## 土石流收尾（2026-12-10，分支 feat/debris-flow-data；PR #14 已合併，舊分支不再推）
+
+- SHP 來源：瀏覽器於 data.moa.gov.tw 下載成功（沙箱直連仍失敗：首輪 cloud 1 多次 ERR_TIMED_OUT；換 cloud 2 後下載成功）。J25／J73 為同一圖層「土石流潛勢溪流影響範圍圖」的兩個年度版本：J25＝114 年度 1,745 條（895KB，debris1745_20250114_twd97_UTF8）、J73＝115 年度 1,753 條（902KB，debris1753_20260126_twd97）。檔案放 `data-incoming/hazards/debris-flow/`：J73 六檔在根目錄（檔名加 `J73-` 前綴）、J25 在 `j25-114-reference/` 子目錄作對照。下載檔備份於 `~/workspace/browser_downloads/sess-3733202662/`。
+- Risk 實際值（DBF 直讀）：J73 共 1,894 筆——高 504／中 537／低 607／持續觀察 246；J25 共 1,884 筆——高 484／中 545／低 619／持續觀察 236。SHP 皆 Polygon、TWD97。`convertDebrisFlowShpToGeoJson` 全臺轉換（clipBbox 全臺）：recordCount=1894、polygonCount=1921、sourceYear=115 年度；各級多邊形數 高 504／中 538／低 879（低＝607＋持續觀察 246＝853 筆記錄，879 個多邊形，符合每筆至少 1 個多邊形）。
+- 「持續觀察」→low：農業部第四級，指風險未達高／中／低分級門檻、需持續監測之溪流；影響範圍面仍存在，故歸入最低級距 low（−1），而非 0 分或剔除；圖層上以「低」（黃）呈現、明細顯示為「低」，與計分一致。Barry 已於 2026-12-10 追認歸入 low，跟低風險同級（PR 描述寫「已追認」，不再寫待追認）。
+- findFirstShp 順序問題：管線 `findFirstShp` 的 prefer 邏輯會先取排序在前的 J25（第一輪重跑誤用 J25，recordCount 1884）；J25 移入子目錄後才正確選到 J73。後續若並存多年度 SHP，須注意此順序（本分支未改 prefer 邏輯，留待後續）。
+- 重算結果（四市 33,165 棟，與上一輪一致）：臺北 6,724／新北 13,980／桃園 8,434／臺南 4,027。土石流實際扣分建物僅 12 棟：臺北 2 低、新北 6（高 4／中 1／低 1）、桃園 4 低、臺南 0。定點抽查正確：新北分級檔高面重心 −8、中 −4、低 −1、面外 0。有災害扣分建物數臺北 6,302／新北 11,309／桃園 357／臺南 3,972（上一輪 6,302／11,304／353／3,972，新北 +5、桃園 +4 恰為土石流新增且先前無其他災害扣分者，交叉驗證一致）。
+- manifest 查證結果：查詢鍵沒錯，是真的缺失——上一輪只跑 staging＋重算（`/tmp/rebuild-all.ts` 驅動，僅呼叫 `stageHazardLayers`＋`generateLivabilityScores`），未重寫 manifest；程式碼本身正確（`buildHazardStaticLayerEntry` 在三處 builders 皆有呼叫）。完整組裝重跑後，5 市 manifest 為 29 層，debris-flow 與 landslide-sensitive-zone 皆 available／static、dataUrl 指向分級檔、notes 標 115 年度（臺北、新北、桃園、臺南、基隆）。其餘 4 市（臺中、高雄、新竹市、新竹縣）manifest 仍為 18 層、缺條目：完整組裝在其門牌地址 CSV 缺失處失敗（ENOENT：taichung-address-110-02.csv 等，主 repo 亦無此檔，屬既有資料缺口、非本分支引入）；四市共用同一 `buildGenericCityLayers`，已由桃園／臺南／基隆的成功組裝驗證該路徑會產出條目，待門牌資料補齊或收尾重建時一併產生。前端影響：缺條目的城市，`syncOverlayLayers` 與 `locationScore`（`staticDataUrlOf`）皆讀不到土石流／敏感區，圖層不顯示、即時評分標無資料——即使分級檔已在 dist 內。
+- 測試修正（與本次重建有關）：`tests/location-score-consistency.test.ts` 的 `loadFloodAffectedBuilding` 原以 `hazard.deduction > 0` 挑「受淹水扣分建物」；#14 之後災害扣分可來自四災，完整重建後的臺北首棟扣分建物為純液化扣分（中山區錦州街 50 號，液化高 −8、worstScenario null），致斷言 `worstScenario ∈ manifest 情境` 失敗。改以 `worstScenario !== null` 判定淹水扣分（worstScenario 非空 ⟺ 淹水有扣分），與函式原意一致；此為測試修正，未動評分邏輯。
+- 組裝環境備註（本次新增）：(1) 完整組裝須有 `data/`（raw＋cache，約 1.6GB）與 `data-incoming/<city>`，本 clone 原無，改以 symlink 指到主 repo `~/workspace/taiwan-house-check/data` 與 `data-incoming`（hazards 目錄保持本機實目錄）；`data` symlink 於組裝完成後已移除，git 狀態乾淨。(2) esbuild 打包 `assemble-release-assets.ts` 為單一 entry 時，bundle 內 12 個依賴模組的 standalone `main()`＋guard 會搶先執行（aggregate-district-prices 的 main 誤把 argv[2]='local' 當 moiBaseDir）；解法為 patch bundle，清掉 main～main10 的 guard 呼叫、只留組裝的 main11（`/tmp/assemble-full.mjs`，原檔備份 `/tmp/assemble-full.orig.mjs`）。(3) Playwright 預設 port 5173 當時被另一 clone（thc-redesign）的 vite 佔用，改以 repo 內臨時 config `playwright.config.5174.ts` 跑 5174，跑完已刪除。
+- 本輪驗收：typecheck 通過；npm test 482 通過／5 略過（487 總數；含新增「持續觀察」歸 low 測試 1 項；一致性測試修正後 5/5）；build:frontend 通過（11.96s，chunk 警告既有）；Playwright hazard-scoring 3/3、條件找房 5/6——唯一失敗為既有不穩的「點地圖編號點」測試（檢視面板為空，mock 地圖時序問題；PR #15 已在乾淨 base 驗證同樣偶發，本輪重跑一次仍失敗，非本分支引入）。
