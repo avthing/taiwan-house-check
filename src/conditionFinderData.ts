@@ -442,3 +442,131 @@ function toResultItem(
     coordinates: formatFinderCoordinates(building.lng, building.lat),
   };
 }
+
+/**
+ * 條件找房結果持久化（2026-12-10 跨縣市點擊空白 bug 後補）：
+ * 切城市後結果本來就留在元件狀態，但重新整理會消失（Barry 實測回報的次要症狀）；
+ * 改存 localStorage，重新整理後恢復條件＋結果＋放寬說明。形狀不符（舊版／損毀）
+ * 一律視為無存檔，不拋錯。
+ */
+export const FINDER_STATE_STORAGE_KEY = 'taiwan-house-check.finder-state.v1';
+
+export type FinderPersistedState = {
+  criteria: FinderCriteria;
+  outcome: FinderSearchOutcome;
+};
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === 'string');
+}
+
+function isNumberOrNull(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value));
+}
+
+function isFinderBuilding(value: unknown): value is FinderBuilding {
+  if (typeof value !== 'object' || value === null) return false;
+  const b = value as Record<string, unknown>;
+  return (
+    typeof b.id === 'string' &&
+    typeof b.cityId === 'string' &&
+    typeof b.cityName === 'string' &&
+    typeof b.district === 'string' &&
+    typeof b.districtSlug === 'string' &&
+    typeof b.address === 'string' &&
+    typeof b.lng === 'number' &&
+    typeof b.lat === 'number' &&
+    isNumberOrNull(b.unitPrice) &&
+    isNumberOrNull(b.totalPrice) &&
+    typeof b.priceIsSpecial === 'boolean' &&
+    isNumberOrNull(b.score) &&
+    isNumberOrNull(b.transitPoints) &&
+    isNumberOrNull(b.mrtDistanceM) &&
+    (b.mrtNearestName === null || typeof b.mrtNearestName === 'string') &&
+    isNumberOrNull(b.busDistanceM) &&
+    (b.busNearestName === null || typeof b.busNearestName === 'string') &&
+    isNumberOrNull(b.parkDistanceM) &&
+    isNumberOrNull(b.hospitalDistanceM) &&
+    isNumberOrNull(b.clinicDistanceM) &&
+    isNumberOrNull(b.storeDistanceM) &&
+    typeof b.nimbyDeduction === 'number' &&
+    typeof b.hasLivability === 'boolean'
+  );
+}
+
+function isFinderResultItem(value: unknown): value is FinderResultItemType {
+  if (typeof value !== 'object' || value === null) return false;
+  const r = value as Record<string, unknown>;
+  return (
+    isFinderBuilding(r.building) &&
+    typeof r.rank === 'number' &&
+    typeof r.reason === 'string' &&
+    isStringArray(r.matchedFacilities) &&
+    typeof r.sale591Url === 'string' &&
+    typeof r.sale591DistrictLevel === 'boolean' &&
+    typeof r.coordinates === 'string'
+  );
+}
+
+function isFinderCriteria(value: unknown): value is FinderCriteria {
+  if (typeof value !== 'object' || value === null) return false;
+  const c = value as Record<string, unknown>;
+  return (
+    isStringArray(c.cities) &&
+    c.cities.length > 0 &&
+    isNumberOrNull(c.unitPriceMax) &&
+    isNumberOrNull(c.totalPriceMax) &&
+    isNumberOrNull(c.mrtMaxM) &&
+    isNumberOrNull(c.busMaxM) &&
+    typeof c.facilityDistanceM === 'number' &&
+    isStringArray(c.facilities) &&
+    typeof c.excludeNimby === 'boolean' &&
+    typeof c.includeTempleNimby === 'boolean'
+  );
+}
+
+function isFinderSearchOutcome(value: unknown): value is FinderSearchOutcome {
+  if (typeof value !== 'object' || value === null) return false;
+  const o = value as Record<string, unknown>;
+  return (
+    Array.isArray(o.results) &&
+    o.results.length > 0 &&
+    o.results.every((r) => isFinderResultItem(r)) &&
+    typeof o.stage === 'number' &&
+    typeof o.relaxedDescription === 'string' &&
+    typeof o.searchedBuildings === 'number' &&
+    typeof o.searchedCities === 'number' &&
+    (o.keelungNotice === null || typeof o.keelungNotice === 'string') &&
+    isStringArray(o.poiWarnings)
+  );
+}
+
+export function readSavedFinderState(): FinderPersistedState | null {
+  try {
+    const raw = window.localStorage.getItem(FINDER_STATE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const { criteria, outcome } = parsed as Record<string, unknown>;
+    if (!isFinderCriteria(criteria) || !isFinderSearchOutcome(outcome)) return null;
+    return { criteria, outcome };
+  } catch {
+    return null;
+  }
+}
+
+export function saveFinderState(state: FinderPersistedState): void {
+  try {
+    window.localStorage.setItem(FINDER_STATE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // 儲存空間滿或隱私模式寫入失敗時靜默放棄（結果仍在元件狀態）。
+  }
+}
+
+export function clearSavedFinderState(): void {
+  try {
+    window.localStorage.removeItem(FINDER_STATE_STORAGE_KEY);
+  } catch {
+    // 同上。
+  }
+}

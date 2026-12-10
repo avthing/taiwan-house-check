@@ -71,9 +71,9 @@ function makeFeature(id: string, district: string, address: string, lng: number,
   };
 }
 
-function manifestFor(cityId: string) {
+function manifestFor(cityId: string, extraPriceCities: string[] = []) {
   const layers: Record<string, unknown>[] = [];
-  if (cityId === 'taipei') {
+  if (cityId === 'taipei' || extraPriceCities.includes(cityId)) {
     layers.push({ id: 'price-points', status: 'available', serviceType: 'static', dataUrl: `/data/${cityId}-x/price-points/index.json` });
   }
   layers.push({ id: 'poi-schools', status: 'available', serviceType: 'static', dataUrl: `/data/${cityId}-x/poi/schools.geojson` });
@@ -82,26 +82,54 @@ function manifestFor(cityId: string) {
   return { schemaVersion: 1, releaseId: `${cityId}-x`, layers };
 }
 
-async function mockFinderData(page: Page) {
+async function mockFinderData(page: Page, extraPriceCities: string[] = []) {
   await page.route('**/api/layers*', async (route) => {
     const url = new URL(route.request().url());
     const cityId = url.searchParams.get('city') ?? 'taipei';
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifestFor(cityId)) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifestFor(cityId, extraPriceCities)) });
   });
   await page.route('**/data/*/price-points/index.json', async (route) => {
+    const isNewTaipei = route.request().url().includes('/newtaipei-x/');
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        isNewTaipei
+          ? {
+              version: '1',
+              period: '2025 Q4～2026 Q3',
+              totalBuildings: 1,
+              totalTransactions: 0,
+              maxTransactionsPerBuilding: 1,
+              specialKeywords: [],
+              districts: [
+                { district: '板橋區', slug: 'banqiao', buildingCount: 1, dataUrl: '/data/newtaipei-x/price-points/banqiao.geojson', transactionCount: 1, bbox: null },
+              ],
+            }
+          : {
+              version: '1',
+              period: '2025 Q4～2026 Q3',
+              totalBuildings: 3,
+              totalTransactions: 0,
+              maxTransactionsPerBuilding: 1,
+              specialKeywords: [],
+              districts: [
+                { district: '大安區', slug: 'daan', buildingCount: 2, dataUrl: '/data/taipei-x/price-points/daan.geojson', transactionCount: 2, bbox: null },
+                { district: '中山區', slug: 'zhongshan', buildingCount: 1, dataUrl: '/data/taipei-x/price-points/zhongshan.geojson', transactionCount: 1, bbox: null },
+              ],
+            },
+      ),
+    });
+  });
+  await page.route('**/data/*/price-points/banqiao.geojson', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        version: '1',
-        period: '2025 Q4～2026 Q3',
-        totalBuildings: 3,
-        totalTransactions: 0,
-        maxTransactionsPerBuilding: 1,
-        specialKeywords: [],
-        districts: [
-          { district: '大安區', slug: 'daan', buildingCount: 2, dataUrl: '/data/taipei-x/price-points/daan.geojson', transactionCount: 2, bbox: null },
-          { district: '中山區', slug: 'zhongshan', buildingCount: 1, dataUrl: '/data/taipei-x/price-points/zhongshan.geojson', transactionCount: 1, bbox: null },
+        type: 'FeatureCollection',
+        metadata: { district: '板橋區', slug: 'banqiao', period: 'p', buildingCount: 1, transactionCount: 0, bbox: null },
+        features: [
+          makeFeature('n1', '板橋區', '新北市板橋區測試路1號', 121.46, 25.01, 75, 99),
         ],
       }),
     });
@@ -148,9 +176,9 @@ async function mockFinderData(page: Page) {
   });
 }
 
-async function openFinderAndSearch(page: Page, fill: (page: Page) => Promise<void>) {
+async function openFinderAndSearch(page: Page, fill: (page: Page) => Promise<void>, extraPriceCities: string[] = []) {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await mockFinderData(page);
+  await mockFinderData(page, extraPriceCities);
   await page.goto('/');
   await expect(page.locator('.map-frame canvas').first()).toBeVisible();
   await page.getByRole('tab', { name: '條件找房' }).click();
@@ -233,4 +261,28 @@ test('條件找房：條件太嚴時放寬捷運距離並說明', async ({ page 
   });
   await expect(page.getByText('捷運距離放寬至 400 公尺')).toBeVisible();
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
+});
+
+test('條件找房：跨縣市點第 1 名（臺北→新北）不空白、切城市後飛往並開檢視面板', async ({ page }) => {
+  // 2026-12-10 實測 bug：跨縣市點擊時整頁變空白（打點 cleanup 對已銷毀地圖拋錯、
+  // App 無 error boundary）。此測試以新北 99 分建物為第 1 名重現該路徑。
+  await openFinderAndSearch(
+    page,
+    async (p) => {
+      await p.getByLabel('單價上限（萬／坪）').fill('90');
+      await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+    },
+    ['newtaipei'],
+  );
+  await expect(page.getByText('Top 4 推薦地點')).toBeVisible();
+  await page.getByRole('button', { name: /第 1 名：新北市/ }).click();
+
+  // 整頁不可空白：App 外殼仍在、網址切到新北市、檢視面板開啟目標建物
+  await expect(page.getByText('台灣買房環境查詢地圖')).toBeVisible();
+  await expect.poll(() => page.url()).toContain('city=newtaipei');
+  const inspector = page.locator('aside[aria-label="檢視面板"]');
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toContainText('新北市板橋區測試路1號');
+  // 結果清單在切城市後保留（非無聲消失）
+  await expect(page.getByText('Top 4 推薦地點')).toBeVisible();
 });
