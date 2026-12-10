@@ -56,6 +56,7 @@ describe('位置環境評分面板（LocationScorePanel）', () => {
     const panel = host.querySelector('[data-location-score-panel="true"]');
     expect(panel).toBeTruthy();
     expect(panel!.textContent).toContain('此位置無成交紀錄，僅環境評分');
+    expect(panel!.textContent).toContain('五種自然災害（淹水、活動斷層、土壤液化、土石流、地質敏感區）');
     expect(panel!.textContent).toContain('臺北市大安區測試路99號');
     expect(host.querySelector('[data-testid="livability-total"]')?.textContent).toBe(String(score.score));
     // 不得出現價格或成交資訊
