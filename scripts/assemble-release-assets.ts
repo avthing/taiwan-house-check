@@ -928,6 +928,16 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
     }
     await copyFile(resolved, path.join(poiStagingDir, dest));
   }
+  // 生活設施補充檔（Geofabrik PBF 擷取，2026-12-09）：九個圖層（警察／消防、停車場、台鐵／高鐵站、
+  // 交流道、學校／幼兒園、藥局、圖書館、郵局、運動中心／健身房）的唯一來源；缺失時該批圖層整批
+  // unavailable，其中學校與藥局為條件找房的設施條件。原始檔在時補進 staging；不在時由
+  // build-poi-layers 在生成時告警（2026-12-10 九市重建即因此漏掉學校圖層）。
+  const amenitiesSupplement = await resolveFirstExistingPath([
+    'data/raw/poi/2026-12-07/amenities-supplement.geojson',
+  ]);
+  if (amenitiesSupplement) {
+    await copyFile(amenitiesSupplement, path.join(poiStagingDir, 'amenities-supplement.geojson'));
+  }
   const poiResult = hasBoundaries && hasAddressRaw
     ? await generateTaipeiPoiLayers({
       poiRawDir: poiStagingDir,
@@ -2413,6 +2423,16 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
   }
   if (descriptor.parks.staging === 'tainan-csv') await stageTainanParks(poiStagingDir);
   if (descriptor.parks.staging === 'taoyuan-csv') await stageTaoyuanParks(poiStagingDir);
+  // 生活設施補充檔（Geofabrik PBF 擷取，2026-12-09）：九個圖層（警察／消防、停車場、台鐵／高鐵站、
+  // 交流道、學校／幼兒園、藥局、圖書館、郵局、運動中心／健身房）的唯一來源；缺失時該批圖層整批
+  // unavailable，其中學校與藥局為條件找房的設施條件。原始檔在時補進 staging；不在時由
+  // build-poi-layers 在生成時告警（2026-12-10 九市重建即因此漏掉學校圖層）。
+  const amenitiesSupplement = await resolveFirstExistingPath([
+    'data/raw/poi/2026-12-07/amenities-supplement.geojson',
+  ]);
+  if (amenitiesSupplement) {
+    await copyFile(amenitiesSupplement, path.join(poiStagingDir, 'amenities-supplement.geojson'));
+  }
 
   const poiResult = hasBoundaries
     ? await generateTaipeiPoiLayers({

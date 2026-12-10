@@ -1070,6 +1070,20 @@ export async function generateTaipeiPoiLayers(options: {
   // 9. 生活設施補充（amenities-supplement.geojson，Geofabrik PBF 擷取，2026-12-09）：
   // 警察／消防、停車場、台鐵／高鐵站、交流道、學校／幼兒園、藥局、圖書館、郵局、運動中心／健身房。
   // 全部只呈現不計分（台鐵站另供無捷運城市交通備援加分量測，見 build-livability-scores）。
+  // 注意：此檔缺失時下列九個圖層整批缺席（其中學校 poi-schools 與藥局 poi-pharmacy 為條件找房
+  // 的設施條件，缺失時找房會顯示「圖層載入失敗」）；2026-12-10 九市重建即因此漏掉學校圖層。
+  // 缺失時必須在組裝 log 大聲告警，不可靜默略過。
+  const AMENITY_LAYER_FILES: ReadonlyArray<readonly [string, string]> = [
+    ['poi-public-safety', 'public-safety.geojson'],
+    ['poi-parking', 'parking.geojson'],
+    ['poi-rail-stations', 'rail-stations.geojson'],
+    ['poi-interchanges', 'interchanges.geojson'],
+    ['poi-schools', 'schools.geojson'],
+    ['poi-pharmacy', 'pharmacy.geojson'],
+    ['poi-library', 'library.geojson'],
+    ['poi-post-office', 'post-office.geojson'],
+    ['poi-sports', 'sports.geojson'],
+  ];
   {
     const amenitiesPath = path.join(options.poiRawDir, options.amenitiesSupplementFile ?? 'amenities-supplement.geojson');
     if (await fileExists(amenitiesPath)) {
@@ -1103,17 +1117,6 @@ export async function generateTaipeiPoiLayers(options: {
         });
         byLayer.set(classified.layerId, list);
       }
-      const AMENITY_LAYER_FILES: ReadonlyArray<readonly [string, string]> = [
-        ['poi-public-safety', 'public-safety.geojson'],
-        ['poi-parking', 'parking.geojson'],
-        ['poi-rail-stations', 'rail-stations.geojson'],
-        ['poi-interchanges', 'interchanges.geojson'],
-        ['poi-schools', 'schools.geojson'],
-        ['poi-pharmacy', 'pharmacy.geojson'],
-        ['poi-library', 'library.geojson'],
-        ['poi-post-office', 'post-office.geojson'],
-        ['poi-sports', 'sports.geojson'],
-      ];
       for (const [layerId, filename] of AMENITY_LAYER_FILES) {
         const feats = byLayer.get(layerId) ?? [];
         if (feats.length === 0) continue;
@@ -1123,6 +1126,10 @@ export async function generateTaipeiPoiLayers(options: {
           : dedupeBySpatialGrid(feats, 0.0003);
         await writeLayer(layerId, filename, supplementSource, '2026-12-09', rawByLayer.get(layerId) ?? 0, deduped);
       }
+    } else {
+      console.warn(
+        `[POI] 缺少生活設施補充檔 ${amenitiesPath}：以下圖層將標為 unavailable（不寫檔）：${AMENITY_LAYER_FILES.map(([id]) => id).join('、')}。其中學校（poi-schools）與藥局（poi-pharmacy）為條件找房的設施條件，缺失時找房會顯示「圖層載入失敗」。請以 extract-amenities-osm.py 自 Geofabrik PBF 重新擷取，或自既有複本補齊。`,
+      );
     }
   }
 
