@@ -77,6 +77,8 @@ export type OverlaySyncContext = {
   locationModeArmed: RefObject<boolean>;
   markLayerLoading: (layerId: string) => void;
   clearLayerLoad: (layerId: string) => void;
+  /** 上游 WMS 判定失效、改用自有向量資料顯示的圖層 ID（見 wmsHealth.ts）。 */
+  wmsFallbackLayerIds?: ReadonlySet<string>;
 };
 
 /** 以 MapLibre 自己的 isSourceLoaded() 對帳載入狀態（事件漏接時的保底）。 */
@@ -147,9 +149,48 @@ function syncDistrictBoundary(instance: MapLibreMap, ctx: OverlaySyncContext): v
 }
 
 /** 1. WMS 疊圖（活動斷層、斷層敏感區、土壤液化）。 */
-function syncWmsLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry): void {
+/** WMS 降級備援圖層（自有 GeoJSON）的 source／layer ID；source 刻意不用 `src-<layerId>`，避免與光柵 source 衝突。 */
+function fallbackIds(layerId: string) {
+  return { sourceId: `src-${layerId}-fallback`, fillId: `overlay-${layerId}-fallback-fill` };
+}
+
+/**
+ * WMS 失效時的備援：以 scoringDataUrl 的自有 GeoJSON 畫面圖層，顏色對應圖例（高紅／中黃／低綠，none 不畫）。
+ * active＝目前應顯示備援；其餘情況只負責隱藏已建立的備援圖層。資料在首次需要時才載入。
+ */
+function syncWmsFallbackLayer(
+  instance: MapLibreMap,
+  ctx: OverlaySyncContext,
+  layer: LayerEntry,
+  active: boolean,
+): void {
+  const { sourceId, fillId } = fallbackIds(layer.id);
+  const url = typeof layer.scoringDataUrl === 'string' ? layer.scoringDataUrl : null;
+  const visible = active && Boolean(url) && ctx.enabledLayerIds.has(layer.id);
+  const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
+
+  if (visible && url && !instance.getSource(sourceId)) {
+    instance.addSource(sourceId, { type: 'geojson', data: new URL(url, window.location.origin).href });
+    instance.addLayer({
+      id: fillId,
+      type: 'fill',
+      source: sourceId,
+      paint: {
+        'fill-color': ['match', ['get', 'level'], 'high', '#e53935', 'medium', '#fdd835', 'low', '#43a047', '#000000'],
+        'fill-opacity': ['match', ['get', 'level'], 'high', opacity, 'medium', opacity, 'low', opacity, 0],
+      },
+    });
+  }
+  if (instance.getLayer(fillId)) {
+    instance.setLayoutProperty(fillId, 'visibility', visible ? 'visible' : 'none');
+    instance.setPaintProperty(fillId, 'fill-opacity', ['match', ['get', 'level'], 'high', opacity, 'medium', opacity, 'low', opacity, 0]);
+  }
+}
+
+/** suppressed＝改走備援，光柵層一律視為關閉（隱藏、不再請求圖磚）。 */
+function syncWmsLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: LayerEntry, suppressed = false): void {
   if (!layer.dataUrl) return;
-  const enabled = ctx.enabledLayerIds.has(layer.id);
+  const enabled = ctx.enabledLayerIds.has(layer.id) && !suppressed;
   const opacity = ctx.opacities[layer.id] ?? defaultOpacityFor(layer.id);
   const sourceId = `src-${layer.id}`;
   const mapLayerId = `overlay-${layer.id}`;
@@ -474,6 +515,7 @@ function maintainZOrder(instance: MapLibreMap, manifestLayers: LayerEntry[]): vo
     else if (key === 'focus-circles') orderedIds.push('overlay-focus-circles-fill', 'overlay-focus-circles-line', 'overlay-focus-circles-label');
     else if (key === 'price-points-clusters') orderedIds.push('overlay-price-points-clusters', 'overlay-price-points-cluster-count', 'overlay-price-points-unclustered');
     else if (key === 'price-points-icons') orderedIds.push('overlay-price-points-hover-ring', 'overlay-price-points-icons', 'overlay-price-points-icon-hover');
+    else if (key === 'soil-liquefaction') orderedIds.push('overlay-soil-liquefaction', 'overlay-soil-liquefaction-fallback-fill');
     else orderedIds.push(`overlay-${key}`);
   }
   for (const mapLayerId of orderedIds) {
@@ -493,7 +535,9 @@ export function syncOverlayLayers(instance: MapLibreMap, ctx: OverlaySyncContext
     if (layer.id === 'basemap' || layer.id === 'district-boundary' || layer.id === 'address-search' || layer.id === 'price-points' || layer.id === 'district-score') continue;
     // 1. WMS 疊圖（活動斷層、斷層敏感區、土壤液化）
     if (layer.serviceType === 'wms' && layer.dataUrl) {
-      syncWmsLayer(instance, ctx, layer);
+      const useFallback = Boolean(ctx.wmsFallbackLayerIds?.has(layer.id)) && typeof layer.scoringDataUrl === 'string';
+      syncWmsLayer(instance, ctx, layer, useFallback);
+      if (typeof layer.scoringDataUrl === 'string') syncWmsFallbackLayer(instance, ctx, layer, useFallback);
       continue;
     }
     // 2. 淹水潛勢（依降雨情境切換靜態 GeoJSON）

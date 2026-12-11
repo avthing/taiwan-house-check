@@ -61,6 +61,8 @@ export type LayerPanelProps = {
   onNimbyFilterChange?: (next: NimbyDisplayFilterState) => void;
   /** 各圖層即時載入狀態（loading＝列內 spinner、error＝失敗提示＋重試）；未傳入時不顯示。 */
   layerLoadStates?: Readonly<Record<string, LayerLoadStatus>>;
+  /** 圖層列下方的狀態提示（例如上游失效改用備援資料）；只在該圖層啟用時顯示。 */
+  layerNotices?: Readonly<Record<string, string>>;
   onRetryLayer?: (layerId: string) => void;
   onToggleLayer: (layerId: string) => void;
   onTogglePriceFill: () => void;
@@ -141,6 +143,7 @@ export function LayerPanel({
   nimbyFilter = createDefaultNimbyDisplayFilter(),
   onNimbyFilterChange,
   layerLoadStates,
+  layerNotices,
   onRetryLayer,
   onToggleLayer,
   onTogglePriceFill,
@@ -487,6 +490,12 @@ export function LayerPanel({
             說明
           </button>
         </div>
+
+        {checked && layerNotices?.[layer.id] && (
+          <p className={styles.layerFallbackNote} role="status">
+            {layerNotices[layer.id]}
+          </p>
+        )}
 
         {loadStatus === 'error' && (
           <p className={styles.layerLoadError} role="alert">

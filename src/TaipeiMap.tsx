@@ -70,6 +70,7 @@ import type { DistrictPriceSummary } from './LayerPanel';
 import { loadingLayerIds, reduceLayerLoadSignal, sourceIdForLayerId } from './layerLoading';
 import type { LayerLoadStateMap } from './layerLoading';
 import { syncOverlayLayers } from './overlayLayers';
+import { useWmsFallbackLayerIds } from './wmsHealth';
 import { computeDistrictPriceTiers } from './districtPriceTiers';
 import { getLayerDisplayName } from './layerTypes';
 import type { LayerEntry, LayerManifest } from './layerTypes';
@@ -1437,6 +1438,16 @@ export function TaipeiMap() {
     );
   }, [basemapUrl]);
 
+  // 上游 WMS 失效（回全透明圖）時，有自有向量資料的圖層改用備援顯示，恢復後自動接回。
+  const wmsFallbackLayerIds = useWmsFallbackLayerIds(manifestLayers, enabledLayerIds);
+  const layerNotices = useMemo(() => {
+    const notices: Record<string, string> = {};
+    for (const id of wmsFallbackLayerIds) {
+      notices[id] = '地調所即時圖層目前沒有資料，已改顯示本站離線資料（2021 版），上游恢復後會自動切回。';
+    }
+    return notices;
+  }, [wmsFallbackLayerIds]);
+
   // 同步地圖上的疊加圖層（區界、高亮、實價淡色著色、WMS、淹水、POI）見 src/overlayLayers.ts。
   useEffect(() => {
     const instance = map.current;
@@ -1458,8 +1469,9 @@ export function TaipeiMap() {
       locationModeArmed: locationModeArmedRef,
       markLayerLoading,
       clearLayerLoad,
+      wmsFallbackLayerIds,
     });
-  }, [manifestLayers, enabledLayerIds, showPriceFill, districtPriceTiers, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick, layerRetryTick, markLayerLoading, clearLayerLoad]);
+  }, [manifestLayers, enabledLayerIds, showPriceFill, districtPriceTiers, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick, layerRetryTick, markLayerLoading, clearLayerLoad, wmsFallbackLayerIds]);
 
   // 滑鼠移到行政區卡片時，以 filter 高亮該區輪廓（不重畫整張地圖）
   useEffect(() => {
@@ -2111,6 +2123,7 @@ export function TaipeiMap() {
               nimbyFilter={nimbyDisplayFilter}
               onNimbyFilterChange={handleNimbyDisplayFilterChange}
               layerLoadStates={layerLoadStates}
+              layerNotices={layerNotices}
               onRetryLayer={handleRetryLayer}
               onToggleLayer={handleToggleLayer}
               onTogglePriceFill={() => {
