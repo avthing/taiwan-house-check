@@ -1,3 +1,4 @@
+import { pngVisibility } from './png-visibility';
 import { GSMMA_WMS_UPSTREAM } from './wms-proxy';
 import type { UpstreamFetcher, WmsCacheStore } from './wms-proxy';
 
@@ -31,58 +32,14 @@ export const WMS_HEALTH_CANARIES: Record<string, { layer: string; bbox: string }
 export const WMS_HEALTH_TTL_SECONDS = 300;
 
 const WMS_HEALTH_FETCH_TIMEOUT_MS = 8_000;
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** 非 RGBA8 的 PNG 無法逐位元判斷時，改以檔案大小判斷（全透明 512px 約 1.1KB）。 */
 const BLANK_SIZE_FALLBACK_BYTES = 2048;
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-/** PNG 是否含任何可見內容；全透明（解壓後除濾波位元組外全為 0）回傳 false。 */
+/** PNG 是否含任何可見內容；全透明或不是有效 PNG 回傳 false。 */
 export async function pngHasVisiblePixels(bytes: Uint8Array): Promise<boolean> {
-  if (bytes.length < 33 || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) return false;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let width = 0;
-  let bitDepth = 0;
-  let colorType = 0;
-  const idat: Uint8Array[] = [];
-  let offset = 8;
-  while (offset + 8 <= bytes.length) {
-    const length = view.getUint32(offset);
-    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
-    const body = bytes.subarray(offset + 8, offset + 8 + length);
-    if (type === 'IHDR') {
-      width = view.getUint32(offset + 8);
-      bitDepth = bytes[offset + 8 + 8];
-      colorType = bytes[offset + 8 + 9];
-    } else if (type === 'IDAT') {
-      idat.push(body);
-    } else if (type === 'IEND') {
-      break;
-    }
-    offset += 12 + length;
-  }
-  if (colorType !== 6 || bitDepth !== 8 || width === 0 || idat.length === 0) {
-    return bytes.length > BLANK_SIZE_FALLBACK_BYTES;
-  }
-  const merged = new Uint8Array(idat.reduce((sum, part) => sum + part.length, 0));
-  let cursor = 0;
-  for (const part of idat) {
-    merged.set(part, cursor);
-    cursor += part.length;
-  }
-  let raw: Uint8Array;
-  try {
-    raw = await inflate(merged);
-  } catch {
-    return false;
-  }
-  const stride = 1 + width * 4;
-  for (let i = 0; i < raw.length; i += 1) {
-    if (i % stride !== 0 && raw[i] !== 0) return true;
-  }
+  const result = await pngVisibility(bytes);
+  if (result === 'visible') return true;
+  if (result === 'unsupported') return bytes.length > BLANK_SIZE_FALLBACK_BYTES;
   return false;
 }
 
