@@ -25,6 +25,8 @@ import { SCORE_THRESHOLD_VERSION } from './scoreThresholds';
 import type { BuildingLivabilityScore } from './livabilityScore';
 import { Inspector } from './Inspector';
 import { SettingsPanel } from './SettingsPanel';
+import { FeedbackPanel } from './FeedbackPanel';
+import type { FeedbackPageInfo } from './FeedbackPanel';
 import { TopBar } from './TopBar';
 import { Workspace } from './Workspace';
 import type { WorkspaceTab } from './Workspace';
@@ -338,6 +340,7 @@ export function TaipeiMap() {
   // 評分偏好：四面向權重（設定頁滑桿，2026-12-10 自檢視面板移入；預設 30／25／15／10）
   const livabilityWeights = useMapStore((s) => s.livabilityWeights);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
   const trackedLayerIds = useMemo(
@@ -1998,6 +2001,7 @@ export function TaipeiMap() {
           cityId={cityId}
           onCityChange={handleCityChange}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
           mode={mode}
           onModeChange={(next) => mapStore.getState().setMode(next)}
           addressSearchSlot={(
@@ -2311,6 +2315,25 @@ export function TaipeiMap() {
         livabilityWeights={livabilityWeights}
         onLivabilityWeightsChange={(next) => mapStore.getState().setLivabilityWeights(next)}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <FeedbackPanel
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        getPageInfo={(): FeedbackPageInfo => ({
+          url: window.location.href,
+          city: `${activeCity.name}（${cityId}）`,
+          mode: mode === 'novice' ? '新手' : '專家',
+          center: `${camera.lng.toFixed(5)}, ${camera.lat.toFixed(5)}, zoom ${camera.zoom.toFixed(1)}`,
+          layers: [...enabledLayerIds],
+          selection: selectedBuilding
+            ? `${selectedBuilding.address}（${selectedBuilding.district}，id ${selectedBuilding.id}）`
+            : locationPoint
+              ? `${locationPoint.label}（${locationPoint.lng.toFixed(5)}, ${locationPoint.lat.toFixed(5)}）`
+              : undefined,
+          viewport: `${window.innerWidth}×${window.innerHeight}`,
+          userAgent: window.navigator.userAgent,
+        })}
       />
     </div>
   );

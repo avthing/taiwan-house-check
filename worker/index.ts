@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import release from '../release.json';
 import { evaluateFreeQuota, readFreeQuotaEvidence } from './free-quota';
+import { handleFeedback } from './feedback';
+import type { FeedbackEnv } from './feedback';
 import { releaseIdSchema, validateManifest } from './manifest';
 import {
   applyPmtilesCorsHeaders,
@@ -18,7 +20,7 @@ export type Bindings = {
   FREE_QUOTA_EVIDENCE?: string;
   WMS_FETCH?: UpstreamFetcher;
   WMS_CACHE?: WmsCacheStore | null;
-};
+} & FeedbackEnv;
 
 function resolveAssets(env: Bindings | undefined): AssetsFetcher | null {
   if (!env?.ASSETS) return null;
@@ -55,6 +57,9 @@ export function createWorker(reference: unknown) {
   const app = new Hono<{ Bindings: Bindings }>();
 
   app.get('/api/health', (c) => c.json({ status: 'ok' }));
+
+  // 回饋表單：Turnstile 驗證後開 GitHub issue（見 worker/feedback.ts）。
+  app.post('/api/feedback', (c) => handleFeedback(c.req.raw, c.env));
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');

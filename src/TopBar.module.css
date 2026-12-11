@@ -91,6 +91,34 @@
   outline-offset: -2px;
 }
 
+.feedbackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  height: 2.1rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.feedbackBtn:hover {
+  background: var(--surface-muted);
+  color: var(--accent);
+}
+
+.feedbackBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .gearBtn {
   display: inline-flex;
   align-items: center;

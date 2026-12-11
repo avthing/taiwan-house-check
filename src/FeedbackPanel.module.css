@@ -1,0 +1,227 @@
+/**
+ * FeedbackPanel：意見回饋 modal（2026-12-11 新增）。
+ * A 測繪圖紙風：暖紙底、靛藍主色、陶紅錯誤色、面板 6px／控制項 4px 圓角、無陰影。
+ * 文案與欄位以國中生能懂為準：類型三選一、文字、選填聯絡方式。
+ */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4.5rem 1rem 1rem;
+  background: rgba(28, 31, 36, 0.42);
+}
+
+.panel {
+  width: min(28rem, 100%);
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  padding: 1rem 1.1rem 1.1rem;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.closeBtn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.35rem 0.45rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--surface-muted);
+}
+
+.closeBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.intro {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.typeGroup {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.typeOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.typeOption {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  cursor: pointer;
+}
+
+.typeOptionActive {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.typeOption input {
+  accent-color: var(--accent);
+}
+
+.typeOptionLabel {
+  font-weight: 700;
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.typeOptionHint {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.field {
+  display: block;
+}
+
+.textarea,
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: inherit;
+  font: inherit;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  padding: 0.55rem 0.7rem;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 6rem;
+}
+
+.textarea:focus-visible,
+.input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Honeypot：視覺隱藏且不佔版面，真人不會填。 */
+.honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.turnstileHost {
+  min-height: 65px;
+}
+
+.submitBtn {
+  align-self: stretch;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  padding: 0.65rem 1rem;
+  cursor: pointer;
+}
+
+.submitBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.submitBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: -0.4rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.errorText {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--status-danger);
+}
+
+.successBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.successTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.successText {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.successText a {
+  color: var(--accent);
+  font-weight: 600;
+}
