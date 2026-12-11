@@ -28,6 +28,9 @@ import { SettingsPanel } from './SettingsPanel';
 import { FeedbackPanel } from './FeedbackPanel';
 import type { FeedbackPageInfo } from './FeedbackPanel';
 import { TopBar } from './TopBar';
+import { GuideTour } from './GuideTour';
+import { GUIDE_IDLE, advanceGuide, endGuide, startGuide } from './guideTour';
+import type { GuideState, GuideStepId } from './guideTour';
 import { Workspace } from './Workspace';
 import type { WorkspaceTab } from './Workspace';
 import {
@@ -341,6 +344,30 @@ export function TaipeiMap() {
   const livabilityWeights = useMapStore((s) => s.livabilityWeights);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // 問號互動引導（2026-12-11）：點問號才開始，每步等使用者實際操作才推進。
+  const [guideState, setGuideState] = useState<GuideState>(GUIDE_IDLE);
+  const guideSignals = {
+    selectedBuildingId: selectedBuilding?.id ?? null,
+    enabledLayerIds,
+    finderStatus,
+  };
+  useEffect(() => {
+    setGuideState((prev) => advanceGuide(prev, guideSignals));
+    // guideSignals 每次 render 都是新物件，改以三個訊號本身為相依。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBuilding?.id, enabledLayerIds, finderStatus]);
+  function handleGuideStepEnter(stepId: GuideStepId) {
+    // 幫使用者把工作區切到該步要操作的分頁（只切換畫面，不代替操作）。
+    if (stepId === 'layer') {
+      handleWorkspaceOpenChange(true);
+      if (mode === 'novice') handleNoviceAdvancedChange(true);
+      setWorkspaceTab('layers');
+    } else if (stepId === 'finder') {
+      handleWorkspaceOpenChange(true);
+      if (mode === 'novice') handleNoviceAdvancedChange(true);
+      setWorkspaceTab('finder');
+    }
+  }
 
   /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
   const trackedLayerIds = useMemo(
@@ -2002,6 +2029,7 @@ export function TaipeiMap() {
           onCityChange={handleCityChange}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenFeedback={() => setFeedbackOpen(true)}
+          onOpenGuide={() => setGuideState(startGuide(guideSignals))}
           mode={mode}
           onModeChange={(next) => mapStore.getState().setMode(next)}
           addressSearchSlot={(
@@ -2334,6 +2362,11 @@ export function TaipeiMap() {
           viewport: `${window.innerWidth}×${window.innerHeight}`,
           userAgent: window.navigator.userAgent,
         })}
+      />
+      <GuideTour
+        state={guideState}
+        onEnd={() => setGuideState(endGuide())}
+        onStepEnter={handleGuideStepEnter}
       />
     </div>
   );

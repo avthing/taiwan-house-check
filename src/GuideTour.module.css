@@ -1,0 +1,110 @@
+/* 問號引導提示卡：A 測繪圖紙風，左下固定、不遮擋操作區。 */
+
+.card {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: var(--z-modal, 60);
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0.9rem 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  background: transparent;
+}
+
+.dotActive {
+  background: var(--accent);
+}
+
+.dotDone {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.progressText {
+  margin-left: 0.35rem;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.skipBtn,
+.primaryBtn {
+  padding: 0.4rem 0.85rem;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skipBtn {
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.skipBtn:hover {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+
+.primaryBtn {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.skipBtn:focus-visible,
+.primaryBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 899px) {
+  .card {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    width: auto;
+    padding: 0.75rem 0.9rem;
+  }
+}
