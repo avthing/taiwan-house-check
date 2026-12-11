@@ -1,3 +1,5 @@
+import { pngVisibility } from './png-visibility';
+
 /** 經濟部地質調查及礦業管理中心（地調所）公開 WMS 固定端點。 */
 export const GSMMA_WMS_UPSTREAM = 'https://geomap.gsmma.gov.tw/mapguide/mapagent/mapagent.fcgi';
 
@@ -35,6 +37,28 @@ export type WmsCacheStore = {
 
 /** WMS 圖磚快取 TTL（24 小時）。 */
 export const WMS_CACHE_TTL_SECONDS = 86_400;
+
+/**
+ * 全透明圖磚的快取 TTL（10 分鐘）。
+ * 上游圖層失效時會回 200＋全透明圖；若與正常圖磚一樣快取 24 小時，上游恢復後
+ * 邊緣與瀏覽器仍會吐出舊的空白圖長達一天。範圍外（山區）的空白圖磚本來就常見，
+ * 縮短 TTL 只多幾次上游請求，代價可接受。
+ */
+export const WMS_BLANK_CACHE_TTL_SECONDS = 600;
+
+/** 只對小檔案解碼判斷是否全透明（512px 全透明約 1.1KB），避免在 Worker 內解壓大圖耗 CPU。 */
+const BLANK_CHECK_MAX_BYTES = 4096;
+
+async function cacheTtlFor(bytes: ArrayBuffer): Promise<number> {
+  if (bytes.byteLength > BLANK_CHECK_MAX_BYTES) return WMS_CACHE_TTL_SECONDS;
+  try {
+    return (await pngVisibility(new Uint8Array(bytes))) === 'blank'
+      ? WMS_BLANK_CACHE_TTL_SECONDS
+      : WMS_CACHE_TTL_SECONDS;
+  } catch {
+    return WMS_CACHE_TTL_SECONDS;
+  }
+}
 
 function resolveDefaultWmsCache(): WmsCacheStore | null {
   const g = globalThis as unknown as { caches?: { default?: WmsCacheStore } };
@@ -180,7 +204,8 @@ export async function proxyGsmmaWms(
       const cached = await cache.match(cacheKey);
       if (cached) {
         const hitHeaders = new Headers(cached.headers);
-        hitHeaders.set('Cache-Control', `public, max-age=${WMS_CACHE_TTL_SECONDS}`);
+        // 沿用寫入時決定的 Cache-Control（全透明圖磚為短 TTL），不可再覆寫成 24 小時。
+        if (!hitHeaders.has('Cache-Control')) hitHeaders.set('Cache-Control', `public, max-age=${WMS_CACHE_TTL_SECONDS}`);
         hitHeaders.set('X-Content-Type-Options', 'nosniff');
         hitHeaders.set('X-Wms-Cache', 'HIT');
         return new Response(cached.body, {
@@ -210,9 +235,10 @@ export async function proxyGsmmaWms(
   }
 
   const bodyBytes = await upstreamResponse.arrayBuffer();
+  const ttl = await cacheTtlFor(bodyBytes);
   const baseHeaders = {
     'Content-Type': 'image/png',
-    'Cache-Control': `public, max-age=${WMS_CACHE_TTL_SECONDS}`,
+    'Cache-Control': `public, max-age=${ttl}`,
     'X-Content-Type-Options': 'nosniff',
   };
 
