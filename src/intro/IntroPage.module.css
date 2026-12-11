@@ -1,0 +1,327 @@
+/* 封面介紹頁：A 測繪圖紙風放大版。暖紙底、靛藍、陶紅點綴，
+   細線與格紙紋理取代漸層與發光；數字 tabular-nums。 */
+
+.page {
+  position: relative;
+  min-height: 100vh;
+  background: #f7f6f2;
+  color: #1c1f24;
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  overflow-x: clip;
+}
+
+.canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.paperGrid {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(30, 58, 95, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 58, 95, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+.header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem clamp(1rem, 5vw, 3.5rem);
+  border-bottom: 1px solid #e2e0d8;
+  background: rgba(247, 246, 242, 0.82);
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+}
+
+.headerCta {
+  padding: 0.45rem 1rem;
+  border: 1px solid #1e3a5f;
+  border-radius: 4px;
+  color: #1e3a5f;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.headerCta:hover {
+  background: #1e3a5f;
+  color: #f7f6f2;
+}
+
+.main {
+  position: relative;
+  z-index: 1;
+}
+
+.hero {
+  min-height: calc(100vh - 65px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(2.5rem, 8vh, 5rem) clamp(1rem, 5vw, 3.5rem);
+  max-width: 72rem;
+}
+
+.eyebrow {
+  margin: 0 0 1rem;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.8rem;
+  letter-spacing: 0.32em;
+  color: #c2412d;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: clamp(2.6rem, 8vw, 5.2rem);
+  line-height: 1.12;
+  font-weight: 700;
+  color: #1e3a5f;
+}
+
+.heroLead {
+  margin: 1.5rem 0 0;
+  text-shadow: 0 0 14px #f7f6f2, 0 0 6px #f7f6f2, 0 0 3px #f7f6f2;
+  max-width: 36rem;
+  font-size: clamp(1rem, 2.2vw, 1.15rem);
+  line-height: 1.85;
+  color: #3c4148;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.primaryCta {
+  display: inline-block;
+  padding: 0.8rem 1.7rem;
+  border: 1px solid #c2412d;
+  border-radius: 4px;
+  background: #c2412d;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.primaryCta:hover {
+  background: #a83724;
+}
+
+.ghostCta {
+  display: inline-block;
+  padding: 0.8rem 1.4rem;
+  border: 1px solid #1e3a5f;
+  border-radius: 4px;
+  color: #1e3a5f;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  background: rgba(247, 246, 242, 0.75);
+}
+
+.ghostCta:hover {
+  background: #1e3a5f;
+  color: #f7f6f2;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(1.25rem, 4vw, 3rem);
+  margin: clamp(2.5rem, 7vh, 4.5rem) 0 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid #d8d4c8;
+}
+
+.stat {
+  margin: 0;
+}
+
+.statValue {
+  font-family: "IBM Plex Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.5rem, 3.4vw, 2.1rem);
+  font-weight: 500;
+  color: #1e3a5f;
+}
+
+.statLabel {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: #6b6f76;
+}
+
+.section {
+  padding: clamp(3.5rem, 10vh, 6.5rem) clamp(1rem, 5vw, 3.5rem);
+  max-width: 72rem;
+}
+
+/* 生活圈四站：每站約一個畫面高，與場景關鍵幀均分進度對齊，
+   相機飛到該區時內容正好在畫面中央。 */
+.stop {
+  min-height: 95vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.sectionEyebrow {
+  margin: 0 0 0.6rem;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.78rem;
+  letter-spacing: 0.28em;
+  color: #c2412d;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: clamp(1.7rem, 4.4vw, 2.6rem);
+  line-height: 1.3;
+  color: #1e3a5f;
+}
+
+.sectionLead {
+  margin: 1rem 0 0;
+  text-shadow: 0 0 14px #f7f6f2, 0 0 6px #f7f6f2, 0 0 3px #f7f6f2;
+  max-width: 40rem;
+  line-height: 1.85;
+  color: #3c4148;
+}
+
+.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.card {
+  padding: 1.25rem;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e2e0d8;
+  border-top: 3px solid #1e3a5f;
+  border-radius: 6px;
+}
+
+.cardTitle {
+  margin: 0 0 0.5rem;
+  font-size: 1.02rem;
+  color: #1c1f24;
+}
+
+.cardBody {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.8;
+  color: #3c4148;
+}
+
+.stepNo {
+  margin: 0 0 0.6rem;
+  font-family: "IBM Plex Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.4rem;
+  color: #c2412d;
+}
+
+.factorList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.factor {
+  padding: 1.25rem;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e2e0d8;
+  border-radius: 6px;
+}
+
+.factorHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.factorShare {
+  font-family: "IBM Plex Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15rem;
+  color: #1e3a5f;
+}
+
+.factorBar {
+  height: 6px;
+  margin: 0.4rem 0 0.8rem;
+  background: #1e3a5f;
+  border-radius: 2px;
+}
+
+.note {
+  margin: 1.75rem 0 0;
+  text-shadow: 0 0 14px #f7f6f2, 0 0 6px #f7f6f2, 0 0 3px #f7f6f2;
+  max-width: 42rem;
+  padding-left: 1rem;
+  border-left: 3px solid #c2412d;
+  line-height: 1.85;
+  color: #3c4148;
+}
+
+.finalCta {
+  margin-top: clamp(3rem, 8vh, 5rem);
+  padding-top: clamp(2rem, 6vh, 3.5rem);
+  border-top: 1px solid #d8d4c8;
+}
+
+.finalCta .primaryCta {
+  margin-top: 2rem;
+}
+
+.footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  justify-content: space-between;
+  padding: 1.25rem clamp(1rem, 5vw, 3.5rem);
+  border-top: 1px solid #e2e0d8;
+  background: rgba(247, 246, 242, 0.85);
+  font-size: 0.85rem;
+  color: #6b6f76;
+}
+
+@media (max-width: 899px) {
+  .hero {
+    min-height: auto;
+    padding-top: 3rem;
+  }
+
+  /* 手機內容較長，四站不強制等高，避免大段空白；相機仍依序飛。 */
+  .stop {
+    min-height: auto;
+  }
+
+  .stats {
+    gap: 1.25rem 2rem;
+  }
+}

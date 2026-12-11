@@ -22,8 +22,24 @@ export type Bindings = {
   WMS_CACHE?: WmsCacheStore | null;
 } & FeedbackEnv;
 
-function resolveAssets(env: Bindings | undefined): AssetsFetcher | null {
-  if (!env?.ASSETS) return null;
+/**
+ * 地圖 URL codec 參數（與 src/store/urlCodec.ts 的 encode/decode 清單一致）。
+ * 根目錄帶任一參數視為舊地圖分享連結，直達地圖且參數原樣保留；
+ * 無參數（或只有 utm 等非地圖參數）則預設顯示介紹頁
+ * （Barry 2026-12-11 23:15 拍板 A）。
+ */
+export const MAP_URL_PARAMS: readonly string[] = [
+  'v', 'city', 'mode', 'c', 'layers', 'fill', 'pm', 'op', 'sc',
+  'pfBasis', 'pfMin', 'pfMax', 'pfCats',
+  'sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfScore', 'sf921', 'sfMgmt',
+  'nimby', 'temple', 'national',
+];
+
+export function hasMapUrlParams(searchParams: URLSearchParams): boolean {
+  return MAP_URL_PARAMS.some((key) => searchParams.has(key));
+}
+
+function resolveAssets(env: Bindings | undefined): AssetsFetcher | null {  if (!env?.ASSETS) return null;
   // 本機開發未設定 FREE_QUOTA_EVIDENCE 時直接放行；有提供時才套用既有檢核。
   if (env.FREE_QUOTA_EVIDENCE !== undefined) {
     const quota = evaluateFreeQuota(readFreeQuotaEvidence(env.FREE_QUOTA_EVIDENCE));
@@ -60,6 +76,22 @@ export function createWorker(reference: unknown) {
 
   // 回饋表單：Turnstile 驗證後開 GitHub issue（見 worker/feedback.ts）。
   app.post('/api/feedback', (c) => handleFeedback(c.req.raw, c.env));
+
+  // 頁面路由（Barry 2026-12-11 23:15 拍板 A）：根目錄預設介紹頁，
+  // 帶地圖參數的舊連結直達地圖（不轉址、參數原樣保留）；
+  // /map 為地圖乾淨路徑，/intro 為介紹頁乾淨路徑。
+  // HTML 一律向 ASSETS 取既有建置檔（地圖取 '/' 的 index、介紹取 intro.html），
+  // 不經 free-quota 檢核（那是圖資閘門，頁面本身照常提供）。
+  async function servePage(c: Context<{ Bindings: Bindings }>, assetPath: '/' | '/intro.html') {
+    const assets = c.env?.ASSETS;
+    if (!assets) return c.notFound();
+    return assets.fetch(new Request(`https://assets.local${assetPath}`, { method: c.req.method }));
+  }
+
+  app.on(['GET', 'HEAD'], '/', (c) =>
+    servePage(c, hasMapUrlParams(new URL(c.req.url).searchParams) ? '/' : '/intro.html'));
+  app.on(['GET', 'HEAD'], ['/map', '/map/'], (c) => servePage(c, '/'));
+  app.on(['GET', 'HEAD'], ['/intro', '/intro/'], (c) => servePage(c, '/intro.html'));
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');

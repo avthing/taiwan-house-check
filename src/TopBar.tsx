@@ -9,6 +9,8 @@ export type TopBarProps = {
   onOpenSettings: () => void;
   /** 開啟意見回饋表單（新手／專家模式都顯示）。 */
   onOpenFeedback: () => void;
+  /** 開啟問號互動引導（新手／專家模式都顯示，點了才開始）。 */
+  onOpenGuide: () => void;
   /** 地址搜尋插槽（放頂部指令列中央，/ 快捷鍵由 AddressSearch 提供）。 */
   addressSearchSlot: ReactNode;
   /** 介面模式與切換（雙模式第一批）：新手簡潔版／專家完整版。 */
@@ -17,10 +19,14 @@ export type TopBarProps = {
 };
 
 /** 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋＋城市切換＋模式切換＋回饋＋設定。 */
-export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, addressSearchSlot, mode, onModeChange }: TopBarProps) {
+export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, onOpenGuide, addressSearchSlot, mode, onModeChange }: TopBarProps) {
   return (
     <header className={styles.topBar}>
-      <h1 className={styles.brand}>台灣買房環境查詢地圖</h1>
+      <h1 className={styles.brand}>
+        <a className={styles.brandLink} href="/intro" aria-label="回網站介紹頁" title="回網站介紹頁">
+          台灣買房環境查詢地圖
+        </a>
+      </h1>
       <div className={styles.searchSlot}>{addressSearchSlot}</div>
       <div className={styles.citySwitcher}>
         <select
@@ -73,6 +79,32 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, a
           />
         </svg>
         回饋
+      </button>
+      <a
+        className={styles.introLink}
+        href="/intro"
+        aria-label="網站介紹"
+        title="網站介紹"
+      >
+        介紹
+      </a>
+      <button
+        type="button"
+        className={styles.guideBtn}
+        aria-label="新手引導"
+        title="新手引導"
+        onClick={onOpenGuide}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+          <path
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            d="M9.2 9a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1-1.5 2.1"
+          />
+          <circle cx="12" cy="17.4" r="1.15" fill="currentColor" />
+        </svg>
       </button>
       <button
         type="button"
