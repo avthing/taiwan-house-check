@@ -1,12 +1,13 @@
 /**
  * 左側「搜尋與篩選」面板的建物篩選（2026-12-09 Barry 拍板，純前端）：
  * - 房價：單價（萬／坪）與總價（萬）上下限同時生效（AND，交易層級比對，比照 priceFilter 慣例）。
- * - 環境評分：總分下限；分數採「目前顯示中的版本」——跟隨設定頁寺廟開關
- *   （開啟時用 scoreWithTemple，未開啟用 score），不寫死單一版本。
+ * - 環境評分：總分下限；以縣市分數為主（2026-12-11 雙分數拍板），
+ *   跟隨設定頁寺廟開關；基隆或舊資料包 fallback 全國分數。
  * - 建物條件：921 後建築（建築完成年月在 1999-09-21 之後）、有管理組織。
  * 篩選只影響逐棟成交點的顯示與筆數，不改任何評分計算；狀態存 localStorage。
  */
 import type { BuildingPointFeature, BuildingPointProperties } from './buildingPointsTypes';
+import { primaryScoreTotal } from './livabilityScore';
 
 export type BuildingSearchFilterState = {
   unitMin: number | null;
@@ -74,17 +75,18 @@ export function isPost921Built(builtYearMonth: string | null | undefined): boole
   return rocYear * 100 + month > 8809;
 }
 
-/** 目前顯示中的總分（跟隨寺廟計分開關）；無評分資料回傳 null。 */
+/**
+ * 篩選用總分：縣市分數為主（跟隨寺廟計分開關；基隆／舊包 fallback 全國分數）。
+ * 無評分資料回傳 null。
+ */
 export function displayedBuildingScore(
   props: BuildingPointProperties,
   includeTempleNimby: boolean,
+  cityId?: string | null,
 ): number | null {
   const livability = props.livability;
   if (!livability) return null;
-  if (includeTempleNimby && typeof livability.scoreWithTemple === 'number') {
-    return livability.scoreWithTemple;
-  }
-  return livability.score;
+  return primaryScoreTotal(livability, { cityId, includeTemple: includeTempleNimby });
 }
 
 export type SearchFilterResult = {
@@ -102,7 +104,7 @@ export type SearchFilterResult = {
 export function applyBuildingSearchFilter(
   features: readonly BuildingPointFeature[],
   filter: BuildingSearchFilterState,
-  options: { includeTempleNimby: boolean },
+  options: { includeTempleNimby: boolean; cityId?: string | null },
 ): SearchFilterResult {
   if (!isSearchFilterActive(filter)) {
     let txTotal = 0;
@@ -118,7 +120,7 @@ export function applyBuildingSearchFilter(
     const props = f.properties;
 
     if (filter.minScore !== null) {
-      const score = displayedBuildingScore(props, options.includeTempleNimby);
+      const score = displayedBuildingScore(props, options.includeTempleNimby, options.cityId);
       if (score === null || score < filter.minScore) continue;
     }
     if (filter.post921Only && !isPost921Built(props.builtYearMonth)) continue;

@@ -9,9 +9,10 @@ import type {
   BuildingCategory,
   BuildingPointFeature,
   BuildingPointProperties,
+  BuildingPriceTiers,
   PriceDisplayMode,
 } from './buildingPointsTypes';
-import { applyTempleNimbyPreference, formatLivabilityTooltipSummary } from './livabilityScore';
+import { formatLivabilityTooltipSummary, resolveScoreView } from './livabilityScore';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -74,11 +75,15 @@ export function createBuildingMarkerElement(
   callbacks: {
     showScore?: boolean;
     includeTempleNimby?: boolean;
+    cityId?: string | null;
+    showNationalScore?: boolean;
+    /** 目前城市建物單價在地化級距（與圖例同源）；未提供時退回預設切點。 */
+    priceTiers?: BuildingPriceTiers | null;
     onClick: (props: BuildingPointProperties) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
   const props = feature.properties;
-  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null);
+  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null, callbacks.priceTiers);
   const category = props.buildingCategory ?? 'other';
   const catInfo = BUILDING_CATEGORY_MAP[category] ?? BUILDING_CATEGORY_MAP.other;
   const ageTier = props.ageTier ?? 'unknown';
@@ -149,7 +154,7 @@ export function createBuildingMarkerElement(
     tooltip.append(tipSpecial);
   }
   button.append(tooltip);
-  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false, callbacks.includeTempleNimby ?? false);
+  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false, callbacks.includeTempleNimby ?? false, callbacks.cityId, callbacks.showNationalScore ?? false);
 
   wrapper.append(button);
 
@@ -183,6 +188,8 @@ export function updateBuildingMarkerTooltipScore(
   props: BuildingPointProperties,
   showScore: boolean,
   includeTempleNimby = false,
+  cityId?: string | null,
+  showNationalScore = false,
 ): void {
   const tooltip = button.querySelector<HTMLElement>('.building-marker-tooltip');
   if (!tooltip) return;
@@ -190,7 +197,11 @@ export function updateBuildingMarkerTooltipScore(
   if (existing) existing.remove();
   if (!showScore || !props.livability) return;
 
-  const summary = formatLivabilityTooltipSummary(applyTempleNimbyPreference(props.livability, includeTempleNimby));
+  const view = resolveScoreView(props.livability, { cityId, includeTemple: includeTempleNimby });
+  const summary = formatLivabilityTooltipSummary(view.primary, {
+    primaryKind: view.primaryKind,
+    nationalTotal: showNationalScore ? view.nationalTotal : null,
+  });
   const block = document.createElement('span');
   block.className = 'building-tooltip-score-block';
 
@@ -219,12 +230,16 @@ export function createBuildingPricePillElement(
   callbacks: {
     showScore?: boolean;
     includeTempleNimby?: boolean;
+    cityId?: string | null;
+    showNationalScore?: boolean;
+    /** 目前城市建物單價在地化級距（與圖例同源）；未提供時退回預設切點。 */
+    priceTiers?: BuildingPriceTiers | null;
     onClick: (props: BuildingPointProperties) => void;
     onHover?: (props: BuildingPointProperties | null) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
   const props = feature.properties;
-  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null);
+  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null, callbacks.priceTiers);
   const category = props.buildingCategory ?? 'other';
   const catInfo = BUILDING_CATEGORY_MAP[category] ?? BUILDING_CATEGORY_MAP.other;
   const ageTier = props.ageTier ?? 'unknown';
@@ -285,7 +300,7 @@ export function createBuildingPricePillElement(
     tooltip.append(tipSpecial);
   }
   button.append(tooltip);
-  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false, callbacks.includeTempleNimby ?? false);
+  updateBuildingMarkerTooltipScore(button, props, callbacks.showScore ?? false, callbacks.includeTempleNimby ?? false, callbacks.cityId, callbacks.showNationalScore ?? false);
 
   wrapper.append(button);
 
@@ -313,4 +328,16 @@ export function createBuildingPricePillElement(
   });
 
   return { wrapper, button };
+}
+
+/** 級距重算後更新既有價格標籤色階（切換城市／資料到達時由 TaipeiMap 呼叫）。 */
+export function applyBuildingMarkerTierStyle(
+  button: HTMLButtonElement,
+  props: BuildingPointProperties,
+  priceTiers: BuildingPriceTiers | null,
+): void {
+  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null, priceTiers);
+  button.style.setProperty('--bldg-bg', priceTier.bg);
+  button.style.setProperty('--bldg-border', priceTier.border);
+  button.style.setProperty('--bldg-text', priceTier.text);
 }

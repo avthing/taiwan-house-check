@@ -11,16 +11,23 @@
  * - 設施：公園／醫院／診所取逐棟量測的最近距離；學校／市場／藥局／超商
  *   無逐棟量測，改以各市 POI GeoJSON 現算最近距離（見 conditionFinderData 的格網索引）。
  * - 嫌惡排除：計分嫌惡扣分 > 0 即視為 500m 內有計分嫌惡設施（與公式同口徑）。
- * - 排序：現有環境評分總分高到低（跟隨寺廟計分偏好版本）。
+ * - 排序：單市搜尋以縣市分數、跨市搜尋以全國分數高到低（2026-12-11 雙分數拍板，
+ *   跟隨寺廟計分偏好版本；基隆／舊資料包 fallback 全國分數）。
  */
 
 import {
+  computeScoreTotalFromMeasurements,
   formatHazardSummary,
   nimbyGroupedDeduction,
   nimbyGroupedDeductionWithTemple,
   nimbyGroupDistances,
   totalHazardDeduction,
 } from './livabilityScore';
+import {
+  NATIONAL_SCORE_THRESHOLDS,
+  SCORE_THRESHOLD_VERSION,
+  getCityScoreThresholds,
+} from './scoreThresholds';
 import type { LivabilityMeasurements } from './livabilityScore';
 import { haversineMeters } from './focusMode';
 import type { LngLat } from './focusMode';
@@ -128,8 +135,12 @@ export type FinderBuilding = {
   totalPrice: number | null;
   /** 價格是否來自特殊交易（latestAny），顯示時加 ※。 */
   priceIsSpecial: boolean;
-  /** 環境評分總分（跟隨寺廟偏好版本）；無評分資料為 null（不列入結果）。 */
+  /** 主顯示總分：縣市分數（基隆／舊包 fallback 全國分數）；無評分資料為 null（不列入結果）。 */
   score: number | null;
+  /** 縣市分數（跟隨寺廟偏好）；無縣市分數或舊資料包為 null。 */
+  scoreLocal?: number | null;
+  /** 全國分數（跟隨寺廟偏好；跨市排序用）；無評分資料為 null。 */
+  scoreNational?: number | null;
   /** 交通面向分數（供選取理由）。 */
   transitPoints: number | null;
   mrtDistanceM: number | null;
@@ -167,6 +178,7 @@ export function projectFinderBuilding(
       | {
           score: number;
           scoreWithTemple?: number;
+          thresholdVersion?: string;
           measurements: LivabilityMeasurements;
           items: readonly { key: string; points: number | null }[];
         }
@@ -184,6 +196,22 @@ export function projectFinderBuilding(
       ? nimbyGroupedDeductionWithTemple(groups.standardDistanceM, groups.towerDistanceM, groups.templeDistanceM)
       : nimbyGroupedDeduction(groups.standardDistanceM, groups.towerDistanceM);
   }
+  // 雙分數：全國與縣市皆由量測即時算（跟隨寺廟偏好）；舊資料包（門檻版本不符）
+  // 縣市分數為 null，主顯示 fallback 全國分數。
+  const scoreNational = m
+    ? computeScoreTotalFromMeasurements(m, {
+      thresholds: NATIONAL_SCORE_THRESHOLDS,
+      includeTemple: includeTempleNimby,
+    })
+    : null;
+  const localThresholds = getCityScoreThresholds(input.cityId);
+  const scoreLocal = m && localThresholds
+    && input.livability?.thresholdVersion === SCORE_THRESHOLD_VERSION
+    ? computeScoreTotalFromMeasurements(m, {
+      thresholds: localThresholds,
+      includeTemple: includeTempleNimby,
+    })
+    : null;
   // 天災合計扣分由量測分項重算（與評分公式同口徑，共用上限 −20；舊版量測缺新欄位時僅淹水計分）。
   const hazardDeduction = m ? totalHazardDeduction(m.hazard) : 0;
   const hazardSummary = m ? formatHazardSummary(m.hazard) : null;
@@ -199,9 +227,9 @@ export function projectFinderBuilding(
     unitPrice: priceSource?.unitPriceWan ?? null,
     totalPrice: priceSource?.totalPriceWan ?? null,
     priceIsSpecial: input.latest === null && input.latestAny !== null,
-    score: input.livability
-      ? (includeTempleNimby ? (input.livability.scoreWithTemple ?? input.livability.score) : input.livability.score)
-      : null,
+    score: scoreLocal ?? scoreNational,
+    scoreLocal,
+    scoreNational,
     transitPoints: transitItem?.points ?? null,
     mrtDistanceM: m?.transit.mrtDistanceM ?? null,
     mrtNearestName: m?.transit.mrtNearestName ?? null,
@@ -322,10 +350,21 @@ export function matchesFinderCriteria(
   return true;
 }
 
-/** 排序：總分高到低 → 單價低到高（無單價排後）→ id（穩定）。 */
-export function compareFinderBuildings(a: FinderBuilding, b: FinderBuilding): number {
-  const scoreA = a.score ?? -1;
-  const scoreB = b.score ?? -1;
+/**
+ * 排序：總分高到低 → 單價低到高（無單價排後）→ id（穩定）。
+ * 單市搜尋以縣市分數（score 主顯示）排序；跨市搜尋改用全國分數，
+ * 避免各市相對高分混排（2026-12-11 Barry 拍板）。
+ */
+export function compareFinderBuildings(
+  a: FinderBuilding,
+  b: FinderBuilding,
+  sortKind: 'local' | 'national' = 'local',
+): number {
+  const pick = (x: FinderBuilding): number => (
+    sortKind === 'national' ? (x.scoreNational ?? x.score ?? -1) : (x.score ?? -1)
+  );
+  const scoreA = pick(a);
+  const scoreB = pick(b);
   if (scoreB !== scoreA) return scoreB - scoreA;
   const priceA = a.unitPrice ?? Number.POSITIVE_INFINITY;
   const priceB = b.unitPrice ?? Number.POSITIVE_INFINITY;
@@ -344,7 +383,8 @@ export function topFinderBuildings(
   for (const b of buildings) {
     if (matchesFinderCriteria(b, criteria, poiIndexes)) matched.push(b);
   }
-  matched.sort(compareFinderBuildings);
+  const sortKind = criteria.cities.length > 1 ? 'national' : 'local';
+  matched.sort((a, b) => compareFinderBuildings(a, b, sortKind));
   return matched.slice(0, limit);
 }
 
@@ -430,7 +470,13 @@ export function buildFinderReason(
   matchedFacilities: FinderFacilityId[],
 ): string {
   const parts: string[] = [];
-  if (b.score !== null) parts.push(`總分 ${b.score} 分`);
+  if (criteria.cities.length > 1 && b.scoreNational != null) {
+    parts.push(b.scoreLocal != null
+      ? `全國 ${b.scoreNational} 分（縣市 ${b.scoreLocal} 分）`
+      : `全國 ${b.scoreNational} 分`);
+  } else if (b.score !== null) {
+    parts.push(b.scoreLocal != null ? `縣市總分 ${b.score} 分` : `總分 ${b.score} 分`);
+  }
   if (b.transitPoints !== null) {
     const nearest =
       b.mrtDistanceM !== null

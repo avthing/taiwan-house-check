@@ -337,7 +337,7 @@ export function ConditionFinderPanel({
                     <span className={styles.resultRank} aria-hidden="true">{item.rank}</span>
                     <span className={styles.resultMain}>
                       <span className={styles.resultPlace}>
-                        {item.building.cityName}{item.building.district} · 總分 {item.building.score ?? '—'} 分
+                        {item.building.cityName}{item.building.district} · {item.building.scoreLocal != null ? '縣市總分' : '總分'} {item.building.score ?? '—'} 分{item.building.scoreLocal != null && item.building.scoreNational != null ? `（全國 ${item.building.scoreNational}）` : ''}
                       </span>
                       <span className={styles.resultAddress}>{item.building.address}</span>
                       <span className={styles.resultReason}>{item.reason}</span>

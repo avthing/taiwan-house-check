@@ -24,8 +24,8 @@ import type {
 import {
   buildLivabilityScore,
   computeLivabilityTotal,
-  railStationBonus,
 } from './livabilityScore';
+import { SCORE_THRESHOLD_VERSION } from './scoreThresholds';
 import type {
   BuildingLivabilityScore,
   LivabilityWeights,
@@ -44,6 +44,8 @@ const POI_LAYER_INPUT_KEYS = {
   'poi-fuel': 'fuel',
   'poi-nimby-facilities': 'nimbyFacilities',
   'poi-rail-stations': 'railStations',
+  'poi-transfer-stations': 'transferStations',
+  'poi-youbike': 'youbikeStations',
 } as const;
 
 type PoiInputKey = (typeof POI_LAYER_INPUT_KEYS)[keyof typeof POI_LAYER_INPUT_KEYS];
@@ -198,6 +200,8 @@ export async function collectLocationMeasureInput(
       fuel: poiData.fuel ?? EMPTY_POI_LAYER,
       nimbyFacilities: poiData.nimbyFacilities ?? EMPTY_POI_LAYER,
       railStations: poiData.railStations ?? EMPTY_POI_LAYER,
+      transferStations: poiData.transferStations ?? EMPTY_POI_LAYER,
+      youbikeStations: poiData.youbikeStations ?? EMPTY_POI_LAYER,
       transitMode: transitScoring,
       floodScenarios,
       includeFlood: floodAvailable,
@@ -228,19 +232,12 @@ export function createLocationScorer(collection: LocationMeasureCollection): Loc
     updatedAt: measurer.updatedAt,
     scoreAt: (lng, lat, weights) => {
       const measurements = measurer.measure(lng, lat);
-      const score = buildLivabilityScore(measurements, measurer.updatedAt, weights);
-      // busBonus／nimby deduction 以公式重算值回填量測紀錄（與建置端 generateLivabilityScores 相同作法，保持輸出自洽）
-      score.measurements.transit.busBonus = score.measurements.transit.busDistanceM !== null
-        ? (score.measurements.transit.busDistanceM <= 100 ? 10 : score.measurements.transit.busDistanceM <= 300 ? 5 : 0)
-        : 0;
-      if (score.measurements.transit.busPrimary) {
-        score.measurements.transit.busBonus = 0;
-        score.measurements.transit.railBonus = railStationBonus(score.measurements.transit.railDistanceM ?? null);
-      }
-      const nimbyItem = score.items.find((i) => i.key === 'nimby');
-      // points 為 0 時直接給 0（避免 -0 與建置端 JSON 序列化後的 0 在嚴格比較下不一致）
-      score.measurements.nimby.deduction = nimbyItem?.points ? -nimbyItem.points : 0;
-      return score;
+      // 全國分數物件；交通加分與嫌惡扣分由 buildLivabilityScore 回填量測（與建置端一致）。
+      // thresholdVersion 標示現行門檻表，縣市分數由面板以 resolveScoreView 即時解析；
+      // 基隆即時點位無縣市分數，面板顯示全國分數並標明口徑。
+      return buildLivabilityScore(measurements, measurer.updatedAt, weights, {
+        thresholdVersion: SCORE_THRESHOLD_VERSION,
+      });
     },
   };
 }

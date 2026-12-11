@@ -170,7 +170,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     // 目前無資料的「交通服務」區段直接顯示友善說明與預計加入清單（不得為空白區段）
     const transitSection = host.querySelector('section[aria-label="交通服務"]')!;
     expect(transitSection.textContent).toContain('預計加入');
-    expect(transitSection.textContent).toContain('臺北捷運車站出入口');
+    expect(transitSection.textContent).toContain('捷運車站出入口');
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
@@ -449,7 +449,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
-  it('活動斷層地質敏感區常駐顯著提示與「看有資料的地方」按鈕', async () => {
+  it('活動斷層地質敏感區常駐顯著提示與「看有資料的地方」按鈕（臺北／新北未公告註記）', async () => {
     expandAllGroups();
     const onJump = vi.fn();
     const layersWithSensitive: LayerEntry[] = [
@@ -472,6 +472,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
       root.render(
         <LayerPanel
           layers={layersWithSensitive}
+          cityId="taipei"
           loading={false}
           manifestError={false}
           enabledLayerIds={new Set()}
@@ -495,6 +496,56 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     expect(jumpBtn.textContent).toBe('看有資料的地方');
     await act(async () => { jumpBtn.click(); });
     expect(onJump).toHaveBeenCalledOnce();
+    localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+  });
+
+  it('活動斷層地質敏感區未公告註記僅臺北／新北顯示，其他縣市不顯示錯誤註記', async () => {
+    expandAllGroups();
+    const sensitiveLayer: LayerEntry = {
+      id: 'fault-sensitive-zone',
+      title: '活動斷層地質敏感區',
+      group: 'geology',
+      dataUrl: '/api/wms/gsmma?LAYERS=WMS/Sensitive_area_fault',
+      status: 'available',
+      reason: null,
+      usageNotice: '依法公告之活動斷層地質敏感區僅供參考，實際法定範圍與基地調查規定請以經濟部公告為準。',
+      coverage: { area: '全臺已公告活動斷層地質敏感區', includedCategories: ['已公告活動斷層地質敏感區'], excludedCategories: ['尚未劃設公告之斷層敏感區'], notes: null },
+      importedAt: '2026-12-09T00:00:00+08:00',
+      serviceType: 'wms',
+      sources: [],
+    };
+    const renderWithCity = async (cityId: string) => {
+      await act(async () => {
+        root.render(
+          <LayerPanel
+            layers={[sensitiveLayer]}
+            cityId={cityId}
+            loading={false}
+            manifestError={false}
+            enabledLayerIds={new Set()}
+            showPriceFill={false}
+            opacities={{}}
+            selectedScenarios={{}}
+            onToggleLayer={vi.fn()}
+            onTogglePriceFill={vi.fn()}
+            onJumpToFaultSensitiveDemo={vi.fn()}
+            onOpacityChange={vi.fn()}
+            onScenarioChange={vi.fn()}
+          />,
+        );
+      });
+    };
+
+    // 臺南有公告資料：不得出現臺北／新北未公告註記與跳轉按鈕。
+    await renderWithCity('tainan');
+    expect(host.querySelector('[aria-label="活動斷層地質敏感區臺北市說明"]')).toBeNull();
+    expect(host.textContent).not.toContain('山腳斷層尚未公告');
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent === '看有資料的地方')).toBe(false);
+
+    // 新北同臺北：顯示未公告註記。
+    await renderWithCity('newtaipei');
+    expect(host.querySelector('[aria-label="活動斷層地質敏感區臺北市說明"]')).toBeTruthy();
+    expect(host.textContent).toContain('臺北市與新北市目前沒有公告的活動斷層地質敏感區');
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 });

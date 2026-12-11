@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import styles from './VerdictCard.module.css';
 import {
-  applyTempleNimbyPreference,
   buildFactorReason,
   buildHazardContributingReasons,
   buildNimbyReason,
   computeLivabilityBreakdown,
+  resolveScoreView,
 } from './livabilityScore';
 import type { BuildingLivabilityScore, LivabilityFactorKey, LivabilityWeights } from './livabilityScore';
 import { buildVerdictSummary, selectVerdictFactors } from './verdictCard';
@@ -89,19 +89,26 @@ export type VerdictCardProps = {
   includeTempleNimby?: boolean;
   /** 四面向權重（設定頁偏好；未傳時用建物預設權重，與評分面板一致）。 */
   weights?: LivabilityWeights;
+  /** 所屬城市 id（縣市分數門檻解析）。 */
+  cityId?: string | null;
+  /** 設定開關：同時顯示全國分數（預設關閉）。 */
+  showNationalScore?: boolean;
   onClose: () => void;
   /** 完整明細（成交明細＋分數面板），收在「查看完整明細」展開區。 */
   children?: ReactNode;
 };
 
-export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, onClose, children }: VerdictCardProps) {
+export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, cityId, showNationalScore = false, onClose, children }: VerdictCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const score: BuildingLivabilityScore | null = building.livability ?? null;
-  const adjusted = useMemo(
-    () => (score ? applyTempleNimbyPreference(score, includeTempleNimby) : null),
-    [score, includeTempleNimby],
+  const weights = weightsProp ?? score?.weights;
+  const view = useMemo(
+    () => (score && weights
+      ? resolveScoreView(score, { cityId, includeTemple: includeTempleNimby, weights })
+      : null),
+    [score, cityId, includeTempleNimby, weights],
   );
-  const weights = weightsProp ?? adjusted?.weights;
+  const adjusted = view?.primary ?? null;
   const factors = useMemo(
     () => (adjusted && weights ? selectVerdictFactors(adjusted.items, weights) : []),
     [adjusted, weights],
@@ -139,7 +146,10 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
           <div className={styles.verdictTotalRow}>
             <strong className={styles.verdictTotal} data-testid="verdict-total">{total}</strong>
             <div className={styles.verdictTotalMeta}>
-              <span className={styles.verdictTotalLabel}>環境參考分數</span>
+              <span className={styles.verdictTotalLabel}>
+                環境參考分數（{view?.primaryKind === 'local' ? '縣市分數' : '全國分數'}
+                {view?.primaryKind === 'local' && showNationalScore ? ` · 全國 ${view.nationalTotal}` : ''}）
+              </span>
               <span className={styles.verdictBadge}>參考分數</span>
             </div>
           </div>

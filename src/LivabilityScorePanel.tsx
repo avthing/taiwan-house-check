@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import styles from './LivabilityScorePanel.module.css';
 import {
   HAZARD_MAX_DEDUCTION,
-  applyTempleNimbyPreference,
   buildFactorReason,
   buildHazardSubLines,
   buildHazardZeroReason,
@@ -10,6 +9,7 @@ import {
   computeLivabilityBreakdown,
   hazardDeductionParts,
   nimbyGroupDistances,
+  resolveScoreView,
 } from './livabilityScore';
 import type {
   BuildingLivabilityScore,
@@ -50,18 +50,26 @@ export function LivabilityScorePanel({
   score: rawScore,
   includeTempleNimby = false,
   weights: weightsProp,
+  cityId,
+  showNationalScore = false,
 }: {
   score: BuildingLivabilityScore;
   /** 使用者設定：寺廟／宮廟列入嫌惡計分時，以同一組量測重組分數顯示（預設不列入）。 */
   includeTempleNimby?: boolean;
   /** 四面向權重（設定頁偏好；未傳時用建物預設權重）。 */
   weights?: LivabilityWeights;
+  /** 所屬城市 id（縣市分數門檻解析；未傳或基隆時顯示全國分數並標明口徑）。 */
+  cityId?: string | null;
+  /** 設定開關：同時顯示全國分數（預設關閉，只顯示縣市分數）。 */
+  showNationalScore?: boolean;
 }) {
-  const score = useMemo(
-    () => applyTempleNimbyPreference(rawScore, includeTempleNimby),
-    [rawScore, includeTempleNimby],
+  const weights = weightsProp ?? rawScore.weights;
+  // 雙分數：預設主顯示縣市分數；基隆／舊資料包 fallback 全國分數並標示。
+  const view = useMemo(
+    () => resolveScoreView(rawScore, { cityId, includeTemple: includeTempleNimby, weights }),
+    [rawScore, cityId, includeTempleNimby, weights],
   );
-  const weights = weightsProp ?? score.weights;
+  const score = view.primary;
   const [expandedKey, setExpandedKey] = useState<LivabilityFactorKey | null>(null);
 
   const breakdown = useMemo(() => computeLivabilityBreakdown(score.items, weights), [score.items, weights]);
@@ -167,6 +175,13 @@ export function LivabilityScorePanel({
         </div>
         <strong className={styles.livabilityTotal} data-testid="livability-total">{total}</strong>
       </header>
+      <p className={styles.livabilityNote} data-testid="livability-score-kind">
+        {view.primaryKind === 'local'
+          ? <>縣市分數（該市內相對位置）{showNationalScore && <> · 全國分數 <strong>{view.nationalTotal}</strong>（跨市可比）</>}</>
+          : view.fallbackReason === 'bundle-outdated'
+            ? '全國分數（資料包更新後顯示縣市分數）'
+            : '全國分數（此城市無縣市分數）'}
+      </p>
       <p className={styles.livabilitySummary} data-testid="livability-summary">
         加權得分 <strong>{formatScoreNum(breakdown.baseScore)}</strong>
         {' − '}

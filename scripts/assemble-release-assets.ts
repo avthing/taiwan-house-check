@@ -707,9 +707,10 @@ function buildGen3FloodManifestEntry(options: {
 }
 
 /**
- * 生活設施補充圖層（2026-12-09 B 案：警察／消防、停車場、台鐵／高鐵、交流道、學校、藥局、
+ * 生活設施補充圖層（2026-12-09 B 案：警察／消防、停車場、台鐵／高鐵、轉運站、交流道、學校、藥局、
  * 圖書館、郵局、運動）共用 manifest 條目產生器：九市結構一致，僅城市名、筆數與來源物件不同。
- * 全部僅呈現不計分（台鐵站另供無捷運城市交通備援量測，manifest 層面仍為呈現圖層）。
+ * 多數僅呈現不計分；台鐵／高鐵／轉運站供交通分加分量測（2026-12-11 六運具全計入），
+ * 其 usageNotice 明示計分方式與收錄範圍，不可沿用「僅呈現」文案。
  */
 function buildOsmAmenityLayerEntries(options: {
   releaseId: string;
@@ -751,6 +752,15 @@ function buildOsmAmenityLayerEntries(options: {
       excluded: ['捷運／輕軌站（另有捷運圖層）', '林業鐵路／糖業鐵路／觀光車站', '未標示營運系統之車站'],
       unit: '站',
       missingMessage: '本機尚未抽取台鐵／高鐵站點位。',
+      usageNotice: '台鐵站與高鐵站計入交通分加分（台鐵 ≤500m +10、≤1000m +5；高鐵 ≤500m +5、≤1000m +2，疊加封頂 100）。僅計所屬縣市境內站點，跨縣市邊界鄰近站點未計入。© OpenStreetMap contributors。覆蓋不完整，缺漏處不代表不存在。',
+    },
+    {
+      id: 'poi-transfer-stations', title: '轉運站', group: 'transit', filename: 'transfer-stations.geojson',
+      area: '公路客運轉運站與客運總站／場站', included: ['轉運站／客運總站（OSM amenity=bus_station）'],
+      excluded: ['一般公車站牌（另有公車站牌圖層）'],
+      unit: '站',
+      missingMessage: '本機尚未抽取轉運站點位。',
+      usageNotice: '轉運站／客運總站計入交通分加分（≤500m +10、≤1000m +5，與台鐵同級，疊加封頂 100）。收錄範圍為 OpenStreetMap amenity=bus_station 標記之站體（含客運總站／場站，非僅名稱含「轉運」者），登錄不完整（三鶯、鳳山、南港轉運站東站、平實、民生、仁德、善化等未登錄），缺漏處不代表不存在；僅計所屬縣市境內站點。© OpenStreetMap contributors。',
     },
     {
       id: 'poi-interchanges', title: '交流道', group: 'transit', filename: 'interchanges.geojson',
@@ -938,6 +948,14 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   if (amenitiesSupplement) {
     await copyFile(amenitiesSupplement, path.join(poiStagingDir, 'amenities-supplement.geojson'));
   }
+  // 轉運站補充檔（OSM amenity=bus_station＋public_transport=station 補漏，2026-12-11 擷取）：
+  // poi-transfer-stations 圖層與交通分轉運站加分的唯一來源；缺檔時 build-poi-layers 告警。
+  const busStationsSupplement = await resolveFirstExistingPath([
+    'data/raw/poi/2026-12-07/bus-stations-supplement.geojson',
+  ]);
+  if (busStationsSupplement) {
+    await copyFile(busStationsSupplement, path.join(poiStagingDir, 'bus-stations-supplement.geojson'));
+  }
   const poiResult = hasBoundaries && hasAddressRaw
     ? await generateTaipeiPoiLayers({
       poiRawDir: poiStagingDir,
@@ -979,6 +997,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       includeFlood: floodSummaries !== null,
       floodScenarios: WRA_GEN3_FLOOD_SCENARIOS,
       hazardUpdatedAt: null,
+      cityId: 'newtaipei',
     })
     : null;
 
@@ -2433,6 +2452,14 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
   if (amenitiesSupplement) {
     await copyFile(amenitiesSupplement, path.join(poiStagingDir, 'amenities-supplement.geojson'));
   }
+  // 轉運站補充檔（OSM amenity=bus_station＋public_transport=station 補漏，2026-12-11 擷取）：
+  // poi-transfer-stations 圖層與交通分轉運站加分的唯一來源；缺檔時 build-poi-layers 告警。
+  const busStationsSupplement = await resolveFirstExistingPath([
+    'data/raw/poi/2026-12-07/bus-stations-supplement.geojson',
+  ]);
+  if (busStationsSupplement) {
+    await copyFile(busStationsSupplement, path.join(poiStagingDir, 'bus-stations-supplement.geojson'));
+  }
 
   const poiResult = hasBoundaries
     ? await generateTaipeiPoiLayers({
@@ -2483,6 +2510,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       tolerateMissingPoiLayers: descriptor.mrt.mode === 'skip',
       mergedDistrictLabel: descriptor.mergedBoundaryName,
       transitMode: getCityConfig(descriptor.cityId).transitScoring,
+      cityId: descriptor.cityId,
     })
     : null;
 
@@ -3188,6 +3216,7 @@ async function main() {
       ? await generateLivabilityScores({
         releaseDataDir,
         pricePointsDir,
+        cityId: 'taipei',
       })
       : null;
     const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));

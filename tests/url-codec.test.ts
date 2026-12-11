@@ -21,6 +21,7 @@ function defaultState(): UrlShareState {
     nimbyDisplayFilter: createDefaultNimbyDisplayFilter(),
     searchFilter: createDefaultSearchFilter(),
     includeTempleNimby: false,
+    showNationalScore: false,
   };
 }
 
@@ -91,6 +92,7 @@ describe('encodeUrlState', () => {
     state.searchFilter = { ...createDefaultSearchFilter(), minScore: 70, post921Only: true };
     state.nimbyDisplayFilter = { hidden: ['變電所', '機場'] };
     state.includeTempleNimby = true;
+    state.showNationalScore = true;
     const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
     expect(encoded).toContain('pfMin=1000');
     expect(encoded).toContain('pfMax=3000');
@@ -99,6 +101,9 @@ describe('encodeUrlState', () => {
     expect(encoded).toContain('sf921=1');
     expect(encoded).toContain('nimby=');
     expect(encoded).toContain('temple=1');
+    expect(encoded).toContain('national=1');
+    expect(decodeUrlSearch(`?${encoded}`).showNationalScore).toBe(true);
+    expect(decodeUrlSearch('?v=1&national=0').showNationalScore).toBe(false);
   });
 });
 

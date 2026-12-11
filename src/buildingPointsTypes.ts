@@ -211,36 +211,143 @@ export function formatElevatorLabel(hasElevator: boolean | null): string {
   return '未知';
 }
 
-/** 建物層級單價 6 級分位切點（依近 4 季 5,537 棟非特殊成交 6 等分位取整至 5 萬，萬元／坪）。 */
+/**
+ * 建物層級單價 6 級色階（2026-12-11 Barry 指示在地化）：
+ * 切點依目前城市已載入建物單價（latest.unitPriceWan，非特殊交易）
+ * 的 6 等分位即時計算，圖例、叢集填色、價格標籤共用同一組切點；
+ * 切換城市後隨新城市資料載入重算。舊版切點 55–105 萬依臺北
+ * 5,537 棟分位寫死，臺南等城市建物全落最低階。
+ * 資料未載入（樣本不足）時退回舊切點，僅為載入前過渡。
+ */
 export const BUILDING_UNIT_PRICE_CUTS = [55, 65, 75, 90, 105] as const;
 
-/** 建物層級單價 6 級配色表（與區均價 5 級分開定義）。 */
-export const BUILDING_PRICE_TIERS = [
-  { maxExclusive: 55, label: '55 萬以下', bg: '#e8f5e9', border: '#2e7d32', dot: '#66bb6a', text: '#1b5e20' },
-  { maxExclusive: 65, label: '55–65 萬', bg: '#dcedc8', border: '#558b2f', dot: '#9ccc65', text: '#33691e' },
-  { maxExclusive: 75, label: '65–75 萬', bg: '#f0f4c3', border: '#9e9d24', dot: '#d4e157', text: '#5c5b0b' },
-  { maxExclusive: 90, label: '75–90 萬', bg: '#fff3cd', border: '#d97706', dot: '#ffca28', text: '#7c2d12' },
-  { maxExclusive: 105, label: '90–105 萬', bg: '#ffe0cc', border: '#ea580c', dot: '#ff8a65', text: '#7c2d12' },
-  { maxExclusive: Infinity, label: '105 萬以上', bg: '#ffcdd2', border: '#c62828', dot: '#e53935', text: '#7f1d1d' },
+/** 建物單價 6 級配色（低→高；標籤依切點動態產生）。 */
+export const BUILDING_PRICE_TIER_STYLES = [
+  { bg: '#e8f5e9', border: '#2e7d32', dot: '#66bb6a', text: '#1b5e20' },
+  { bg: '#dcedc8', border: '#558b2f', dot: '#9ccc65', text: '#33691e' },
+  { bg: '#f0f4c3', border: '#9e9d24', dot: '#d4e157', text: '#5c5b0b' },
+  { bg: '#fff3cd', border: '#d97706', dot: '#ffca28', text: '#7c2d12' },
+  { bg: '#ffe0cc', border: '#ea580c', dot: '#ff8a65', text: '#7c2d12' },
+  { bg: '#ffcdd2', border: '#c62828', dot: '#e53935', text: '#7f1d1d' },
 ] as const;
 
-/** 依單價（萬元／坪）回傳建物 6 級色階配色；全為特殊交易（null）回傳灰色樣式。 */
-export function getUnitPriceTierStyle(unitPriceWan: number | null): {
+/** 特殊交易（無非特殊單價）灰色樣式。 */
+export const BUILDING_SPECIAL_TIER_STYLE = { bg: '#eceff1', border: '#607d8b', dot: '#b0bec5', text: '#37474f' } as const;
+
+export type BuildingPriceTier = {
+  label: string;
   bg: string;
   border: string;
   dot: string;
   text: string;
-} {
+};
+
+export type BuildingPriceTiers = {
+  /** 嚴格遞增切點（萬元／坪，整數）；級數＝cuts.length + 1（≤6）。 */
+  cuts: readonly number[];
+  tiers: readonly BuildingPriceTier[];
+  /** 參與計算的建物樣本數。 */
+  sampleCount: number;
+};
+
+/** 計算在地化切點所需的最少建物樣本；不足時回傳 null（圖例顯示載入提示）。 */
+export const BUILDING_PRICE_TIER_MIN_SAMPLE = 30;
+
+function quantileOf(sorted: readonly number[], p: number): number {
+  if (sorted.length === 1) return sorted[0];
+  const pos = (sorted.length - 1) * p;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/**
+ * 由建物單價（萬元／坪）算 6 等分位切點：取整到整數萬、嚴格遞增
+ * （四捨五入重複者去除，級數隨之減少，顏色自六色色階等距抽取）。
+ * 樣本不足或全同值時 graceful：不足回 null、全同值退化單一級距。
+ */
+export function computeBuildingPriceTiers(
+  values: readonly (number | null | undefined)[],
+): BuildingPriceTiers | null {
+  const valid = values
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  if (valid.length < BUILDING_PRICE_TIER_MIN_SAMPLE) return null;
+
+  const distinct = new Set(valid.map((v) => Math.round(v)));
+  if (distinct.size === 1) {
+    const only = Math.round(valid[0]);
+    const style = BUILDING_PRICE_TIER_STYLES[2];
+    return { cuts: [], tiers: [{ label: `約 ${only} 萬`, ...style }], sampleCount: valid.length };
+  }
+
+  const cuts: number[] = [];
+  for (let i = 1; i <= 5; i += 1) {
+    const c = Math.round(quantileOf(valid, i / 6));
+    if (cuts.length === 0 || c > cuts[cuts.length - 1]) cuts.push(c);
+  }
+  const tierCount = cuts.length + 1;
+  const styleIndex = (i: number) =>
+    tierCount === 1 ? 2 : Math.round((i * (BUILDING_PRICE_TIER_STYLES.length - 1)) / (tierCount - 1));
+  const tiers: BuildingPriceTier[] = [];
+  for (let i = 0; i < tierCount; i += 1) {
+    const label = i === 0
+      ? `${cuts[0]} 萬以下`
+      : i === tierCount - 1
+        ? `${cuts[cuts.length - 1]} 萬以上`
+        : `${cuts[i - 1]}–${cuts[i]} 萬`;
+    tiers.push({ label, ...BUILDING_PRICE_TIER_STYLES[styleIndex(i)] });
+  }
+  return { cuts, tiers, sampleCount: valid.length };
+}
+
+/** 預設（載入前過渡）級距：舊臺北切點，僅在在地化切點未算出前使用。 */
+export const BUILDING_PRICE_TIERS: readonly (BuildingPriceTier & { maxExclusive: number })[] =
+  BUILDING_PRICE_TIER_STYLES.map((style, i) => ({
+    ...style,
+    maxExclusive: i < BUILDING_UNIT_PRICE_CUTS.length ? BUILDING_UNIT_PRICE_CUTS[i] : Infinity,
+    label: i === 0
+      ? `${BUILDING_UNIT_PRICE_CUTS[0]} 萬以下`
+      : i === BUILDING_PRICE_TIER_STYLES.length - 1
+        ? `${BUILDING_UNIT_PRICE_CUTS[BUILDING_UNIT_PRICE_CUTS.length - 1]} 萬以上`
+        : `${BUILDING_UNIT_PRICE_CUTS[i - 1]}–${BUILDING_UNIT_PRICE_CUTS[i]} 萬`,
+  }));
+
+/**
+ * 依單價（萬元／坪）回傳建物色階配色；tiers 為目前城市在地化級距，
+ * 未提供（資料未載入）時退回預設切點。全為特殊交易（null）回傳灰色。
+ */
+export function getUnitPriceTierStyle(
+  unitPriceWan: number | null,
+  tiers?: BuildingPriceTiers | null,
+): { bg: string; border: string; dot: string; text: string } {
   if (unitPriceWan === null || !Number.isFinite(unitPriceWan)) {
-    return { bg: '#eceff1', border: '#607d8b', dot: '#b0bec5', text: '#37474f' };
+    return { ...BUILDING_SPECIAL_TIER_STYLE };
   }
-  for (const tier of BUILDING_PRICE_TIERS) {
-    if (unitPriceWan < tier.maxExclusive) {
-      return { bg: tier.bg, border: tier.border, dot: tier.dot, text: tier.text };
-    }
+  const cuts = tiers ? tiers.cuts : BUILDING_UNIT_PRICE_CUTS;
+  const styles = tiers ? tiers.tiers : BUILDING_PRICE_TIERS;
+  for (let i = 0; i < cuts.length; i += 1) {
+    if (unitPriceWan < cuts[i]) return styles[i];
   }
-  const last = BUILDING_PRICE_TIERS[BUILDING_PRICE_TIERS.length - 1];
-  return { bg: last.bg, border: last.border, dot: last.dot, text: last.text };
+  return styles[styles.length - 1];
+}
+
+/**
+ * 叢集／未叢集圓點填色表達式（MapLibre step），與圖例共用同一組切點。
+ * valueExpr 為單價數值表達式；specialColor 處理由呼叫端 case 包覆。
+ */
+export function buildingPriceStepExpression(
+  tiers: BuildingPriceTiers | null,
+  valueExpr: unknown,
+): unknown[] {
+  const cuts = tiers ? tiers.cuts : BUILDING_UNIT_PRICE_CUTS;
+  const styles = tiers ? tiers.tiers : BUILDING_PRICE_TIERS;
+  const step: unknown[] = ['step', valueExpr, styles[0].dot];
+  cuts.forEach((cut, i) => {
+    step.push(cut, styles[i + 1].dot);
+  });
+  return step;
 }
 
 /** 格式化逐棟標記顯示價格文字：全為特殊交易時仍顯示最近一筆價格，加「※」前綴提示。 */

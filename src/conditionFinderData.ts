@@ -170,7 +170,7 @@ export async function loadFinderCityBuildings(
   onDistrict?: (loadedDistricts: number, totalDistricts: number, loadedBuildings: number, loadedBytes: number) => void,
 ): Promise<{ status: FinderCityLoadStatus; buildings: FinderBuilding[] }> {
   const city = getCityConfig(cityId);
-  const cacheKey = `${cityId}:${city.releaseId}:${includeTempleNimby ? 'temple' : 'default'}`;
+  const cacheKey = `${cityId}:${city.releaseId}:${includeTempleNimby ? 'temple' : 'default'}:dual-score-v1`;
   const cached = cityBuildingsCache.get(cacheKey);
   if (cached) {
     const buildings = await cached;
@@ -449,7 +449,8 @@ function toResultItem(
  * 改存 localStorage，重新整理後恢復條件＋結果＋放寬說明。形狀不符（舊版／損毀）
  * 一律視為無存檔，不拋錯。
  */
-export const FINDER_STATE_STORAGE_KEY = 'taiwan-house-check.finder-state.v1';
+// v2（2026-12-11 雙分數）：舊存檔分數為全國口徑且可能殘留過期警告，換版號直接作廢。
+export const FINDER_STATE_STORAGE_KEY = 'taiwan-house-check.finder-state.v2';
 
 export type FinderPersistedState = {
   criteria: FinderCriteria;
@@ -480,6 +481,8 @@ function isFinderBuilding(value: unknown): value is FinderBuilding {
     isNumberOrNull(b.totalPrice) &&
     typeof b.priceIsSpecial === 'boolean' &&
     isNumberOrNull(b.score) &&
+    (b.scoreLocal === undefined || isNumberOrNull(b.scoreLocal)) &&
+    (b.scoreNational === undefined || isNumberOrNull(b.scoreNational)) &&
     isNumberOrNull(b.transitPoints) &&
     isNumberOrNull(b.mrtDistanceM) &&
     (b.mrtNearestName === null || typeof b.mrtNearestName === 'string') &&

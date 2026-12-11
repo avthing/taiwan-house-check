@@ -38,7 +38,8 @@ describe('生活機能評分公式（livability-categories-score 3.2）', () => 
     expect(transitPoints(2000, 250).points).toBe(5);
     expect(transitPoints(2000, 400).points).toBe(0);
     expect(transitPoints(100, 50).points).toBe(100);
-    expect(transitPoints(null, 50).points).toBeNull();
+    expect(transitPoints(null, 50).points).toBe(10); // 2026-12-11：任一運具量測存在即可計分（主分 0＋公車加分）
+    expect(transitPoints(null, null).points).toBeNull();
   });
 
   it('生活機能：校正後家數級距曲線', () => {
@@ -311,7 +312,7 @@ describe('一行原因（檢視面板文字重寫，2026-12-10 八題共識 Q1�
       railNearestName: '臺南車站',
       railDistanceM: 800,
     };
-    expect(buildFactorReason('transit', m)).toBe('最近公車站約 120 公尺；台鐵站「臺南車站」800 公尺內，加 5 分');
+    expect(buildFactorReason('transit', m)).toBe('最近公車站約 120 公尺；台鐵站「臺南車站」 800 公尺內，加 5 分');
   });
 
   it('災害子項：有扣分各列一行；0 分合併成一句（決策 Q4 範例：液化扣分、其餘皆無影響）', () => {

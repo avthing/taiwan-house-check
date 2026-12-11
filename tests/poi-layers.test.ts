@@ -39,10 +39,10 @@ describe('POI 公共設施圖層工具與圖例', () => {
     expect(sanitizeFacilityName(input, '公共設施')).toBe(expected);
   });
 
-  it('POI_ICON_DEFS 涵蓋全部 38 種不重複子類別且兼具形狀與符號標記', () => {
-    expect(POI_ICON_DEFS).toHaveLength(38);
+  it('POI_ICON_DEFS 涵蓋全部 39 種不重複子類別且兼具形狀與符號標記', () => {
+    expect(POI_ICON_DEFS).toHaveLength(39);
     const keys = new Set(POI_ICON_DEFS.map((d) => d.key));
-    expect(keys.size).toBe(38);
+    expect(keys.size).toBe(39);
     for (const def of POI_ICON_DEFS) {
       expect(def.symbol.length).toBeGreaterThan(0);
       expect(def.shape.length).toBeGreaterThan(0);
@@ -64,7 +64,7 @@ describe('POI 公共設施圖層工具與圖例', () => {
     const poiLayerIds = [
       'poi-mrt-exits', 'poi-youbike', 'poi-bus-stops', 'poi-medical',
       'poi-stores', 'poi-parks', 'poi-fuel', 'poi-nimby-facilities',
-      'poi-public-safety', 'poi-parking', 'poi-rail-stations', 'poi-interchanges',
+      'poi-public-safety', 'poi-parking', 'poi-rail-stations', 'poi-transfer-stations', 'poi-interchanges',
       'poi-schools', 'poi-pharmacy', 'poi-library', 'poi-post-office', 'poi-sports',
     ];
     for (const id of poiLayerIds) {
@@ -106,7 +106,7 @@ describe('POI 公共設施圖層工具與圖例', () => {
     ]);
   });
 
-  it('17 個 POI 圖層皆具備圖例、預設中文名稱並歸入正確側欄分類', () => {
+  it('18 個 POI 圖層皆具備圖例、預設中文名稱並歸入正確側欄分類', () => {
     const cases: Array<{ id: string; group: LayerEntry['group']; expectedCategory: 'transit' | 'living' | 'nimby' }> = [
       { id: 'poi-mrt-exits', group: 'transit', expectedCategory: 'transit' },
       { id: 'poi-youbike', group: 'transit', expectedCategory: 'transit' },
@@ -119,6 +119,7 @@ describe('POI 公共設施圖層工具與圖例', () => {
       { id: 'poi-public-safety', group: 'living', expectedCategory: 'living' },
       { id: 'poi-parking', group: 'transit', expectedCategory: 'transit' },
       { id: 'poi-rail-stations', group: 'transit', expectedCategory: 'transit' },
+      { id: 'poi-transfer-stations', group: 'transit', expectedCategory: 'transit' },
       { id: 'poi-interchanges', group: 'transit', expectedCategory: 'transit' },
       { id: 'poi-schools', group: 'living', expectedCategory: 'living' },
       { id: 'poi-pharmacy', group: 'living', expectedCategory: 'living' },

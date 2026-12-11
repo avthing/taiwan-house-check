@@ -214,6 +214,18 @@ export function formatInterchangeName(name: string | undefined, ref: string | un
   return `交流道（出口${r}）`;
 }
 
+/** OSM bus_station 明顯誤標清單（2026-12-11 盤點：廟宇／捷運站名／貨運／停車場／機關等非轉運站）。 */
+export const TRANSFER_STATION_EXCLUDED_NAMES: ReadonlySet<string> = new Set([
+  '行天宮',
+  '捷運科技大樓站',
+  '捷運大坪林站',
+  '國內線貨運站',
+  '月眉第二停車場',
+  '龍潭區衛生所',
+  '中壢區公所',
+  '列車總站',
+]);
+
 /** 生活設施補充擷取分類：原始 OSM 標籤 → 圖層／子類別／圖示／顯示名稱；不收錄回傳 null。 */
 export function classifyAmenityFeature(props: AmenityRawProps): AmenityClassification | null {
   const kind = props.kind ?? '';
@@ -240,6 +252,14 @@ export function classifyAmenityFeature(props: AmenityRawProps): AmenityClassific
       return { layerId: 'poi-rail-stations', subcategory: '台鐵車站', iconKey: 'rail-tra', displayName: named('台鐵車站') };
     }
     return null;
+  }
+  if (kind === 'amenity' && value === 'bus_station') {
+    // 轉運站（2026-12-11 交通分擴大）：OSM amenity=bus_station 站體粒度，
+    // 公路客運轉運站與客運總站／場站一併涵蓋；計入交通分加分（與台鐵同級）。
+    // 口徑 B（盤點建議）：剔除明顯誤標與無名點，校園／商場總站保留；
+    // OSM 登錄不完整（三鶯、鳳山、南港東站等未登錄），介面須標示收錄範圍。
+    if (!rawName || TRANSFER_STATION_EXCLUDED_NAMES.has(rawName)) return null;
+    return { layerId: 'poi-transfer-stations', subcategory: '轉運站', iconKey: 'transfer-station', displayName: rawName };
   }
   if (kind === 'highway' && value === 'motorway_junction') {
     const displayName = formatInterchangeName(props.name, props.ref);
@@ -526,6 +546,8 @@ export type PoiLayerCityOptions = {
   nimbySupplementFile?: string;
   /** 生活設施補充擷取檔名（位於 poiRawDir，Geofabrik PBF 擷取產物；缺檔時自動略過）。 */
   amenitiesSupplementFile?: string;
+  /** 轉運站補充擷取檔名（位於 poiRawDir，bus_station 擷取產物；缺檔時轉運站圖層缺席並告警）。 */
+  busStationsSupplementFile?: string;
 };
 
 export async function generateTaipeiPoiLayers(options: {
@@ -1068,8 +1090,8 @@ export async function generateTaipeiPoiLayers(options: {
   }
 
   // 9. 生活設施補充（amenities-supplement.geojson，Geofabrik PBF 擷取，2026-12-09）：
-  // 警察／消防、停車場、台鐵／高鐵站、交流道、學校／幼兒園、藥局、圖書館、郵局、運動中心／健身房。
-  // 全部只呈現不計分（台鐵站另供無捷運城市交通備援加分量測，見 build-livability-scores）。
+  // 警察／消防、停車場、台鐵／高鐵站、轉運站、交流道、學校／幼兒園、藥局、圖書館、郵局、運動中心／健身房。
+  // 多數只呈現不計分；台鐵／高鐵／轉運站供交通分加分量測（2026-12-11 六運具全計入，見 build-livability-scores）。
   // 注意：此檔缺失時下列九個圖層整批缺席（其中學校 poi-schools 與藥局 poi-pharmacy 為條件找房
   // 的設施條件，缺失時找房會顯示「圖層載入失敗」）；2026-12-10 九市重建即因此漏掉學校圖層。
   // 缺失時必須在組裝 log 大聲告警，不可靜默略過。
@@ -1077,6 +1099,7 @@ export async function generateTaipeiPoiLayers(options: {
     ['poi-public-safety', 'public-safety.geojson'],
     ['poi-parking', 'parking.geojson'],
     ['poi-rail-stations', 'rail-stations.geojson'],
+    ['poi-transfer-stations', 'transfer-stations.geojson'],
     ['poi-interchanges', 'interchanges.geojson'],
     ['poi-schools', 'schools.geojson'],
     ['poi-pharmacy', 'pharmacy.geojson'],
@@ -1086,10 +1109,21 @@ export async function generateTaipeiPoiLayers(options: {
   ];
   {
     const amenitiesPath = path.join(options.poiRawDir, options.amenitiesSupplementFile ?? 'amenities-supplement.geojson');
+    const busStationsPath = path.join(options.poiRawDir, options.busStationsSupplementFile ?? 'bus-stations-supplement.geojson');
+    const hasBusStations = await fileExists(busStationsPath);
+    if (!hasBusStations) {
+      console.warn(
+        `[POI] 缺少轉運站補充檔 ${busStationsPath}：poi-transfer-stations 圖層將缺席，交通分轉運站加分無量測。請以 scripts/extract-bus-stations-osm.py 自 Geofabrik PBF 擷取後放入 poiRawDir。`,
+      );
+    }
     if (await fileExists(amenitiesPath)) {
       const supplement = JSON.parse(await readFile(amenitiesPath, 'utf8')) as {
         features?: Array<{ properties?: AmenityRawProps; geometry?: { coordinates?: [number, number] } }>;
       };
+      if (hasBusStations) {
+        const busStations = JSON.parse(await readFile(busStationsPath, 'utf8')) as typeof supplement;
+        supplement.features = [...(supplement.features ?? []), ...(busStations.features ?? [])];
+      }
       const supplementSource = 'OpenStreetMap（ODbL-1.0，Geofabrik 全臺擷取）';
       const byLayer = new Map<string, PoiFeature[]>();
       const rawByLayer = new Map<string, number>();
@@ -1123,7 +1157,10 @@ export async function generateTaipeiPoiLayers(options: {
         // 停車場同名（多為未命名 fallback）密集分布，改以座標格網去重避免同格多點重疊
         const deduped = layerId === 'poi-parking'
           ? dedupeBySpatialGrid(feats, 0.0003, false)
-          : dedupeBySpatialGrid(feats, 0.0003);
+          : layerId === 'poi-transfer-stations'
+            // 同站多物件（way＋relation／多月台 node）同名 300m 格網合併顯示
+            ? dedupeBySpatialGrid(feats, 0.003)
+            : dedupeBySpatialGrid(feats, 0.0003);
         await writeLayer(layerId, filename, supplementSource, '2026-12-09', rawByLayer.get(layerId) ?? 0, deduped);
       }
     } else {
