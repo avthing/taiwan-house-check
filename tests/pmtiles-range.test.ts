@@ -104,7 +104,7 @@ describe('Workers 靜態資產直出與邏輯 PMTiles Range（3.2）', () => {
     if (tmpRoot) await rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it('wrangler.jsonc 移除 R2 綁定，改採 [assets] 且僅在 API 與邏輯 PMTiles 啟用 run_worker_first', async () => {
+  it('wrangler.jsonc 移除 R2 綁定，改採 [assets] 且僅在 API、邏輯 PMTiles 與頁面路由啟用 run_worker_first', async () => {
     const raw = await readFile(path.resolve(process.cwd(), 'wrangler.jsonc'), 'utf8');
     const config = JSON.parse(raw) as {
       r2_buckets?: unknown;
@@ -114,7 +114,9 @@ describe('Workers 靜態資產直出與邏輯 PMTiles Range（3.2）', () => {
     expect(config.assets).toEqual({
       directory: './dist',
       binding: 'ASSETS',
-      run_worker_first: ['/api/*', '/data/*/*.pmtiles'],
+      // 頁面路由（/、/map、/intro）2026-12-11 Barry 拍板預設介紹頁後加入，
+      // 其餘靜態檔案仍由 assets 直出。
+      run_worker_first: ['/api/*', '/data/*/*.pmtiles', '/', '/map', '/map/', '/intro', '/intro/'],
     });
   });
 

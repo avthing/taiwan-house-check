@@ -1,9 +1,12 @@
 /**
  * 介紹頁 Three.js 場景（2026-12-11）：臺灣輪廓點雲＋建物量體。
- * 滾動進度 progress（0–1，由 GSAP ScrollTrigger scrub 餵入）驅動：
- * 相機由遠而近推進、建物量體依序升起、陶紅風險標記浮現、評分圈擴散。
+ * 滾動進度 progress（0–1，由 GSAP ScrollTrigger scrub 餵入）驅動
+ * 生活圈依序聚焦的敘事（Barry 2026-12-11 構想）：
+ * 全臺遠景 → 雙北 → 台中 → 台南高雄 → 拉遠全臺。
+ * 相機飛向該區、該區量體亮起其他區退後；陶紅風險標記在
+ * 台南高雄站浮現，評分圈在雙北站擴散。
  * 只在介紹頁路由 lazy load；手機降級（點數／量體數／pixelRatio 下修）。
- * 動畫只動 transform 類屬性（相機、scale），不觸發 layout。
+ * 動畫只動 transform 類屬性（相機、scale、instance color），不觸發 layout。
  */
 import * as THREE from 'three';
 
@@ -34,6 +37,26 @@ const CITY_CENTERS: ReadonlyArray<readonly [number, number, number]> = [
 const INDIGO = 0x1e3a5f;
 const TERRACOTTA = 0xc2412d;
 const PAPER = 0xf7f6f2;
+
+/** 生活圈聚焦站（經緯度）：雙北、台中、台南高雄。量體依最近站分區。 */
+const STOP_CENTERS: ReadonlyArray<readonly [number, number]> = [
+  [121.5, 25.02], // 雙北
+  [120.68, 24.14], // 台中
+  [120.26, 22.81], // 台南高雄
+];
+
+function regionOf(lng: number, lat: number): number {
+  let best = 0;
+  let bestDist = Infinity;
+  STOP_CENTERS.forEach(([cLng, cLat], i) => {
+    const d = Math.hypot(lng - cLng, lat - cLat);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  });
+  return best;
+}
 
 function project(lng: number, lat: number): [number, number] {
   // 簡易等距投影：以 23.7°N 為中心，經度乘 cos 校正。
@@ -77,7 +100,14 @@ export class IntroScene {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private blocks: THREE.InstancedMesh;
-  private blockData: Array<{ x: number; z: number; height: number; delay: number }> = [];
+  private blockData: Array<{
+    x: number;
+    z: number;
+    height: number;
+    delay: number;
+    region: number;
+    baseColor: THREE.Color;
+  }> = [];
   private pins: THREE.InstancedMesh;
   private pinData: Array<{ x: number; z: number; delay: number }> = [];
   private rings: THREE.Group = new THREE.Group();
@@ -147,17 +177,21 @@ export class IntroScene {
     const lightIndigo = new THREE.Color(0x7d99bd);
     scored.forEach((c, i) => {
       const [x, y] = project(c.lng, c.lat);
+      const baseColor = indigo.clone().lerp(lightIndigo, rand() * 0.75);
       this.blockData.push({
         x,
         z: -y,
         height: (0.12 + Math.min(1.5, c.weight) * (0.5 + rand() * 0.8)) * 0.68,
         delay: rand() * 0.45,
+        region: regionOf(c.lng, c.lat),
+        baseColor,
       });
-      this.blocks.setColorAt(i, indigo.clone().lerp(lightIndigo, rand() * 0.75));
+      this.blocks.setColorAt(i, baseColor);
     });
     this.scene.add(this.blocks);
 
-    // --- 陶紅風險標記：進度中段浮現（淹水／斷層／嫌惡的視覺隱喻） ---
+    // --- 陶紅風險標記：台南高雄站浮現（淹水／液化／嫌惡的視覺隱喻），
+    // 位置偏重南部，少量散布全臺 ---
     const pinCount = opts.degraded ? 26 : 48;
     const pinGeo = new THREE.ConeGeometry(0.04, 0.16, 10);
     pinGeo.translate(0, 0.08, 0);
@@ -167,14 +201,16 @@ export class IntroScene {
       new THREE.MeshBasicMaterial({ color: TERRACOTTA }),
       pinCount,
     );
+    const southCandidates = candidates.filter(([, lat]) => lat < 23.6);
     for (let i = 0; i < pinCount; i++) {
-      const c = candidates[Math.floor(rand() * candidates.length)];
+      const pool = southCandidates.length > 0 && rand() < 0.72 ? southCandidates : candidates;
+      const c = pool[Math.floor(rand() * pool.length)];
       const [x, y] = project(c[0], c[1]);
       this.pinData.push({ x, z: -y, delay: rand() * 0.3 });
     }
     this.scene.add(this.pins);
 
-    // --- 評分圈：進度尾段在臺北上空擴散 ---
+    // --- 評分圈：雙北站於臺北上空擴散 ---
     const [ringX, ringY] = project(121.56, 25.04);
     for (let i = 0; i < 3; i++) {
       const ringGeo = new THREE.RingGeometry(0.32 + i * 0.3, 0.345 + i * 0.3, 64);
@@ -256,59 +292,82 @@ export class IntroScene {
   }
 
   private applyProgress(p: number, elapsed: number): void {
-    // 相機：遠景俯瞰 → 推進西岸都會帶 → 拉近臺北評分圈。
+    // 五個關鍵幀：全臺遠景 → 雙北 → 台中 → 台南高雄 → 拉遠全臺。
+    // progress 均分四段，與頁面 hero＋四站等高段落對齊。
     const sway = this.degraded ? 0 : Math.sin(elapsed * 0.12) * 0.25;
-    const camStart = new THREE.Vector3(sway, this.degraded ? 11 : 9.5, this.degraded ? 15 : 12.5);
-    const camMid = new THREE.Vector3(3.2 + sway, 6.2, 9.2);
-    const [tx, ty] = project(121.5, 25.0);
-    const camEnd = new THREE.Vector3(tx + 3.6, 4.8, -ty + 7.4);
-    const lookStart = new THREE.Vector3(0, 0, 0.4);
-    const lookEnd = new THREE.Vector3(tx, 0.3, -ty);
-    let camPos: THREE.Vector3;
-    let lookAt: THREE.Vector3;
-    if (p < 0.55) {
-      const t = smooth(p / 0.55);
-      camPos = camStart.lerp(camMid, t);
-      lookAt = lookStart.clone().lerp(new THREE.Vector3(0.2, 0, -0.6), t);
-    } else {
-      const t = smooth((p - 0.55) / 0.45);
-      camPos = camMid.lerp(camEnd, t);
-      lookAt = new THREE.Vector3(0.2, 0, -0.6).lerp(lookEnd, t);
-    }
-    this.camera.position.copy(camPos);
-    this.camera.lookAt(lookAt);
+    const lift = this.degraded ? 1.6 : 0;
+    const pull = this.degraded ? 1.3 : 1;
+    const stopCam = (lng: number, lat: number, dx: number, dy: number, dz: number) => {
+      const [x, y] = project(lng, lat);
+      return {
+        cam: new THREE.Vector3(x + dx * pull, dy + lift, -y + dz * pull),
+        look: new THREE.Vector3(x, 0.2, -y),
+      };
+    };
+    const frames = [
+      {
+        cam: new THREE.Vector3(sway, 9.5 + lift, 12.5 * pull),
+        look: new THREE.Vector3(0, 0, 0.4),
+        focus: [1, 1, 1],
+      },
+      { ...stopCam(121.5, 25.02, 2.6, 3.4, 5.2), focus: [1, 0.22, 0.22] },
+      { ...stopCam(120.68, 24.14, 2.8, 3.2, 5.4), focus: [0.22, 1, 0.22] },
+      { ...stopCam(120.26, 22.81, 3.0, 3.6, 5.8), focus: [0.22, 0.22, 1] },
+      {
+        cam: new THREE.Vector3(sway, 10.5 + lift, 14 * pull),
+        look: new THREE.Vector3(0, 0, 0.2),
+        focus: [1, 1, 1],
+      },
+    ];
+    const seg = Math.min(3, Math.floor(p * 4));
+    const t = smooth(p * 4 - seg);
+    const from = frames[seg];
+    const to = frames[seg + 1];
+    this.camera.position.copy(from.cam.clone().lerp(to.cam, t));
+    this.camera.lookAt(from.look.clone().lerp(to.look, t));
+    const focus = from.focus.map((f, i) => f + (to.focus[i] - f) * t);
 
-    // 建物升起：進度 0.08–0.75 依 delay 錯開。
+    // 建物量體：hero 段升起；聚焦區亮起並略增高，其他區退後成紙灰。
+    const faded = new THREE.Color(0xd9d5c9);
+    const tmpColor = new THREE.Color();
     for (let i = 0; i < this.blockData.length; i++) {
       const b = this.blockData[i];
-      const t = smooth((p - 0.08 - b.delay * 0.5) / 0.32);
+      const rise = smooth((p - 0.02 - b.delay * 0.14) / 0.16);
+      const weight = focus[b.region];
       this.dummy.position.set(b.x, 0, b.z);
-      this.dummy.scale.set(1, Math.max(0.001, b.height * t), 1);
+      this.dummy.scale.set(1, Math.max(0.001, b.height * rise * (0.85 + 0.3 * weight)), 1);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.updateMatrix();
       this.blocks.setMatrixAt(i, this.dummy.matrix);
+      tmpColor.copy(b.baseColor).lerp(faded, (1 - weight) * 0.82);
+      this.blocks.setColorAt(i, tmpColor);
     }
     this.blocks.instanceMatrix.needsUpdate = true;
+    if (this.blocks.instanceColor) this.blocks.instanceColor.needsUpdate = true;
 
-    // 風險標記：進度 0.5 後浮現，帶輕微上下浮動。
+    // 風險標記：台南高雄站（progress 0.58–0.75）浮現，收尾站保留較淡。
+    const pinIn = smooth((p - 0.58) / 0.17);
+    const pinHold = 1 - smooth((p - 0.88) / 0.12) * 0.35;
     for (let i = 0; i < this.pinData.length; i++) {
       const pin = this.pinData[i];
-      const t = smooth((p - 0.5 - pin.delay * 0.3) / 0.18);
+      const pt = smooth(pinIn * 1.3 - pin.delay * 0.3) * pinHold;
       const bob = this.degraded ? 0 : Math.sin(elapsed * 1.6 + i) * 0.03;
       this.dummy.position.set(pin.x, 0.42 + bob, pin.z);
-      this.dummy.scale.setScalar(Math.max(0.001, t));
+      this.dummy.scale.setScalar(Math.max(0.001, pt));
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.updateMatrix();
       this.pins.setMatrixAt(i, this.dummy.matrix);
     }
     this.pins.instanceMatrix.needsUpdate = true;
 
-    // 評分圈：進度 0.78 後依序擴散淡入。
+    // 評分圈：雙北站（progress 0.14–0.3）擴散，離開後淡出。
+    const ringIn = smooth((p - 0.1) / 0.14);
+    const ringOut = 1 - smooth((p - 0.4) / 0.12);
     this.rings.children.forEach((ring, i) => {
-      const t = smooth((p - 0.78 - i * 0.05) / 0.14);
+      const rt = smooth(ringIn * 1.2 - i * 0.08) * ringOut;
       const mesh = ring as THREE.Mesh;
-      mesh.scale.setScalar(0.6 + t * 0.9);
-      (mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.85;
+      mesh.scale.setScalar(0.6 + rt * 0.9);
+      (mesh.material as THREE.MeshBasicMaterial).opacity = rt * 0.85;
     });
   }
 }

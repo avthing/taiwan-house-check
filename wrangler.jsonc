@@ -9,7 +9,12 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/api/*",
-      "/data/*/*.pmtiles"
+      "/data/*/*.pmtiles",
+      "/",
+      "/map",
+      "/map/",
+      "/intro",
+      "/intro/"
     ]
   },
   "previews": {}

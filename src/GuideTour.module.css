@@ -1,8 +1,11 @@
-/* 問號引導提示卡：A 測繪圖紙風，左下固定、不遮擋操作區。 */
+/* 問號引導提示卡：A 測繪圖紙風。桌面置於畫面下方中央，
+   避開左側工作區（含條件找房「找地點」按鈕）與右側檢視面板；
+   手機改貼頂欄下方，避免遮住底部面板按鈕。 */
 
 .card {
   position: fixed;
-  left: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
   bottom: 1rem;
   z-index: var(--z-modal, 60);
   width: min(22rem, calc(100vw - 2rem));
@@ -103,7 +106,9 @@
   .card {
     left: 0.75rem;
     right: 0.75rem;
-    bottom: 0.75rem;
+    top: 3.75rem;
+    bottom: auto;
+    transform: none;
     width: auto;
     padding: 0.75rem 0.9rem;
   }

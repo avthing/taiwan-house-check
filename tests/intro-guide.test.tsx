@@ -161,7 +161,7 @@ describe('介紹頁', () => {
     })) as unknown as typeof window.matchMedia;
   }
 
-  it('reduced-motion：靜態完整內容、無 canvas、進地圖連結指向 /', () => {
+  it('reduced-motion：靜態完整內容、無 canvas、進地圖連結指向 /map', () => {
     stubMatchMedia(true);
     expect(prefersReducedMotion()).toBe(true);
     act(() => root.render(<IntroPage />));
@@ -169,7 +169,11 @@ describe('介紹頁', () => {
     expect(container.textContent).toContain('先找地點');
     expect(container.textContent).toContain('房仲不會主動講的事');
     expect(container.textContent).toContain('48,893');
-    const mapLinks = [...container.querySelectorAll('a')].filter((a) => a.getAttribute('href') === '/');
+    // 生活圈四站靜態版完整呈現（雙北→台中→台南高雄→全臺）
+    for (const stop of ['第一站・雙北', '第二站・台中', '第三站・台南高雄', '最後一站・全臺']) {
+      expect(container.textContent).toContain(stop);
+    }
+    const mapLinks = [...container.querySelectorAll('a')].filter((a) => a.getAttribute('href') === '/map');
     // 首屏 header、hero、結尾至少三個進地圖入口
     expect(mapLinks.length).toBeGreaterThanOrEqual(3);
     expect(container.textContent).not.toContain('您');

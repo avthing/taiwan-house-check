@@ -173,6 +173,15 @@
   max-width: 72rem;
 }
 
+/* 生活圈四站：每站約一個畫面高，與場景關鍵幀均分進度對齊，
+   相機飛到該區時內容正好在畫面中央。 */
+.stop {
+  min-height: 95vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
 .sectionEyebrow {
   margin: 0 0 0.6rem;
   font-family: "IBM Plex Mono", monospace;
@@ -278,8 +287,9 @@
 }
 
 .finalCta {
-  padding: clamp(3.5rem, 10vh, 6rem) clamp(1rem, 5vw, 3.5rem);
-  max-width: 72rem;
+  margin-top: clamp(3rem, 8vh, 5rem);
+  padding-top: clamp(2rem, 6vh, 3.5rem);
+  border-top: 1px solid #d8d4c8;
 }
 
 .finalCta .primaryCta {
@@ -304,6 +314,11 @@
   .hero {
     min-height: auto;
     padding-top: 3rem;
+  }
+
+  /* 手機內容較長，四站不強制等高，避免大段空白；相機仍依序飛。 */
+  .stop {
+    min-height: auto;
   }
 
   .stats {

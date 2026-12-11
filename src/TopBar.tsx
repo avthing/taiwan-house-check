@@ -22,7 +22,11 @@ export type TopBarProps = {
 export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, onOpenGuide, addressSearchSlot, mode, onModeChange }: TopBarProps) {
   return (
     <header className={styles.topBar}>
-      <h1 className={styles.brand}>台灣買房環境查詢地圖</h1>
+      <h1 className={styles.brand}>
+        <a className={styles.brandLink} href="/intro" aria-label="回網站介紹頁" title="回網站介紹頁">
+          台灣買房環境查詢地圖
+        </a>
+      </h1>
       <div className={styles.searchSlot}>{addressSearchSlot}</div>
       <div className={styles.citySwitcher}>
         <select
@@ -78,7 +82,7 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, o
       </button>
       <a
         className={styles.introLink}
-        href="/intro.html"
+        href="/intro"
         aria-label="網站介紹"
         title="網站介紹"
       >

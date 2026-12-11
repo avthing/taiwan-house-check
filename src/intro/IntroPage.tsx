@@ -3,10 +3,12 @@ import styles from './IntroPage.module.css';
 
 /**
  * 封面介紹頁（2026-12-11 Barry 拍板）：
- * 獨立頁面、按鈕進地圖（地圖網址不動）；GSAP ScrollTrigger＋Three.js
- * 滾動敘事，酷炫優先、手機降級；prefers-reduced-motion 直接呈現
- * 靜態完整內容。主命題「先找地點再找房」，支撐材料「房仲不會
- * 主動講的事」。
+ * 根目錄預設本頁，按鈕進地圖（/map）；帶地圖參數的舊連結由
+ * Worker 直達地圖。GSAP ScrollTrigger＋Three.js 生活圈依序聚焦
+ * 滾動敘事：雙北（逐棟評分）→ 台中（條件找房）→
+ * 台南高雄（災害與嫌惡扣分）→ 全臺（九市覆蓋與開放資料）。
+ * 酷炫優先、手機降級；prefers-reduced-motion 直接呈現靜態
+ * 完整四站內容。主命題「先找地點再找房」。
  */
 
 export function prefersReducedMotion(): boolean {
@@ -65,18 +67,18 @@ const SCORE_FACTORS: ReadonlyArray<{ label: string; share: string; body: string 
   { label: '公園', share: '12.5%', body: '公園距離與數量，散步遛狗有沒有地方去。' },
 ];
 
-const HOW_TO: ReadonlyArray<{ title: string; body: string }> = [
+const FINDER_STEPS: ReadonlyArray<{ title: string; body: string }> = [
   {
-    title: '點一棟，看結論卡',
-    body: '地圖放大到街道層級，點任意建物，先看總分和加減分最大的三項，想細看再展開明細。',
+    title: '先給條件',
+    body: '預算（單價或總價）、離捷運多近、要不要公園和學校、避開災害與嫌惡設施，勾選就好，不用打字。',
   },
   {
-    title: '開圖層，查風險',
-    body: '淹水、斷層、嫌惡設施、學區、公車站牌，三十個圖層自己開關，查你真正在意的事。',
+    title: '系統挑地點',
+    body: '從九市 48,893 棟逐棟資料裡挑出最符合的前十名地點，每處附上推薦理由和分數明細。',
   },
   {
-    title: '給條件，反過來找地點',
-    body: '輸入預算和條件，系統從九市逐棟資料挑出最符合的地點。先決定住哪一帶，再去物件網站找房。',
+    title: '再去找那一區的房',
+    body: '本站沒有物件清單、沒有廣告、沒有仲介。先決定住哪一帶，再去你習慣的物件網站找那一區的房子，順序反過來，功課做在前面。',
   },
 ];
 
@@ -137,7 +139,7 @@ export function IntroPage() {
         });
         // 捲到內容區後場景退後，讓文字好讀（只動 opacity）。
         gsap.to(canvas, {
-          opacity: 0.42,
+          opacity: 0.8,
           ease: 'none',
           scrollTrigger: {
             trigger: root,
@@ -180,7 +182,7 @@ export function IntroPage() {
 
       <header className={styles.header}>
         <span className={styles.brand}>台灣買房環境查詢地圖</span>
-        <a className={styles.headerCta} href="/">
+        <a className={styles.headerCta} href="/map">
           進入地圖
         </a>
       </header>
@@ -199,11 +201,11 @@ export function IntroPage() {
             先挑對地點，再去找那一區的房子。
           </p>
           <div className={styles.heroActions} data-reveal>
-            <a className={styles.primaryCta} href="/">
+            <a className={styles.primaryCta} href="/map">
               進入地圖開始查
             </a>
-            <a className={styles.ghostCta} href="#how-to">
-              先看怎麼用
+            <a className={styles.ghostCta} href="#stop-1">
+              跟著生活圈看一遍
             </a>
           </div>
           <dl className={styles.stats} data-reveal>
@@ -216,33 +218,17 @@ export function IntroPage() {
           </dl>
         </section>
 
-        <section className={styles.section}>
-          <p className={styles.sectionEyebrow} data-reveal>房仲不會主動講的事</p>
+        <section className={`${styles.section} ${styles.stop}`} id="stop-1">
+          <p className={styles.sectionEyebrow} data-reveal>第一站・雙北</p>
           <h2 className={styles.sectionTitle} data-reveal>
-            扣分寫在明處，不靠運氣
+            點一棟，看它為什麼是這個分數
           </h2>
           <p className={styles.sectionLead} data-reveal>
-            自然災害與嫌惡設施共用扣分上限，級距全部公開。
-            哪一項扣了多少分、為什麼扣，點開建物就看得到明細。
-          </p>
-          <div className={styles.cardGrid}>
-            {HIDDEN_RISKS.map((risk) => (
-              <article key={risk.title} className={styles.card} data-reveal>
-                <h3 className={styles.cardTitle}>{risk.title}</h3>
-                <p className={styles.cardBody}>{risk.body}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className={styles.section}>
-          <p className={styles.sectionEyebrow} data-reveal>分數怎麼算</p>
-          <h2 className={styles.sectionTitle} data-reveal>
-            四個面向加分，災害與嫌惡扣分
-          </h2>
-          <p className={styles.sectionLead} data-reveal>
-            預設權重換算後的實佔比例寫在下面，你也可以在地圖設定裡自己調權重。
-            另外提供全國分數與縣市分數兩種口徑：跨縣市比較看全國，
+            地圖放大到街道層級，點任意建物，先看結論卡：總分，
+            加減分最大的三項，一句話講完。想細看再展開明細，
+            每一分從哪來都寫得出來。四個面向加分，預設權重
+            換算後的實佔比例在下面，你也可以在地圖設定裡自己調；
+            另外有全國分數與縣市分數兩種口徑，跨縣市比較看全國，
             在同一個城市裡挑地點看縣市，預設顯示縣市分數。
           </p>
           <div className={styles.factorList}>
@@ -267,13 +253,17 @@ export function IntroPage() {
           </p>
         </section>
 
-        <section className={styles.section} id="how-to">
-          <p className={styles.sectionEyebrow} data-reveal>怎麼用</p>
+        <section className={`${styles.section} ${styles.stop}`} id="stop-2">
+          <p className={styles.sectionEyebrow} data-reveal>第二站・台中</p>
           <h2 className={styles.sectionTitle} data-reveal>
-            三個動作就夠了
+            不知道住哪？給條件，反過來找地點
           </h2>
+          <p className={styles.sectionLead} data-reveal>
+            多數人找房是先看到物件、再勉強接受地點。這裡反過來：
+            先講你的條件，讓逐棟資料替你挑地點。
+          </p>
           <div className={styles.cardGrid}>
-            {HOW_TO.map((step, i) => (
+            {FINDER_STEPS.map((step, i) => (
               <article key={step.title} className={styles.card} data-reveal>
                 <p className={styles.stepNo}>{String(i + 1).padStart(2, '0')}</p>
                 <h3 className={styles.cardTitle}>{step.title}</h3>
@@ -281,18 +271,38 @@ export function IntroPage() {
               </article>
             ))}
           </div>
-          <p className={styles.note} data-reveal>
-            地圖右上方有問號按鈕，點了會帶你實際操作一次這三步。
-            本站沒有物件清單、沒有廣告、沒有仲介，先在這裡挑好地點，
-            再去你習慣的物件網站找那一區的房子。
-          </p>
         </section>
 
-        <section className={styles.section}>
-          <p className={styles.sectionEyebrow} data-reveal>資料來源與限制</p>
+        <section className={`${styles.section} ${styles.stop}`} id="stop-3">
+          <p className={styles.sectionEyebrow} data-reveal>第三站・台南高雄</p>
           <h2 className={styles.sectionTitle} data-reveal>
-            開放資料，限制也講清楚
+            房仲不會主動講的事，扣分寫在明處
           </h2>
+          <p className={styles.sectionLead} data-reveal>
+            淹水、土壤液化、活動斷層、嫌惡設施，自然災害與嫌惡
+            共用扣分上限，級距全部公開。開圖層就看得到範圍，
+            點建物就看得到哪一項扣了多少分、為什麼扣。
+          </p>
+          <div className={styles.cardGrid}>
+            {HIDDEN_RISKS.map((risk) => (
+              <article key={risk.title} className={styles.card} data-reveal>
+                <h3 className={styles.cardTitle}>{risk.title}</h3>
+                <p className={styles.cardBody}>{risk.body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className={`${styles.section} ${styles.stop}`} id="stop-4">
+          <p className={styles.sectionEyebrow} data-reveal>最後一站・全臺</p>
+          <h2 className={styles.sectionTitle} data-reveal>
+            九個城市，一套公開的算法
+          </h2>
+          <p className={styles.sectionLead} data-reveal>
+            臺北、新北、桃園、臺中、臺南、高雄、新竹市、新竹縣、基隆，
+            同一套評分方法、同樣的圖層。資料來自開放資料，
+            限制也講清楚。
+          </p>
           <div className={styles.cardGrid}>
             <article className={styles.card} data-reveal>
               <h3 className={styles.cardTitle}>資料來源</h3>
@@ -312,18 +322,20 @@ export function IntroPage() {
               </p>
             </article>
           </div>
-        </section>
-
-        <section className={styles.finalCta}>
-          <h2 className={styles.sectionTitle} data-reveal>
-            先挑地點，再挑房子
-          </h2>
-          <p className={styles.sectionLead} data-reveal>
-            從你正在考慮的那一區開始，點一棟看看。
+          <p className={styles.note} data-reveal>
+            地圖右上方有問號按鈕，點了會帶你實際操作一次：
+            點建物、開圖層、給條件找地點。發現資料有誤，
+            地圖頁也有回饋按鈕，送出就會開一筆公開的修正紀錄。
           </p>
-          <a className={styles.primaryCta} href="/" data-reveal>
-            進入地圖
-          </a>
+          <div className={styles.finalCta} data-reveal>
+            <h2 className={styles.sectionTitle}>先挑地點，再挑房子</h2>
+            <p className={styles.sectionLead}>
+              從你正在考慮的那一區開始，點一棟看看。
+            </p>
+            <a className={styles.primaryCta} href="/map">
+              進入地圖
+            </a>
+          </div>
         </section>
       </main>
 

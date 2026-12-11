@@ -14,7 +14,7 @@ export type GuideTourProps = {
 /**
  * 問號引導提示卡（2026-12-11）：只在使用者點問號後出現，
  * 每步等使用者實際操作完成才推進（推進邏輯在 guideTour.ts，
- * 由 TaipeiMap 餵訊號）。卡片固定在畫面左下，手機版貼齊底部
+ * 由 TaipeiMap 餵訊號）。卡片固定在畫面下方中央避開左右面板，手機版貼頂欄下方
  * 兩側但不全屏遮擋，地圖與面板仍可操作。
  */
 export function GuideTour({ state, onEnd, onStepEnter }: GuideTourProps) {

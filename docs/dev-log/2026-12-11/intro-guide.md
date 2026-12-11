@@ -76,3 +76,29 @@ Barry 21:55–22:02 逐題拍板、22:59 指示現在派工。決策：獨立介
 - 臺灣輪廓為簡化多邊形，僅供視覺呈現，非測量用途。
 - 引導第 2 步若使用者在引導中切換城市，manifest 預設
   圖層重算可能造成誤推進（機率低，未特別處理）。
+
+## 決策變更：預設介紹頁＋生活圈四站敘事（2026-12-11 23:15–23:17 Barry 拍板）
+
+- Barry 看預覽後改決策：根目錄預設先顯示介紹頁再帶到地圖，
+  帶地圖參數（URL codec 參數清單）的舊連結直達地圖、不轉址、
+  參數原樣保留；只有 utm 等非地圖參數仍顯示介紹頁。
+  地圖乾淨路徑 `/map`，介紹頁 `/intro`（`/intro.html` 由
+  assets html_handling 307 導向 `/intro`）。Worker 新增頁面
+  路由向 ASSETS 取既有建置檔，`run_worker_first` 只加
+  `/`、`/map(/)`、`/intro(/)`，`/api/*`、pmtiles Range、
+  靜態資產直出不受影響。介紹頁補 OG meta，根目錄分享
+  呈現介紹頁資訊。進地圖按鈕改指 `/map`，地圖頂欄品牌
+  標題與「介紹」連結回 `/intro`。
+- 介紹頁動畫改生活圈依序聚焦：全臺遠景 → 雙北（逐棟評分
+  與結論卡、四面向權重）→ 台中（條件找房）→ 台南高雄
+  （淹水、液化、嫌惡扣分，風險標記浮現）→ 拉遠全臺
+  （九市覆蓋、開放資料與限制、進地圖壓軸）。相機隨
+  ScrollTrigger scrub 飛向該區，該區量體亮起、其他區退後；
+  只動 transform／opacity／instance color、不用 pin。
+  手機降級與 prefers-reduced-motion 靜態四站完整呈現維持。
+- 引導提示卡由左下改畫面下方中央（手機貼頂欄下方），
+  避免第 3 步覆蓋條件找房面板「找地點」按鈕。
+- 新增 `tests/worker-routing.test.ts` 路由邏輯測試；
+  `tests/pmtiles-range.test.ts` 的 run_worker_first 期望
+  同步新清單。本機 wrangler dev 實測各路徑回應與
+  Playwright 四站截圖自驗。
