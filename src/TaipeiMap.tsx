@@ -2057,6 +2057,7 @@ export function TaipeiMap() {
           layersSlot={(
             <LayerPanel
               layers={manifestLayers}
+              cityId={cityId}
               loading={manifestLoading}
               manifestError={releaseUnavailable}
               enabledLayerIds={enabledLayerIds}

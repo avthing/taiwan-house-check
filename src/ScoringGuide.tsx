@@ -3,18 +3,19 @@ import styles from './ScoringGuide.module.css';
 /**
  * 評分方式說明（2026-12-11 Barry 指示圖表化）：設定頁「評分方式」與
  * 圖層面板「給分標準說明」共用同一元件，取代長段落文字。
- * 數字與 src/livabilityScore.ts 公式保持一致，改公式時須同步本檔。
+ * 數字與 src/livabilityScore.ts 公式保持一致，改公式時須同步本檔
+ * （tests/scoring-guide-consistency.test.ts 斷言權重與生活階梯不漂移）。
  * 視覺：A 測繪圖紙風（靛藍／陶紅／暖紙、細線表格、inline SVG 小圖）。
  */
 
-const WEIGHT_SEGMENTS = [
+export const WEIGHT_SEGMENTS = [
   { label: '交通', share: 37.5, preset: 30, alpha: 1 },
   { label: '生活機能', share: 31.25, preset: 25, alpha: 0.72 },
   { label: '醫療', share: 18.75, preset: 15, alpha: 0.48 },
   { label: '公園', share: 12.5, preset: 10, alpha: 0.28 },
 ] as const;
 
-const LIVING_STEPS = [
+export const LIVING_STEPS = [
   { label: '0 家', points: 0 },
   { label: '1–4 家', points: 20 },
   { label: '5–8 家', points: 40 },

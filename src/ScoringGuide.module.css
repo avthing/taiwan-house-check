@@ -28,6 +28,9 @@
   display: grid;
   gap: 0.9rem;
   min-width: 0;
+  /* 窄面板（圖層面板約 340px）與設定 modal 寬版共用同一元件，
+     以容器寬度切換緊湊排版，表格一律不橫向捲動。 */
+  container-type: inline-size;
 }
 
 .scoringGuide section {
@@ -272,8 +275,9 @@
 }
 
 /* ---- 表格 ---- */
+/* 不橫向捲動：欄位文字一律可換行，窄面板內完整可見（2026-12-11 預覽驗證修正）。 */
 .tableWrap {
-  overflow-x: auto;
+  overflow: hidden;
   margin-top: 0.4rem;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
@@ -292,7 +296,7 @@
   border-bottom: 1px solid var(--border-subtle);
   text-align: center;
   font-family: var(--font-num);
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .guideTable thead th {
@@ -301,6 +305,7 @@
   font-family: var(--font-ui);
   font-weight: 700;
   font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 .guideTable tbody th[scope='row'] {
@@ -319,13 +324,64 @@
 .compareTable td {
   text-align: left;
   font-family: var(--font-ui);
-  white-space: normal;
   color: var(--text-muted);
   vertical-align: top;
-  min-width: 7.5rem;
 }
 
 .compareTable tbody th[scope='row'] {
-  white-space: nowrap;
   vertical-align: top;
+  width: 5.8em;
+}
+
+/* ---- 窄寬緊湊排版（圖層面板約 340px；設定 modal 寬版維持上方表格） ---- */
+@container (max-width: 400px) {
+  .scoringGuide {
+    font-size: 0.75rem;
+    gap: 0.75rem;
+  }
+
+  .guideNote {
+    font-size: 0.72rem;
+  }
+
+  .guideTable {
+    font-size: 0.7rem;
+  }
+
+  .guideTable th,
+  .guideTable td {
+    padding: 0.26rem 0.34rem;
+  }
+
+  .guideTable thead th {
+    font-size: 0.68rem;
+    /* 窄寬下表頭（如「縣市分數（預設）」）允許換行，避免擠壓其他欄逐字直排。 */
+    white-space: normal;
+  }
+
+  .compareTable tbody th[scope='row'] {
+    width: 4.6em;
+  }
+
+  .weightName,
+  .weightPreset {
+    white-space: normal;
+    line-height: 1.3;
+  }
+
+  .formulaChip {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .stepBarLabel {
+    font-size: 0.6rem;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  .parkCountLabel {
+    white-space: normal;
+  }
 }

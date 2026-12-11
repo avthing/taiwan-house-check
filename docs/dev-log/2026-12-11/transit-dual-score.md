@@ -119,3 +119,27 @@ Release 資產更換與 release.json 更新不在本 PR（資產先換、release
    切點（`computeBuildingPriceTiers`），切換城市重算並同步既有標籤顏色。
    實例：臺南切點 19／23／26／30／35 萬（3,660 棟，中位數 26.3 萬）。
    價格篩選區間維持絕對金額，不在本輪範圍。
+
+### 預覽驗證後修正（同日，PR #26 未合併前）
+
+預覽站逐項驗證發現兩處，修正後仍進 PR #26：
+
+1. **ScoringGuide 窄寬橫向溢出**：圖層面板約 340px 下，交通加分表、全國 vs
+   縣市對照表、自然災害扣分表出現橫向捲軸、欄位截斷與逐字直排
+   （`.tableWrap` overflow-x auto＋儲存格 nowrap＋對照表 td min-width 7.5rem）。
+   改為表格一律不橫捲：欄位文字可換行、移除 min-width，根元素設
+   container-type: inline-size，容器 ≤400px 時字級／padding 收斂
+   （設定 modal 寬版維持表格）。本機 vite harness 載入真實元件＋CSS，
+   Playwright 量測 340px 與 448px 兩寬：四張表 scrollWidth＝clientWidth、
+   無溢出元素、無窄欄逐字直排，截圖目視確認。
+   另補 `tests/scoring-guide-consistency.test.ts`：斷言圖表權重
+   （預設 30／25／15／10、實佔 37.5／31.25／18.75／12.5%）與生活階梯
+   （0／20／40／60／78／92／100）對齊 `DEFAULT_LIVABILITY_WEIGHTS` 與
+   `LIVING_COUNT_BANDS`，改公式未同步說明時先失敗。數字本身未更動。
+2. **活動斷層地質敏感區舊註記**：圖層面板寫死的「臺北市與新北市目前沒有
+   公告的活動斷層地質敏感區（山腳斷層尚未公告）…」在所有城市都顯示，
+   切到臺南仍出現。來源為前端 `src/LayerPanel.tsx` 常駐提示，非資料包
+   manifest（各市 manifest usageNotice／coverage 本就正確）。改為
+   LayerPanel 接收 cityId，註記與「看有資料的地方」按鈕僅臺北／新北顯示；
+   其他城市不顯示錯誤註記，說明抽屜照常呈現該市 manifest 用途與覆蓋範圍。
+   不需重建資料包。測試新增臺南不顯示、新北顯示兩案例。

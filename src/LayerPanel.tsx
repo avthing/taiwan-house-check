@@ -39,6 +39,8 @@ export type DistrictPriceSummary = {
 
 export type LayerPanelProps = {
   layers: readonly LayerEntry[];
+  /** 目前城市 id（活動斷層地質敏感區臺北／新北未公告註記僅在該兩市顯示）；未傳入時不顯示該註記。 */
+  cityId?: string;
   loading: boolean;
   manifestError: boolean;
   enabledLayerIds: ReadonlySet<string>;
@@ -124,6 +126,7 @@ export function getNimbySubcategoryIconKey(subcategory: string): string | undefi
  */
 export function LayerPanel({
   layers,
+  cityId,
   loading,
   manifestError,
   enabledLayerIds,
@@ -505,7 +508,9 @@ export function LayerPanel({
           </p>
         )}
 
-        {interactive && layer.id === 'fault-sensitive-zone' ? (
+        {/* 臺北／新北尚無公告的活動斷層地質敏感區（山腳斷層未公告），常駐顯著提示；
+            其他縣市有公告資料，不顯示此註記（圖層說明抽屜已有該市 manifest 用途與覆蓋範圍）。 */}
+        {interactive && layer.id === 'fault-sensitive-zone' && (cityId === 'taipei' || cityId === 'newtaipei') ? (
           <div className={styles.layerProminentNotice} role="note" aria-label="活動斷層地質敏感區臺北市說明">
             <p className={styles.layerProminentNoticeText}>
               臺北市與新北市目前沒有公告的活動斷層地質敏感區（山腳斷層尚未公告），所以這裡看不到圖面；其他縣市有資料。
