@@ -13,7 +13,9 @@ import {
 } from './layerTypes';
 import type { LayerEntry, PanelCategoryId } from './layerTypes';
 import type { LayerLoadStatus } from './layerLoading';
-import { LIVABILITY_LOW_SCORE_EXPLANATIONS, LIVABILITY_SCORING_RULES } from './livabilityScore';
+import { ScoringGuide } from './ScoringGuide';
+import type { DistrictPriceTiers } from './districtPriceTiers';
+import type { BuildingPriceTiers } from './buildingPointsTypes';
 import { getPoiIconDataUrl } from './poiIconSprites';
 import { loadCollapsedLayerGroups, saveCollapsedLayerGroups } from './layerGroupCollapsed';
 import {
@@ -45,6 +47,10 @@ export type LayerPanelProps = {
   opacities: Readonly<Record<string, number>>;
   selectedScenarios: Readonly<Record<string, string>>;
   priceSummary?: DistrictPriceSummary | null;
+  /** 行政區均價在地化級距（依該市區均價五分位，與地圖填色同源）；未傳入時圖例顯示載入提示。 */
+  districtPriceTiers?: DistrictPriceTiers | null;
+  /** 建物單價在地化級距（依該市建物單價 6 等分位，與叢集／標籤同源）；未傳入時圖例顯示載入提示。 */
+  buildingPriceTiers?: BuildingPriceTiers | null;
   /** 可選的「逐棟成交」內嵌篩選器插槽（供 4d 金額與房屋類型篩選置於逐棟成交區塊內）。 */
   pricePointsFilterSlot?: React.ReactNode;
   /** 嫌惡設施子類別顯示篩選狀態（純顯示，不影響評分）；未傳入時以預設值顯示。 */
@@ -126,6 +132,8 @@ export function LayerPanel({
   opacities,
   selectedScenarios,
   priceSummary,
+  districtPriceTiers = null,
+  buildingPriceTiers = null,
   pricePointsFilterSlot,
   nimbyFilter = createDefaultNimbyDisplayFilter(),
   onNimbyFilterChange,
@@ -287,7 +295,7 @@ export function LayerPanel({
 
   /** 圖例區塊（抽出共用：一般圖層列與嫌惡子類別區皆用）。 */
   function renderLayerLegend(layer: LayerEntry) {
-    const legend = getLayerLegend(layer.id);
+    const legend = getLayerLegend(layer.id, { districtPriceTiers, buildingPriceTiers });
     if (!legend) return null;
     return (
           <div className={styles.layerLegend} aria-label={`${getLayerDisplayName(layer)}圖例`}>
@@ -372,24 +380,7 @@ export function LayerPanel({
                 <summary className={guideStyles.scoringGuideSummary}>
                   給分標準說明（為何附近有超商分數仍偏低？）
                 </summary>
-                <div className={guideStyles.scoringGuideBody}>
-                  <p className={guideStyles.scoringGuideLead}>
-                    總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；預設顯示縣市分數，行政區卡片為該區近 4 季成交建物之平均，色階沿用全國色階。
-                  </p>
-                  <ul className={guideStyles.scoringGuideList}>
-                    {LIVABILITY_SCORING_RULES.map((entry) => (
-                      <li key={entry.label}>
-                        <strong>{entry.label}：</strong>{entry.rule}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className={guideStyles.scoringGuideFaqTitle}>為何附近明明有超商，分數卻偏低？</div>
-                  <ul className={guideStyles.scoringGuideList}>
-                    {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
-                      <li key={text}>{text}</li>
-                    ))}
-                  </ul>
-                </div>
+                <ScoringGuide districtNoteSuffix="，色階沿用全國色階" />
               </details>
             )}
             {legend.note && <div className={styles.legendNote}>{legend.note}</div>}
@@ -461,7 +452,7 @@ export function LayerPanel({
     const checked = enabledLayerIds.has(layer.id);
     const loadStatus = checked ? layerLoadStates?.[layer.id] : undefined;
     const infoOpen = Boolean(expandedInfoIds[layer.id]);
-    const legend = getLayerLegend(layer.id);
+    const legend = getLayerLegend(layer.id, { districtPriceTiers, buildingPriceTiers });
     const opacity = opacities[layer.id] ?? 0.7;
     const currentScenario = selectedScenarios[layer.id] ?? layer.scenarios?.[0]?.id ?? '';
 

@@ -17,7 +17,7 @@ export const DRAWER_STORAGE_KEY = 'taiwan-house-check.drawerOpen';
 
 export type DistrictCardData = {
   district: string;
-  /** 所屬縣市名（用於 aria-label 等顯示；未提供時 buildDistrictAriaLabel 回退為臺北市）。 */
+  /** 所屬縣市名（用於 aria-label 等顯示；未提供時 buildDistrictAriaLabel 只顯示區名）。 */
   cityName?: string;
   avgPricePerPing: number | null;
   avgPriceWanPerPing: number | null;

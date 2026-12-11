@@ -9,6 +9,7 @@ import type {
   BuildingCategory,
   BuildingPointFeature,
   BuildingPointProperties,
+  BuildingPriceTiers,
   PriceDisplayMode,
 } from './buildingPointsTypes';
 import { formatLivabilityTooltipSummary, resolveScoreView } from './livabilityScore';
@@ -76,11 +77,13 @@ export function createBuildingMarkerElement(
     includeTempleNimby?: boolean;
     cityId?: string | null;
     showNationalScore?: boolean;
+    /** 目前城市建物單價在地化級距（與圖例同源）；未提供時退回預設切點。 */
+    priceTiers?: BuildingPriceTiers | null;
     onClick: (props: BuildingPointProperties) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
   const props = feature.properties;
-  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null);
+  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null, callbacks.priceTiers);
   const category = props.buildingCategory ?? 'other';
   const catInfo = BUILDING_CATEGORY_MAP[category] ?? BUILDING_CATEGORY_MAP.other;
   const ageTier = props.ageTier ?? 'unknown';
@@ -229,12 +232,14 @@ export function createBuildingPricePillElement(
     includeTempleNimby?: boolean;
     cityId?: string | null;
     showNationalScore?: boolean;
+    /** 目前城市建物單價在地化級距（與圖例同源）；未提供時退回預設切點。 */
+    priceTiers?: BuildingPriceTiers | null;
     onClick: (props: BuildingPointProperties) => void;
     onHover?: (props: BuildingPointProperties | null) => void;
   },
 ): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
   const props = feature.properties;
-  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null);
+  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null, callbacks.priceTiers);
   const category = props.buildingCategory ?? 'other';
   const catInfo = BUILDING_CATEGORY_MAP[category] ?? BUILDING_CATEGORY_MAP.other;
   const ageTier = props.ageTier ?? 'unknown';
@@ -323,4 +328,16 @@ export function createBuildingPricePillElement(
   });
 
   return { wrapper, button };
+}
+
+/** 級距重算後更新既有價格標籤色階（切換城市／資料到達時由 TaipeiMap 呼叫）。 */
+export function applyBuildingMarkerTierStyle(
+  button: HTMLButtonElement,
+  props: BuildingPointProperties,
+  priceTiers: BuildingPriceTiers | null,
+): void {
+  const priceTier = getUnitPriceTierStyle(props.latest?.unitPriceWan ?? null, priceTiers);
+  button.style.setProperty('--bldg-bg', priceTier.bg);
+  button.style.setProperty('--bldg-border', priceTier.border);
+  button.style.setProperty('--bldg-text', priceTier.text);
 }

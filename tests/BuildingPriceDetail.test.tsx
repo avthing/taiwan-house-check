@@ -282,6 +282,7 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(specialMarker.button.classList.contains('is-special-only')).toBe(true);
     expect(specialMarker.button.querySelector('.building-marker-price')?.textContent).toBe('※50.0 萬');
     expect(specialMarker.button.querySelector('.building-tooltip-special')?.textContent).toContain('特殊交易，可能偏離市價');
+    // 預設切點僅為在地化級距算出前的過渡（2026-12-11 起依該市分布計算）
     expect(BUILDING_UNIT_PRICE_CUTS).toEqual([55, 65, 75, 90, 105]);
     expect(BUILDING_PRICE_TIERS).toHaveLength(6);
     expect(formatFloorWithTotal('5', 12)).toBe('5／12 層');

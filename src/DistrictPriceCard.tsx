@@ -43,7 +43,7 @@ export function buildDistrictAriaLabel(data: DistrictCardData, showScore = true)
       : '尚無均價資料';
   const yoy = data.isFiltered ? null : formatYoyDisplay(data.yoyChangePct);
   const parts = [
-    `${data.cityName ?? '臺北市'}${data.district}`,
+    `${data.cityName ?? ''}${data.district}`,
     ...(data.isFiltered ? ['篩選中'] : []),
     priceText,
     `樣本數 ${data.sampleCount} 筆`,

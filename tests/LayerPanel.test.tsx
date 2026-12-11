@@ -170,7 +170,7 @@ describe('全部圖層面板（工作區頁面）與 manifest 驅動（3.1 / 3.3
     // 目前無資料的「交通服務」區段直接顯示友善說明與預計加入清單（不得為空白區段）
     const transitSection = host.querySelector('section[aria-label="交通服務"]')!;
     expect(transitSection.textContent).toContain('預計加入');
-    expect(transitSection.textContent).toContain('臺北捷運車站出入口');
+    expect(transitSection.textContent).toContain('捷運車站出入口');
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 

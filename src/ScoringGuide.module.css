@@ -1,54 +1,331 @@
 /**
  * 給分標準說明（ScoringGuide，共用樣式）。
- * LivabilityScorePanel 與 LayerPanel 內嵌同一份給分標準說明，規則共用：
- * 自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變。
- * `.legend-subblock` 是 LayerPanel 圖例區塊的修飾，仍留全域。
+ * 2026-12-11 圖表化：設定頁與圖層面板共用 ScoringGuide 元件，
+ * A 測繪圖紙風（靛藍 #1E3A5F、陶紅 #C2412D、暖紙 #F7F6F2、
+ * 面板圓角 6px／控制項 4px、IBM Plex Mono 數字、無陰影）。
+ * 根元素設 data-theme="survey-a"，以下一律用 semantic token。
  */
 
 .scoringGuideDetails {
   font-size: 0.72rem;
   line-height: 1.5;
-  color: var(--ink);
-}
-
-.scoringGuideDetails.isInPanel {
-  margin: 0 0 0.6rem;
-  padding: 0.4rem 0.55rem;
-  border: 1px solid #d5e5e2;
-  border-radius: 0.45rem;
-  background: #f6fbfa;
+  color: var(--text-primary);
 }
 
 .scoringGuideSummary {
   cursor: pointer;
   font-weight: 700;
-  color: var(--accent, #1f6f78);
+  color: var(--accent, #1e3a5f);
   list-style-position: inside;
 }
 
-.scoringGuideBody {
-  margin-top: 0.4rem;
-}
-
-.scoringGuideLead {
-  margin: 0 0 0.35rem;
-  color: var(--muted);
-}
-
-.scoringGuideFaqTitle {
-  margin: 0.45rem 0 0.25rem;
-  font-weight: 700;
-  color: #153b43;
-}
-
-.scoringGuideList {
-  margin: 0;
-  padding-left: 1.05rem;
+.scoringGuide {
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
   display: grid;
-  gap: 0.25rem;
-  color: var(--muted);
+  gap: 0.9rem;
+  min-width: 0;
 }
 
-.scoringGuideList strong {
-  color: var(--ink);
+.scoringGuide section {
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  border-bottom: 1.5px solid var(--accent);
+  padding-bottom: 0.2rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.sectionBadge {
+  font-family: var(--font-num);
+  font-size: 0.68rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.guideNote {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+.guideNote strong {
+  color: var(--text-primary);
+}
+
+/* ---- 權重橫條 ---- */
+.weightBar {
+  display: flex;
+  height: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+
+.weightSegment {
+  height: 100%;
+}
+
+.weightSegment + .weightSegment {
+  border-left: 1px solid var(--surface-panel);
+}
+
+.weightLabels {
+  display: flex;
+  margin-top: 0.3rem;
+}
+
+.weightLabel {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  min-width: 0;
+  padding: 0 1px;
+}
+
+.weightName {
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.weightValue {
+  font-family: var(--font-num);
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.weightPreset {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* ---- 公式列 ---- */
+.formulaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.55rem;
+}
+
+.formulaChip {
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 0.12rem 0.45rem;
+  font-size: 0.74rem;
+  color: var(--accent);
+  background: var(--surface-panel);
+  white-space: nowrap;
+}
+
+.formulaChip.isDeduction {
+  border-color: var(--status-danger);
+  color: var(--status-danger);
+}
+
+.formulaChip.isTotal {
+  background: var(--accent);
+  color: var(--surface-panel);
+  font-weight: 700;
+}
+
+.formulaOp {
+  font-family: var(--font-num);
+  color: var(--text-muted);
+}
+
+/* ---- 衰減小圖 ---- */
+.chartBlock {
+  margin-top: 0.3rem;
+}
+
+.chartSvg {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+}
+
+.chartAxis {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+}
+
+.chartTick {
+  font-family: var(--font-num);
+  font-size: 8.5px;
+  fill: var(--text-muted);
+}
+
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.chartLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.chartLegendLine {
+  display: inline-block;
+  width: 18px;
+  border-top: 2px solid;
+}
+
+.chartLegendLine.isDashed {
+  border-top-style: dashed;
+}
+
+/* ---- 生活機能階梯長條 ---- */
+.stepBars {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 104px;
+  margin-top: 0.4rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.stepBarCol {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+}
+
+.stepBarValue {
+  font-family: var(--font-num);
+  font-size: 0.72rem;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
+.stepBar {
+  width: 100%;
+  max-width: 34px;
+  border-radius: 2px 2px 0 0;
+}
+
+.stepBarLabel {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  padding: 3px 0 4px;
+}
+
+/* ---- 公園處數尺 ---- */
+.parkCountRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+  font-size: 0.74rem;
+}
+
+.parkCountLabel {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.parkCountScale {
+  flex: 1 1 auto;
+  height: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-muted);
+  min-width: 40px;
+}
+
+.parkCountFill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: rgba(30, 58, 95, 0.35);
+}
+
+.parkCountEnd {
+  font-family: var(--font-num);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* ---- 表格 ---- */
+.tableWrap {
+  overflow-x: auto;
+  margin-top: 0.4rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-panel);
+}
+
+.guideTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.74rem;
+}
+
+.guideTable th,
+.guideTable td {
+  padding: 0.32rem 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
+  font-family: var(--font-num);
+  white-space: nowrap;
+}
+
+.guideTable thead th {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 0.7rem;
+}
+
+.guideTable tbody th[scope='row'] {
+  text-align: left;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: normal;
+}
+
+.guideTable tbody tr:last-child th,
+.guideTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.compareTable td {
+  text-align: left;
+  font-family: var(--font-ui);
+  white-space: normal;
+  color: var(--text-muted);
+  vertical-align: top;
+  min-width: 7.5rem;
+}
+
+.compareTable tbody th[scope='row'] {
+  white-space: nowrap;
+  vertical-align: top;
 }

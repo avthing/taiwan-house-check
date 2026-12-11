@@ -185,7 +185,11 @@ describe('設定頁與寺廟計分偏好', () => {
     expect(container.textContent).toContain('評分方式');
     expect(container.textContent).toContain('500 公尺內超商／超市／市場總家數');
     expect(container.textContent).toContain('為何附近明明有超商，分數卻偏低');
-    expect(container.textContent).toContain('1–4 家 20 分');
+    // 圖表化後：階梯長條標籤與 FAQ 關鍵數字（中位數 19 家、1–4 家僅 20 分）
+    expect(container.textContent).toContain('≥31 家');
+    expect(container.textContent).toContain('中位數 19 家');
+    expect(container.textContent).toContain('1–4 家時全國口徑此項僅 20 分');
+    expect(container.textContent).toContain('全國分數與縣市分數');
   });
 
   it('權重偏好存 localStorage 後重新讀取仍在（重新進站沿用）；格式不符時退回預設', () => {

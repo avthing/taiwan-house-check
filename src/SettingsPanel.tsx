@@ -1,11 +1,7 @@
 import { useEffect, useRef } from 'react';
 import styles from './SettingsPanel.module.css';
-import guideStyles from './ScoringGuide.module.css';
-import {
-  DEFAULT_LIVABILITY_WEIGHTS,
-  LIVABILITY_LOW_SCORE_EXPLANATIONS,
-  LIVABILITY_SCORING_RULES,
-} from './livabilityScore';
+import { ScoringGuide } from './ScoringGuide';
+import { DEFAULT_LIVABILITY_WEIGHTS } from './livabilityScore';
 import type { LivabilityWeights } from './livabilityScore';
 
 const WEIGHT_FIELDS: readonly { key: keyof LivabilityWeights; label: string }[] = [
@@ -163,24 +159,7 @@ export function SettingsPanel({
 
         <section className={styles.settingsSection} aria-label="評分方式">
           <h3 className={styles.settingsSectionTitle}>評分方式</h3>
-          <div className={guideStyles.scoringGuideBody}>
-            <p className={guideStyles.scoringGuideLead}>
-              總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；預設顯示縣市分數，行政區卡片為該區近 4 季成交建物之平均。
-            </p>
-            <ul className={guideStyles.scoringGuideList}>
-              {LIVABILITY_SCORING_RULES.map((entry) => (
-                <li key={entry.label}>
-                  <strong>{entry.label}：</strong>{entry.rule}
-                </li>
-              ))}
-            </ul>
-            <div className={guideStyles.scoringGuideFaqTitle}>為何附近明明有超商，分數卻偏低？</div>
-            <ul className={guideStyles.scoringGuideList}>
-              {LIVABILITY_LOW_SCORE_EXPLANATIONS.map((text) => (
-                <li key={text}>{text}</li>
-              ))}
-            </ul>
-          </div>
+          <ScoringGuide />
         </section>
       </div>
     </div>
