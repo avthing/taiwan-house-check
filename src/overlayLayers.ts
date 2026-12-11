@@ -39,6 +39,8 @@ const OVERLAY_Z_ORDER = [
 ] as const;
 
 import { defaultOpacityFor } from './layerDefaults';
+import { districtPriceFillColorExpression } from './districtPriceTiers';
+import type { DistrictPriceTiers } from './districtPriceTiers';
 
 export function buildWmsTileTemplate(dataUrl: string): string {
   const url = new URL(dataUrl, window.location.origin);
@@ -61,6 +63,8 @@ export type OverlaySyncContext = {
   enabledLayerIds: Set<string>;
   /** 「區塊著色」勾選（只影響 district-price fill，不影響區均價卡片）。 */
   showPriceFill: boolean;
+  /** 行政區均價在地化級距（依該市區均價五分位，與圖例同源）；null＝資料未載入。 */
+  districtPriceTiers: DistrictPriceTiers | null;
   opacities: Record<string, number>;
   selectedScenarios: Record<string, string>;
   priceLayerDataUrl: string | null;
@@ -317,20 +321,8 @@ function syncDistrictPriceFill(instance: MapLibreMap, ctx: OverlaySyncContext, l
       type: 'fill',
       source: sourceId,
       paint: {
-        'fill-color': [
-          'case',
-          ['==', ['coalesce', ['get', 'sampleCount'], 0], 0],
-          '#eceff1',
-          [
-            'step',
-            ['coalesce', ['get', 'avgPriceWanPerPing'], 0],
-            '#e8f5e9',
-            65, '#a5d6a7',
-            80, '#ffe082',
-            95, '#ffab91',
-            110, '#e57373',
-          ],
-        ],
+        // 切點依該市區均價五分位在地化，與圖例共用同一組（districtPriceTiers.ts）。
+        'fill-color': districtPriceFillColorExpression(ctx.districtPriceTiers) as never,
         'fill-opacity': opacity,
       },
     });
@@ -347,6 +339,8 @@ function syncDistrictPriceFill(instance: MapLibreMap, ctx: OverlaySyncContext, l
   if (instance.getLayer(fillId)) {
     instance.setLayoutProperty(fillId, 'visibility', fillVisible ? 'visible' : 'none');
     instance.setPaintProperty(fillId, 'fill-opacity', opacity);
+    // 切換城市／資料到達後切點重算，填色與圖例同步更新。
+    instance.setPaintProperty(fillId, 'fill-color', districtPriceFillColorExpression(ctx.districtPriceTiers) as never);
   }
 }
 

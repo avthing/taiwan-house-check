@@ -38,6 +38,7 @@ export type PoiIconKey =
   | 'parking'
   | 'rail-tra'
   | 'rail-thsr'
+  | 'transfer-station'
   | 'interchange'
   | 'school'
   | 'kindergarten'
@@ -107,6 +108,7 @@ export const POI_ICON_DEFS: readonly PoiIconDefinition[] = [
   { key: 'parking', label: '停車場', symbol: 'P', shape: 'rounded-square', bg: '#2563eb', border: '#ffffff', fg: '#ffffff' },
   { key: 'rail-tra', label: '台鐵車站', symbol: '台', shape: 'rounded-square', bg: '#1e3a8a', border: '#ffffff', fg: '#ffffff' },
   { key: 'rail-thsr', label: '高鐵站', symbol: '高', shape: 'pill', bg: '#c2410c', border: '#ffffff', fg: '#ffffff' },
+  { key: 'transfer-station', label: '轉運站', symbol: '轉', shape: 'pill', bg: '#0f766e', border: '#ffffff', fg: '#ffffff' },
   { key: 'interchange', label: '交流道', symbol: '交', shape: 'diamond', bg: '#0369a1', border: '#ffffff', fg: '#ffffff' },
   // 生活（學校、藥局、圖書館、郵局、運動）
   { key: 'school', label: '學校', symbol: '校', shape: 'rounded-square', bg: '#6d28d9', border: '#ffffff', fg: '#ffffff' },
@@ -671,6 +673,22 @@ export const POI_PICTOGRAMS: Partial<Record<PoiIconKey, PictogramDrawer>> = {
     withFill(ctx, () => {
       dot(ctx, cx - 4, cy + 2, 1.1);
       dot(ctx, cx + 4.5, cy + 2, 1.1);
+    });
+  },
+  'transfer-station': (ctx, cx, cy) => {
+    // 轉運站：站體（屋頂＋月台柱）＋公車意象
+    withStroke(ctx, 2.1, () => {
+      line(ctx, cx - 9, cy - 7, cx + 9, cy - 7);
+      line(ctx, cx - 7.5, cy - 7, cx - 7.5, cy + 8);
+      line(ctx, cx + 7.5, cy - 7, cx + 7.5, cy + 8);
+      ctx.beginPath();
+      ctx.roundRect(cx - 5, cy - 3.5, 10, 8, 2);
+      ctx.stroke();
+      line(ctx, cx - 5, cy + 0.5, cx + 5, cy + 0.5);
+    });
+    withFill(ctx, () => {
+      dot(ctx, cx - 2.6, cy + 2.8, 1);
+      dot(ctx, cx + 2.6, cy + 2.8, 1);
     });
   },
   interchange: (ctx, cx, cy) => {

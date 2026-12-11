@@ -28,8 +28,9 @@ const layer = (points: Array<{ name: string; lng: number; lat: number }>): PoiLa
 const EMPTY = layer([]);
 
 describe('交通分缺陷修復：站位先頂＋公車備援（2026-12-09）', () => {
-  it('原出口級公式不變（回歸）：mrt 為 null 時交通未計分', () => {
-    expect(transitPoints(null, 50)).toEqual({ points: null, busBonus: 0 });
+  it('任一運具量測存在即可計分（2026-12-11 擴大）：mrt 為 null 時主分 0＋公車加分', () => {
+    expect(transitPoints(null, 50)).toEqual({ points: 10, busBonus: 10 });
+    expect(transitPoints(null, null)).toEqual({ points: null, busBonus: 0 });
     expect(transitPoints(250, 80)).toEqual({ points: 100, busBonus: 10 });
     expect(transitPoints(2000, null).points).toBe(0);
   });
@@ -73,7 +74,7 @@ describe('交通分缺陷修復：站位先頂＋公車備援（2026-12-09）', 
     expect(transit?.nearest).toBe('文化中心站');
     expect(transit?.distanceM).toBe(550);
     expect(transit?.detail).toContain('最近公車站距離 550 公尺');
-    expect(transit?.detail).toContain('台鐵站「臺南」480 公尺內，加 10 分');
+    expect(transit?.detail).toContain('台鐵站「臺南」 480 公尺內，加 10 分');
   });
 
   it('buildLivabilityScore TDX 出入口級：公式同出口級、detail 寫明「最近捷運出入口」（TDX）', () => {
@@ -102,7 +103,7 @@ describe('交通分缺陷修復：站位先頂＋公車備援（2026-12-09）', 
     expect(exitTransit?.detail).not.toContain('TDX');
   });
 
-  it('buildLivabilityScore 出口級（預設）輸出與原版一致：nearest／detail 不受新分支影響', () => {
+  it('buildLivabilityScore 出口級（預設）：nearest 為捷運、detail 含主分與加分', () => {
     const score = buildLivabilityScore(sampleMeasurements({
       mrtNearestName: '捷運忠孝復興站',
       mrtDistanceM: 250,
@@ -113,7 +114,7 @@ describe('交通分缺陷修復：站位先頂＋公車備援（2026-12-09）', 
     const transit = score.items.find((i) => i.key === 'transit');
     expect(transit?.nearest).toBe('捷運忠孝復興站');
     expect(transit?.distanceM).toBe(250);
-    expect(transit?.detail).toBe('公車站 80 公尺內，加 10 分');
+    expect(transit?.detail).toBe('最近捷運出入口「捷運忠孝復興站」約 250 公尺；公車站 80 公尺內，加 10 分');
   });
 
   it('量測器 bus-primary 模式：量到公車與台鐵距離並標記模式；預設模式不帶新欄位', () => {
@@ -150,6 +151,6 @@ describe('交通分缺陷修復：站位先頂＋公車備援（2026-12-09）', 
     const m3 = exitMode.measure(121.5, 25.05);
     expect(m3.transit.mrtMeasureKind).toBeUndefined();
     expect(m3.transit.busPrimary).toBeUndefined();
-    expect(m3.transit.railDistanceM).toBeUndefined();
+    expect(m3.transit.railDistanceM).toBeNull(); // 2026-12-11 六運具全模式量測，無點位為 null
   });
 });

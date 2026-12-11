@@ -48,6 +48,8 @@ export type UrlShareState = {
   nimbyDisplayFilter: NimbyDisplayFilterState;
   searchFilter: BuildingSearchFilterState;
   includeTempleNimby: boolean;
+  /** 同時顯示全國分數（預設關閉；開啟時 national=1 進 URL，比照 temple=1）。 */
+  showNationalScore: boolean;
 };
 
 /** 編碼時用來判斷「是否為預設值」的 manifest 衍生預設（由 store 提供）。 */
@@ -73,6 +75,7 @@ export type DecodedUrlState = {
   nimbyDisplayFilter?: NimbyDisplayFilterState;
   searchFilter?: BuildingSearchFilterState;
   includeTempleNimby?: boolean;
+  showNationalScore?: boolean;
 };
 
 const CITY_IDS = new Set(CITY_CONFIGS.map((c) => c.id));
@@ -211,6 +214,7 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   }
 
   if (state.includeTempleNimby) push('temple', '1');
+  if (state.showNationalScore) push('national', '1');
 
   // 只有 v=1（無任何非預設狀態）時回傳空字串，網址保持裸路徑。
   if (parts.length === 1) return '';
@@ -340,6 +344,10 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   const templeRaw = params.get('temple');
   if (templeRaw === '1') out.includeTempleNimby = true;
   else if (templeRaw === '0') out.includeTempleNimby = false;
+
+  const nationalRaw = params.get('national');
+  if (nationalRaw === '1') out.showNationalScore = true;
+  else if (nationalRaw === '0') out.showNationalScore = false;
 
   return out;
 }

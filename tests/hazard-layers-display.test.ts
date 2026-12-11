@@ -107,6 +107,7 @@ function makeCtx(manifestLayers: LayerEntry[], enabledLayerIds: Set<string>): { 
     manifestLayers,
     enabledLayerIds,
     showPriceFill: false,
+    districtPriceTiers: null,
     opacities: {},
     selectedScenarios: {},
     priceLayerDataUrl: null,

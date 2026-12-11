@@ -248,7 +248,7 @@ describe('行政區卡片環境參考分數（公開版衍生）', () => {
     expect(host.querySelector('.district-card-score-ded')?.textContent).toBe('扣分：災害 -0.1 · 嫌惡 -3.5');
 
     const aria = buildDistrictAriaLabel(data);
-    expect(aria).toContain('環境參考分數平均 83.4 分');
+    expect(aria).toContain('環境參考分數（全國分數）平均 83.4 分');
     expect(aria).toContain('得分：交通 98.6');
     expect(aria).toContain('扣分：災害 -0.1 · 嫌惡 -3.5');
 

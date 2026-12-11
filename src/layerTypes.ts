@@ -1,4 +1,6 @@
 import type { LayerEntry, LayerManifest, LayerScenario } from '../worker/manifest';
+import type { DistrictPriceTiers } from './districtPriceTiers';
+import type { BuildingPriceTiers } from './buildingPointsTypes';
 
 export type { LayerEntry, LayerManifest, LayerScenario };
 
@@ -17,7 +19,7 @@ export const PANEL_CATEGORIES: readonly PanelCategoryDefinition[] = [
     id: 'district',
     label: '行政區',
     drawerTitle: '行政區',
-    plannedItems: ['臺北市行政區界', '各行政區住宅均價', '逐棟成屋成交'],
+    plannedItems: ['行政區界', '各行政區住宅均價', '逐棟成屋成交'],
   },
   {
     id: 'hazard',
@@ -29,13 +31,13 @@ export const PANEL_CATEGORIES: readonly PanelCategoryDefinition[] = [
     id: 'transit',
     label: '交通',
     drawerTitle: '交通服務',
-    plannedItems: ['臺北捷運車站出入口', 'YouBike 2.0 站點', '臺北市公車站牌（視授權而定）'],
+    plannedItems: ['捷運車站出入口', 'YouBike 2.0 站點', '公車站牌（視授權而定）'],
   },
   {
     id: 'living',
     label: '醫療與生活',
     drawerTitle: '醫療與生活',
-    plannedItems: ['醫院與診所', '便利商店', '超市量販', '臺北市公園'],
+    plannedItems: ['醫院與診所', '便利商店', '超市量販', '公園'],
   },
   {
     id: 'nimby',
@@ -63,13 +65,19 @@ export type LayerLegend = {
   items: readonly LegendSwatch[];
 };
 
+/** 圖例動態級距（依目前城市分布計算，與地圖填色同源；未載入時為 null）。 */
+export type LayerLegendOptions = {
+  districtPriceTiers?: DistrictPriceTiers | null;
+  buildingPriceTiers?: BuildingPriceTiers | null;
+};
+
 /** 依圖層 ID 回傳對應圖例定義。 */
-export function getLayerLegend(layerId: string): LayerLegend | null {
+export function getLayerLegend(layerId: string, options: LayerLegendOptions = {}): LayerLegend | null {
   switch (layerId) {
     case 'district-boundary':
       return {
         items: [
-          { label: '臺北市行政區界', color: '#4a6b82', line: true },
+          { label: '行政區界', color: '#4a6b82', line: true },
           { label: '滑過高亮區界', color: '#0284c7', line: true },
         ],
       };
@@ -121,31 +129,31 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
           { label: '2.00 m 以上', color: '#311b92' },
         ],
       };
-    case 'district-price':
+    case 'district-price': {
+      // 級距依目前城市各區均價五分位在地化（與填色同源，見 districtPriceTiers.ts）。
+      const tiers = options.districtPriceTiers ?? null;
       return {
         unit: '萬元／坪（近 4 季住宅成屋均價）',
-        items: [
-          { label: '65 萬以下', color: '#e8f5e9', border: '#81c784' },
-          { label: '65–80 萬', color: '#a5d6a7', border: '#66bb6a' },
-          { label: '80–95 萬', color: '#ffe082', border: '#ffb300' },
-          { label: '95–110 萬', color: '#ffab91', border: '#f4511e' },
-          { label: '110 萬以上', color: '#e57373', border: '#c62828' },
-        ],
+        note: tiers
+          ? '級距依該市各行政區均價五分位切點'
+          : '級距依該市各行政區均價五分位切點，資料載入後顯示',
+        items: tiers ? tiers.items : [],
       };
-    case 'price-points':
+    }
+    case 'price-points': {
+      // 級距依目前城市建物單價 6 等分位在地化（與叢集／標籤同源，見 buildingPointsTypes.ts）。
+      const tiers = options.buildingPriceTiers ?? null;
       return {
-        unit: '萬元／坪（6 級分位切點；zoom 13–14.5 叢集，zoom ≥ 14.5 建物圖示，zoom ≥ 16 價格標籤）',
-        note: '僅顯示近 4 季住宅成屋，預售屋未納入；標記前綴「※」代表僅有特殊交易，可能偏離市價',
+        unit: '萬元／坪（依該市建物單價 6 等分位切點；zoom 13–14.5 叢集，zoom ≥ 14.5 建物圖示，zoom ≥ 16 價格標籤）',
+        note: tiers
+          ? '僅顯示近 4 季住宅成屋，預售屋未納入；標記前綴「※」代表僅有特殊交易，可能偏離市價'
+          : '級距依該市建物單價分布計算，資料載入後顯示切點；僅顯示近 4 季住宅成屋，預售屋未納入',
         items: [
-          { label: '55 萬以下', color: '#66bb6a', border: '#2e7d32' },
-          { label: '55–65 萬', color: '#9ccc65', border: '#558b2f' },
-          { label: '65–75 萬', color: '#d4e157', border: '#9e9d24' },
-          { label: '75–90 萬', color: '#ffca28', border: '#d97706' },
-          { label: '90–105 萬', color: '#ff8a65', border: '#ea580c' },
-          { label: '105 萬以上', color: '#e53935', border: '#c62828' },
+          ...(tiers ? tiers.tiers.map((t) => ({ label: t.label, color: t.dot, border: t.border })) : []),
           { label: '※ 僅特殊交易', color: '#b0bec5', border: '#546e7a' },
         ],
       };
+    }
     case 'district-score':
       return {
         note: '勾選後啟用評分模式：行政區卡片顯示區平均分數、滑鼠移過建築物即時顯示參考分數與得分／扣分細項、點開明細顯示完整權重與扣分原因（取消勾選即隱藏）',
@@ -227,10 +235,17 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
       };
     case 'poi-rail-stations':
       return {
-        note: 'zoom ≥ 13 起顯示列車圖示；臺北車站等共站以台鐵／高鐵各一點位呈現（僅呈現，不計分）',
+        note: 'zoom ≥ 13 起顯示列車圖示；臺北車站等共站以台鐵／高鐵各一點位呈現（計入交通分加分：台鐵 ≤500m +10、高鐵 ≤500m +5）',
         items: [
           { label: '台鐵車站', color: '#1e3a8a', iconKey: 'rail-tra' },
           { label: '高鐵站', color: '#c2410c', iconKey: 'rail-thsr' },
+        ],
+      };
+    case 'poi-transfer-stations':
+      return {
+        note: 'zoom ≥ 13 起顯示轉運站／客運總站圖示；OSM 收錄範圍（amenity=bus_station，含客運總站／場站），登錄不完整（三鶯、鳳山、南港東站等未登錄），缺漏不代表不存在（計入交通分加分：≤500m +10、≤1000m +5）',
+        items: [
+          { label: '轉運站', color: '#0f766e', iconKey: 'transfer-station' },
         ],
       };
     case 'poi-interchanges':
@@ -327,20 +342,21 @@ export function getLayerDisplayName(layer: LayerEntry): string {
     'soil-liquefaction': '初級土壤液化潛勢',
     'debris-flow': '土石流潛勢溪流影響範圍',
     'landslide-sensitive-zone': '山崩與地滑地質敏感區',
-    'flood-potential': '臺北市降雨積水模擬圖',
-    'district-price': '臺北市各行政區住宅均價',
+    'flood-potential': '降雨積水模擬圖',
+    'district-price': '各行政區住宅均價',
     'price-points': '逐棟成交',
-    'poi-mrt-exits': '臺北捷運出入口',
+    'poi-mrt-exits': '捷運出入口',
     'poi-youbike': 'YouBike 2.0 站點',
-    'poi-bus-stops': '臺北市公車站牌',
+    'poi-bus-stops': '公車站牌',
     'poi-medical': '醫院與診所',
     'poi-stores': '超商、超市與市場',
-    'poi-parks': '臺北市公園綠地',
+    'poi-parks': '公園綠地',
     'poi-fuel': '加油站與加氣站',
     'poi-nimby-facilities': '嫌惡設施（變電所、電塔、殯葬、廢棄物、污水等）',
     'poi-public-safety': '警察局與消防局',
     'poi-parking': '停車場',
     'poi-rail-stations': '火車站與高鐵站',
+    'poi-transfer-stations': '轉運站',
     'poi-interchanges': '交流道',
     'poi-schools': '學校與幼兒園',
     'poi-pharmacy': '藥局',

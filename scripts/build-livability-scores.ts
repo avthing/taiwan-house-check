@@ -5,8 +5,11 @@ import {
   buildLivabilityScore,
   nimbyGroupDistances,
   nimbyGroupedDeductionWithTemple,
-  railStationBonus,
 } from '../src/livabilityScore.ts';
+import {
+  SCORE_THRESHOLD_VERSION,
+  getCityScoreThresholds,
+} from '../src/scoreThresholds.ts';
 import type {
   BuildingLivabilityScore,
   LivabilityMeasurements,
@@ -110,10 +113,13 @@ export async function loadLivabilityContext(
     loadPoiLayer(poiDir, 'fuel.geojson', tolerateMissing),
     loadPoiLayer(poiDir, 'nimby-facilities.geojson', tolerateMissing),
   ]);
-  // 台鐵站點位僅供公車備援模式加分；缺檔視為空集合（加分歸零，不影響主分）
-  const railStations = options.transitMode === 'bus-primary'
-    ? await loadPoiLayer(poiDir, 'rail-stations.geojson', true)
-    : undefined;
+  // 六運具全計入（2026-12-11）：台鐵／高鐵、轉運站、YouBike 全模式量測加分；
+  // 缺檔視為空集合（加分歸零，不影響主分），與前端即時評分容忍缺圖層的作法一致。
+  const [railStations, transferStations, youbikeStations] = await Promise.all([
+    loadPoiLayer(poiDir, 'rail-stations.geojson', true),
+    loadPoiLayer(poiDir, 'transfer-stations.geojson', true),
+    loadPoiLayer(poiDir, 'youbike.geojson', true),
+  ]);
 
   const includeFlood = options.includeFlood ?? true;
   const floodScenarios: { scenarioKey: string; geojson: FloodScenarioGeoJson }[] = [];
@@ -143,6 +149,8 @@ export async function loadLivabilityContext(
     fuel,
     nimbyFacilities,
     railStations,
+    transferStations,
+    youbikeStations,
     transitMode: options.transitMode,
     floodScenarios,
     includeFlood,
@@ -171,6 +179,17 @@ export type DistrictScoreAggregate = {
   scoreLiving: number | null;
   scoreMedical: number | null;
   scorePark: number | null;
+  /** 縣市分數區平均（建置端預算；基隆或無門檻時為 null，不補零冒充）。 */
+  scoreLocalTotal: number | null;
+  /** 列入寺廟／宮廟扣分時的縣市分數區平均。 */
+  scoreLocalTotalWithTemple: number | null;
+  /** 縣市分數各面向區平均。 */
+  scoreLocalTransit: number | null;
+  scoreLocalLiving: number | null;
+  scoreLocalMedical: number | null;
+  scoreLocalPark: number | null;
+  /** 縣市分數門檻表版本（前端據此判斷資料包是否已更新）。 */
+  scoreThresholdVersion: string | null;
   hazardDeduction: number;
   nimbyDeduction: number;
   /** 列入寺廟／宮廟扣分時的區平均嫌惡扣分。 */
@@ -238,6 +257,8 @@ export async function generateLivabilityScores(options: {
   mergedDistrictLabel?: string;
   /** 交通量測模式（臺中／高雄 mrt-tdx-exit；無捷運城市 bus-primary；未指定為出口級）。 */
   transitMode?: TransitMeasureMode;
+  /** 城市 id（縣市分數區平均預算用；未指定或基隆時縣市分數欄位為 null）。 */
+  cityId?: string;
 }): Promise<LivabilityGenerationSummary> {
   const ctx = await loadLivabilityContext(options.releaseDataDir, {
     includeFlood: options.includeFlood,
@@ -256,6 +277,11 @@ export async function generateLivabilityScores(options: {
   const allTotals: number[] = [];
   const allTotalsWithTemple: number[] = [];
   const allFactorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
+  // 縣市分數（雙分數）：區平均建置端預算，逐棟縣市分數由前端即時算，不入包。
+  const localThresholds = getCityScoreThresholds(options.cityId);
+  const allLocalTotals: number[] = [];
+  const allLocalTotalsWithTemple: number[] = [];
+  const allLocalFactorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
   const allHazardDeductions: number[] = [];
   const allNimbyDeductions: number[] = [];
   const allNimbyDeductionsWithTemple: number[] = [];
@@ -272,6 +298,9 @@ export async function generateLivabilityScores(options: {
     const totals: number[] = [];
     const totalsWithTemple: number[] = [];
     const factorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
+    const localTotals: number[] = [];
+    const localTotalsWithTemple: number[] = [];
+    const localFactorPoints: Record<string, number[]> = { transit: [], living: [], medical: [], park: [] };
     const hazardDeductions: number[] = [];
     const nimbyDeductions: number[] = [];
     const nimbyDeductionsWithTemple: number[] = [];
@@ -279,20 +308,30 @@ export async function generateLivabilityScores(options: {
     for (const feature of geojson.features) {
       const [lng, lat] = feature.geometry.coordinates;
       const measurements = measureBuilding(ctx, lng, lat);
-      const score = buildLivabilityScore(measurements, ctx.updatedAt);
-      // busBonus／nimby deduction 以公式重算值回填量測紀錄，保持輸出自洽
-      const transitItem = score.items.find((i) => i.key === 'transit');
-      measurements.transit.busBonus = transitItem && measurements.transit.busDistanceM !== null
-        ? (measurements.transit.busDistanceM <= 100 ? 10 : measurements.transit.busDistanceM <= 300 ? 5 : 0)
-        : 0;
-      // 公車備援模式：台鐵加分同樣回填（busBonus 在此模式不適用，歸零以免誤讀）
-      if (measurements.transit.busPrimary) {
-        measurements.transit.busBonus = 0;
-        measurements.transit.railBonus = railStationBonus(measurements.transit.railDistanceM ?? null);
-      }
-      const nimbyItem = score.items.find((i) => i.key === 'nimby');
-      measurements.nimby.deduction = nimbyItem?.points !== null && nimbyItem?.points !== undefined ? -nimbyItem.points : 0;
+      // 全國分數入包（score／scoreWithTemple）；交通加分與嫌惡扣分由公式回填量測。
+      // thresholdVersion 內嵌供前端判斷資料包是否已含雙分數量測。
+      const score = buildLivabilityScore(measurements, ctx.updatedAt, undefined, {
+        thresholdVersion: SCORE_THRESHOLD_VERSION,
+      });
       feature.properties.livability = score;
+      if (localThresholds) {
+        const localScore = buildLivabilityScore(measurements, ctx.updatedAt, undefined, {
+          thresholds: localThresholds,
+          thresholdVersion: SCORE_THRESHOLD_VERSION,
+        });
+        localTotals.push(localScore.score);
+        allLocalTotals.push(localScore.score);
+        const localWithTemple = localScore.scoreWithTemple ?? localScore.score;
+        localTotalsWithTemple.push(localWithTemple);
+        allLocalTotalsWithTemple.push(localWithTemple);
+        for (const key of ['transit', 'living', 'medical', 'park'] as const) {
+          const item = localScore.items.find((i) => i.key === key);
+          if (item?.scored && item.points !== null) {
+            localFactorPoints[key].push(item.points);
+            allLocalFactorPoints[key].push(item.points);
+          }
+        }
+      }
 
       totals.push(score.score);
       allTotals.push(score.score);
@@ -337,6 +376,13 @@ export async function generateLivabilityScores(options: {
       scoreLiving: avg(factorPoints.living),
       scoreMedical: avg(factorPoints.medical),
       scorePark: avg(factorPoints.park),
+      scoreLocalTotal: localThresholds ? avg(localTotals) : null,
+      scoreLocalTotalWithTemple: localThresholds ? avg(localTotalsWithTemple) : null,
+      scoreLocalTransit: localThresholds ? avg(localFactorPoints.transit) : null,
+      scoreLocalLiving: localThresholds ? avg(localFactorPoints.living) : null,
+      scoreLocalMedical: localThresholds ? avg(localFactorPoints.medical) : null,
+      scoreLocalPark: localThresholds ? avg(localFactorPoints.park) : null,
+      scoreThresholdVersion: localThresholds ? SCORE_THRESHOLD_VERSION : null,
       hazardDeduction: avg(hazardDeductions) ?? 0,
       nimbyDeduction: avg(nimbyDeductions) ?? 0,
       nimbyDeductionWithTemple: avg(nimbyDeductionsWithTemple) ?? 0,
@@ -354,6 +400,13 @@ export async function generateLivabilityScores(options: {
       scoreLiving: avgAll(allFactorPoints.living),
       scoreMedical: avgAll(allFactorPoints.medical),
       scorePark: avgAll(allFactorPoints.park),
+      scoreLocalTotal: localThresholds ? avgAll(allLocalTotals) : null,
+      scoreLocalTotalWithTemple: localThresholds ? avgAll(allLocalTotalsWithTemple) : null,
+      scoreLocalTransit: localThresholds ? avgAll(allLocalFactorPoints.transit) : null,
+      scoreLocalLiving: localThresholds ? avgAll(allLocalFactorPoints.living) : null,
+      scoreLocalMedical: localThresholds ? avgAll(allLocalFactorPoints.medical) : null,
+      scoreLocalPark: localThresholds ? avgAll(allLocalFactorPoints.park) : null,
+      scoreThresholdVersion: localThresholds ? SCORE_THRESHOLD_VERSION : null,
       hazardDeduction: avgAll(allHazardDeductions) ?? 0,
       nimbyDeduction: avgAll(allNimbyDeductions) ?? 0,
       nimbyDeductionWithTemple: avgAll(allNimbyDeductionsWithTemple) ?? 0,
@@ -377,7 +430,8 @@ export async function generateLivabilityScores(options: {
       period,
       unit: '分（0–100）',
       totalBuildings: buildingCount,
-      detail: '各行政區逐棟環境參考分數之平均，僅供環境概覽參考，非房價預測或適居結論。',
+      detail: '各行政區逐棟環境參考分數之平均（scoreTotal 全國分數、scoreLocalTotal 縣市分數），僅供環境概覽參考，非房價預測或適居結論。',
+      scoreThresholdVersion: localThresholds ? SCORE_THRESHOLD_VERSION : null,
     },
     features: boundaries.features.map((feature) => {
       const agg = scoreByDistrict.get(feature.properties.district);
@@ -391,6 +445,13 @@ export async function generateLivabilityScores(options: {
           scoreLiving: agg?.scoreLiving ?? null,
           scoreMedical: agg?.scoreMedical ?? null,
           scorePark: agg?.scorePark ?? null,
+          scoreLocalTotal: agg?.scoreLocalTotal ?? null,
+          scoreLocalTotalWithTemple: agg?.scoreLocalTotalWithTemple ?? null,
+          scoreLocalTransit: agg?.scoreLocalTransit ?? null,
+          scoreLocalLiving: agg?.scoreLocalLiving ?? null,
+          scoreLocalMedical: agg?.scoreLocalMedical ?? null,
+          scoreLocalPark: agg?.scoreLocalPark ?? null,
+          scoreThresholdVersion: agg?.scoreThresholdVersion ?? null,
           hazardDeduction: agg?.hazardDeduction ?? null,
           nimbyDeduction: agg?.nimbyDeduction ?? null,
           nimbyDeductionWithTemple: agg?.nimbyDeductionWithTemple ?? null,
@@ -418,6 +479,13 @@ export async function generateLivabilityScores(options: {
     feature.properties.scoreLiving = agg.scoreLiving;
     feature.properties.scoreMedical = agg.scoreMedical;
     feature.properties.scorePark = agg.scorePark;
+    feature.properties.scoreLocalTotal = agg.scoreLocalTotal;
+    feature.properties.scoreLocalTotalWithTemple = agg.scoreLocalTotalWithTemple;
+    feature.properties.scoreLocalTransit = agg.scoreLocalTransit;
+    feature.properties.scoreLocalLiving = agg.scoreLocalLiving;
+    feature.properties.scoreLocalMedical = agg.scoreLocalMedical;
+    feature.properties.scoreLocalPark = agg.scoreLocalPark;
+    feature.properties.scoreThresholdVersion = agg.scoreThresholdVersion;
     feature.properties.hazardDeduction = agg.hazardDeduction;
     feature.properties.nimbyDeduction = agg.nimbyDeduction;
     feature.properties.nimbyDeductionWithTemple = agg.nimbyDeductionWithTemple;
@@ -437,6 +505,7 @@ export async function generateLivabilityScores(options: {
     nimbyDistanceM: distribution(allMeasurements.map((m) => m.nimby.distanceM).filter((v): v is number => v !== null)),
     floodHitShare: { sharePct: round1((allMeasurements.filter((m) => m.hazard.worstScenario !== null).length / Math.max(1, allMeasurements.length)) * 100) },
     scoreTotal: distribution(allTotals),
+    ...(localThresholds ? { scoreLocalTotal: distribution(allLocalTotals) } : {}),
   };
 
   return { buildingCount, districtScores, districtScorePath, stats };

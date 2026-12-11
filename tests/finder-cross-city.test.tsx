@@ -136,7 +136,7 @@ function makeFeature(
   lat: number,
   unitPrice: number,
   score: number,
-  mrtDistanceM: number | null = 400,
+  mrtDistanceM: number | null = (score >= 90 ? 50 : score >= 80 ? 200 : score >= 75 ? 500 : 1200),
 ) {
   return {
     type: 'Feature',
@@ -256,7 +256,7 @@ function installFetchMock() {
       return ok(shardFor([makeFeature('t3', '臺北市', '中山區', '臺北市中山區測試路3號', 121.52, 25.06, 65, 78)]));
     }
     if (url.includes('newtaipei-x/price-points/banqiao.geojson')) {
-      return ok(shardFor([makeFeature('n1', '新北市', '板橋區', '新北市板橋區測試路1號', 121.46, 25.01, 45, 99, null)]));
+      return ok(shardFor([makeFeature('n1', '新北市', '板橋區', '新北市板橋區測試路1號', 121.46, 25.01, 45, 99, 50)]));
     }
     if (url.includes('hsinchucity-x/price-points/dongqu.geojson')) {
       return ok(shardFor([

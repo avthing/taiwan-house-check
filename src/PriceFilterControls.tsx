@@ -310,7 +310,7 @@ export function PriceFilterControls({
       </div>
 
       {loadingAllDistricts && (
-        <p className={styles.filterLoadingNote} role="status">正在載入臺北市 12 區資料以重算篩選統計…</p>
+        <p className={styles.filterLoadingNote} role="status">正在載入全市行政區資料以重算篩選統計…</p>
       )}
     </div>
   );

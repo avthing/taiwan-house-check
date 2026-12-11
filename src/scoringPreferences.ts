@@ -4,6 +4,8 @@
  *
  * 寺廟／宮廟是否構成困擾因人而異，故不由全站統一扣分：建置端預算兩種總分，
  * 使用者於設定頁切換後前端即時換顯示（逐棟分數、建物明細、行政區平均分），不重算距離。
+ * 雙分數（2026-12-11 Barry 拍板）：預設顯示縣市分數；「同時顯示全國分數」開關
+ * 開啟後兩個分數都顯示，排序、篩選、找房仍以縣市分數為主（跨市找房排序用全國分數）。
  * 偏好存 localStorage，重新進站沿用；讀寫失敗（隱私模式等）時以預設值運作，不阻斷主流程。
  * 讀寫由 store（src/store/mapStore.ts）呼叫；本模組不含 React hook。
  */
@@ -69,6 +71,27 @@ export function loadLivabilityWeights(): LivabilityWeights {
 export function saveLivabilityWeights(weights: LivabilityWeights): void {
   try {
     window.localStorage.setItem(LIVABILITY_WEIGHTS_STORAGE_KEY, JSON.stringify(weights));
+  } catch {
+    // 隱私模式或儲存空間不可用：不阻斷操作
+  }
+}
+
+/** localStorage 鍵名：「同時顯示全國分數」開關（預設關閉，只顯示縣市分數）。 */
+export const SHOW_NATIONAL_SCORE_STORAGE_KEY = 'taiwan-house-check.showNationalScore';
+
+/** 讀取「同時顯示全國分數」偏好；未設定或讀取失敗時回傳預設 false。 */
+export function loadShowNationalScore(): boolean {
+  try {
+    return window.localStorage.getItem(SHOW_NATIONAL_SCORE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 保存偏好；寫入失敗時靜默忽略（本次瀏覽仍以記憶體狀態為準）。 */
+export function saveShowNationalScore(value: boolean): void {
+  try {
+    window.localStorage.setItem(SHOW_NATIONAL_SCORE_STORAGE_KEY, value ? '1' : '0');
   } catch {
     // 隱私模式或儲存空間不可用：不阻斷操作
   }

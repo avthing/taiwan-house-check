@@ -8,7 +8,7 @@ import { ActiveFilterBar } from './ActiveFilterBar';
 import { AddressSearch } from './AddressSearch';
 import type { SearchCandidate } from './addressNormalize';
 import { getBuildingSpriteId, registerBuildingIconsOnMap } from './buildingIconSprites';
-import { createBuildingPricePillElement, updateBuildingMarkerLabel, updateBuildingMarkerTooltipScore } from './BuildingMarker';
+import { applyBuildingMarkerTierStyle, createBuildingPricePillElement, updateBuildingMarkerLabel, updateBuildingMarkerTooltipScore } from './BuildingMarker';
 import { BuildingPriceDetail } from './BuildingPriceDetail';
 import { LocationScorePanel } from './LocationScorePanel';
 import type { LocationScorePoint, LocationScoreStatus } from './LocationScorePanel';
@@ -20,10 +20,13 @@ import {
 import type { LocationScorer } from './locationScore';
 import { findDistrictAtPoint } from './locationMeasure';
 import type { BoundaryFeatureCollection } from './locationMeasure';
-import { applyTempleNimbyPreference, formatLivabilityTooltipSummary } from './livabilityScore';
+import { formatLivabilityTooltipSummary, resolveScoreView } from './livabilityScore';
+import { SCORE_THRESHOLD_VERSION } from './scoreThresholds';
 import type { BuildingLivabilityScore } from './livabilityScore';
 import { Inspector } from './Inspector';
 import { SettingsPanel } from './SettingsPanel';
+import { FeedbackPanel } from './FeedbackPanel';
+import type { FeedbackPageInfo } from './FeedbackPanel';
 import { TopBar } from './TopBar';
 import { Workspace } from './Workspace';
 import type { WorkspaceTab } from './Workspace';
@@ -35,6 +38,8 @@ import {
   PRICE_POINTS_ICON_MIN_ZOOM,
   PRICE_POINTS_LABEL_MIN_ZOOM,
   bboxIntersects,
+  buildingPriceStepExpression,
+  computeBuildingPriceTiers,
   formatElevatorLabel,
   selectNonOverlappingLabelBuildings,
 } from './buildingPointsTypes';
@@ -62,6 +67,7 @@ import type { DistrictPriceSummary } from './LayerPanel';
 import { loadingLayerIds, reduceLayerLoadSignal, sourceIdForLayerId } from './layerLoading';
 import type { LayerLoadStateMap } from './layerLoading';
 import { syncOverlayLayers } from './overlayLayers';
+import { computeDistrictPriceTiers } from './districtPriceTiers';
 import { getLayerDisplayName } from './layerTypes';
 import type { LayerEntry, LayerManifest } from './layerTypes';
 import {
@@ -330,9 +336,11 @@ export function TaipeiMap() {
   const scoreModeEnabled = enabledLayerIds.has('district-score');
   // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，Phase 3 改由 store 持有；預設不列入）
   const includeTempleNimby = useMapStore((s) => s.includeTempleNimby);
+  const showNationalScore = useMapStore((s) => s.showNationalScore);
   // 評分偏好：四面向權重（設定頁滑桿，2026-12-10 自檢視面板移入；預設 30／25／15／10）
   const livabilityWeights = useMapStore((s) => s.livabilityWeights);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   /** 可追蹤載入狀態的圖層 ID 集合（供 sourcedata 事件以 sourceId 反推圖層）。 */
   const trackedLayerIds = useMemo(
@@ -491,6 +499,13 @@ export function TaipeiMap() {
             bbox: Array.isArray(p.bbox) && p.bbox.length === 4 ? (p.bbox as [number, number, number, number]) : [p.labelLng - 0.02, p.labelLat - 0.02, p.labelLng + 0.02, p.labelLat + 0.02],
             scoreTotal: typeof p.scoreTotal === 'number' ? p.scoreTotal : null,
             scoreTotalWithTemple: typeof p.scoreTotalWithTemple === 'number' ? p.scoreTotalWithTemple : null,
+          scoreLocalTotal: typeof p.scoreLocalTotal === 'number' ? p.scoreLocalTotal : null,
+          scoreLocalTotalWithTemple: typeof p.scoreLocalTotalWithTemple === 'number' ? p.scoreLocalTotalWithTemple : null,
+          scoreLocalTransit: typeof p.scoreLocalTransit === 'number' ? p.scoreLocalTransit : null,
+          scoreLocalLiving: typeof p.scoreLocalLiving === 'number' ? p.scoreLocalLiving : null,
+          scoreLocalMedical: typeof p.scoreLocalMedical === 'number' ? p.scoreLocalMedical : null,
+          scoreLocalPark: typeof p.scoreLocalPark === 'number' ? p.scoreLocalPark : null,
+          scoreThresholdVersion: typeof p.scoreThresholdVersion === 'string' ? p.scoreThresholdVersion : null,
             scoreTransit: typeof p.scoreTransit === 'number' ? p.scoreTransit : null,
             scoreLiving: typeof p.scoreLiving === 'number' ? p.scoreLiving : null,
             scoreMedical: typeof p.scoreMedical === 'number' ? p.scoreMedical : null,
@@ -690,6 +705,50 @@ export function TaipeiMap() {
     void allDistrictsVersion;
     return pricePointsStore.allFeatures();
   }, [allDistrictsVersion]);
+
+  // 在地化色階級距（2026-12-11 Barry 指示）：區均價依該市各區均價五分位、
+  // 建物單價依該市已載入建物單價 6 等分位；圖例與地圖填色共用同一組切點，
+  // 切換城市後隨新城市資料載入重算（區卡以 cityName 過濾避免用到上一城市殘留）。
+  const districtPriceTiers = useMemo(() => {
+    const cityName = getCityConfig(cityId).name;
+    return computeDistrictPriceTiers(
+      districtCards
+        .filter((card) => card.cityName === cityName && card.sampleCount > 0)
+        .map((card) => card.avgPriceWanPerPing),
+    );
+  }, [districtCards, cityId]);
+  const buildingPriceTiers = useMemo(
+    () => computeBuildingPriceTiers(allLoadedFeatures.map((f) => f.properties.latest?.unitPriceWan)),
+    [allLoadedFeatures],
+  );
+  const buildingPriceTiersRef = useRef(buildingPriceTiers);
+  buildingPriceTiersRef.current = buildingPriceTiers;
+
+  // 級距重算（切換城市／資料到達）時，同步叢集填色與既有價格標籤色階。
+  useEffect(() => {
+    const instance = map.current;
+    if (instance && typeof instance.getLayer === 'function' && typeof instance.setPaintProperty === 'function') {
+      if (instance.getLayer('overlay-price-points-clusters')) {
+        instance.setPaintProperty('overlay-price-points-clusters', 'circle-color', [
+          'case',
+          ['==', ['coalesce', ['get', 'priceCount'], 0], 0],
+          '#b0bec5',
+          buildingPriceStepExpression(buildingPriceTiers, ['/', ['get', 'priceSum'], ['max', ['get', 'priceCount'], 1]]),
+        ] as never);
+      }
+      if (instance.getLayer('overlay-price-points-unclustered')) {
+        instance.setPaintProperty('overlay-price-points-unclustered', 'circle-color', [
+          'case',
+          ['<', ['get', 'unitPrice'], 0],
+          '#b0bec5',
+          buildingPriceStepExpression(buildingPriceTiers, ['get', 'unitPrice']),
+        ] as never);
+      }
+    }
+    for (const item of buildingMarkersRef.current.values()) {
+      applyBuildingMarkerTierStyle(item.button, item.props, buildingPriceTiers);
+    }
+  }, [buildingPriceTiers]);
 
   const globalFilterSummary = useMemo(() => {
     const t0 = performance.now();
@@ -914,6 +973,7 @@ export function TaipeiMap() {
     const priceFiltered = filterBuildingFeatures(rawInIntersecting, mapStore.getState().priceFilter).filteredFeatures;
     const { filteredFeatures } = applyBuildingSearchFilter(priceFiltered, mapStore.getState().searchFilter, {
       includeTempleNimby: mapStore.getState().includeTempleNimby,
+      cityId: mapStore.getState().cityId,
     });
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
@@ -974,17 +1034,11 @@ export function TaipeiMap() {
                 'case',
                 ['==', ['coalesce', ['get', 'priceCount'], 0], 0],
                 '#b0bec5',
-                [
-                  'step',
+                buildingPriceStepExpression(
+                  buildingPriceTiersRef.current,
                   ['/', ['get', 'priceSum'], ['max', ['get', 'priceCount'], 1]],
-                  '#66bb6a',
-                  55, '#9ccc65',
-                  65, '#d4e157',
-                  75, '#ffca28',
-                  90, '#ff8a65',
-                  105, '#e53935',
-                ],
-              ],
+                ),
+              ] as never,
               'circle-radius': ['step', ['get', 'point_count'], 20, 15, 25, 50, 30, 150, 36],
               'circle-stroke-color': '#ffffff',
               'circle-stroke-width': 2.6,
@@ -1018,17 +1072,8 @@ export function TaipeiMap() {
                 'case',
                 ['<', ['get', 'unitPrice'], 0],
                 '#b0bec5',
-                [
-                  'step',
-                  ['get', 'unitPrice'],
-                  '#66bb6a',
-                  55, '#9ccc65',
-                  65, '#d4e157',
-                  75, '#ffca28',
-                  90, '#ff8a65',
-                  105, '#e53935',
-                ],
-              ],
+                buildingPriceStepExpression(buildingPriceTiersRef.current, ['get', 'unitPrice']),
+              ] as never,
               'circle-stroke-color': '#263238',
               'circle-stroke-width': 1.4,
             },
@@ -1252,8 +1297,9 @@ export function TaipeiMap() {
         const existing = buildingMarkersRef.current.get(id);
         if (existing) {
           existing.props = feature.properties;
+          applyBuildingMarkerTierStyle(existing.button, feature.properties, buildingPriceTiersRef.current);
           updateBuildingMarkerLabel(existing.button, feature.properties, mapStore.getState().priceDisplayMode);
-          updateBuildingMarkerTooltipScore(existing.button, feature.properties, mapStore.getState().enabledLayerIds.has('district-score'), mapStore.getState().includeTempleNimby);
+          updateBuildingMarkerTooltipScore(existing.button, feature.properties, mapStore.getState().enabledLayerIds.has('district-score'), mapStore.getState().includeTempleNimby, mapStore.getState().cityId, mapStore.getState().showNationalScore);
           const badgeEl = existing.button.querySelector<HTMLElement>('.building-marker-badge');
           if (feature.properties.count > 1) {
             if (badgeEl) badgeEl.textContent = `×${feature.properties.count}`;
@@ -1268,6 +1314,9 @@ export function TaipeiMap() {
           {
             showScore: mapStore.getState().enabledLayerIds.has('district-score'),
             includeTempleNimby: mapStore.getState().includeTempleNimby,
+            cityId: mapStore.getState().cityId,
+            showNationalScore: mapStore.getState().showNationalScore,
+            priceTiers: buildingPriceTiersRef.current,
             onClick: (props) => {
               if (locationModeArmedRef.current) return; // 位置評分模式：標籤點擊不開建物明細
               const raw = pricePointsStore.getRawBuilding(props.id) ?? props;
@@ -1369,6 +1418,7 @@ export function TaipeiMap() {
       manifestLayers,
       enabledLayerIds,
       showPriceFill,
+      districtPriceTiers,
       opacities,
       selectedScenarios,
       priceLayerDataUrl,
@@ -1382,7 +1432,7 @@ export function TaipeiMap() {
       markLayerLoading,
       clearLayerLoad,
     });
-  }, [manifestLayers, enabledLayerIds, showPriceFill, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick, layerRetryTick, markLayerLoading, clearLayerLoad]);
+  }, [manifestLayers, enabledLayerIds, showPriceFill, districtPriceTiers, opacities, selectedScenarios, priceLayerDataUrl, mapReadyTick, layerRetryTick, markLayerLoading, clearLayerLoad]);
 
   // 滑鼠移到行政區卡片時，以 filter 高亮該區輪廓（不重畫整張地圖）
   useEffect(() => {
@@ -1487,9 +1537,9 @@ export function TaipeiMap() {
   // 評分模式或寺廟計分偏好切換時同步既有價格標籤的滑過評分提示
   useEffect(() => {
     for (const item of buildingMarkersRef.current.values()) {
-      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled, includeTempleNimby);
+      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled, includeTempleNimby, cityId, showNationalScore);
     }
-  }, [scoreModeEnabled, includeTempleNimby]);
+  }, [scoreModeEnabled, includeTempleNimby, cityId, showNationalScore]);
 
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
@@ -1951,6 +2001,7 @@ export function TaipeiMap() {
           cityId={cityId}
           onCityChange={handleCityChange}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
           mode={mode}
           onModeChange={(next) => mapStore.getState().setMode(next)}
           addressSearchSlot={(
@@ -2010,6 +2061,7 @@ export function TaipeiMap() {
           layersSlot={(
             <LayerPanel
               layers={manifestLayers}
+              cityId={cityId}
               loading={manifestLoading}
               manifestError={releaseUnavailable}
               enabledLayerIds={enabledLayerIds}
@@ -2018,6 +2070,8 @@ export function TaipeiMap() {
               opacities={opacities}
               selectedScenarios={selectedScenarios}
               priceSummary={priceSummary}
+              districtPriceTiers={districtPriceTiers}
+              buildingPriceTiers={buildingPriceTiers}
               pricePointsFilterSlot={(
                 <PriceFilterControls
                   filter={priceFilter}
@@ -2128,9 +2182,14 @@ export function TaipeiMap() {
               <span className="building-tooltip-special">※ 特殊交易，可能偏離市價</span>
             )}
             {scoreModeEnabled && hoveredWebglTooltip.props.livability && (() => {
-              const summary = formatLivabilityTooltipSummary(
-                applyTempleNimbyPreference(hoveredWebglTooltip.props.livability, includeTempleNimby),
-              );
+              const view = resolveScoreView(hoveredWebglTooltip.props.livability, {
+                cityId,
+                includeTemple: includeTempleNimby,
+              });
+              const summary = formatLivabilityTooltipSummary(view.primary, {
+                primaryKind: view.primaryKind,
+                nationalTotal: showNationalScore ? view.nationalTotal : null,
+              });
               return (
                 <span className="building-tooltip-score-block">
                   <span className="building-tooltip-score-head">{summary.headline}</span>
@@ -2197,6 +2256,8 @@ export function TaipeiMap() {
               building={selectedBuilding}
               includeTempleNimby={includeTempleNimby}
               weights={livabilityWeights}
+              cityId={cityId}
+              showNationalScore={showNationalScore}
               onClose={() => setSelectedBuilding(null)}
             >
               <BuildingPriceDetail
@@ -2206,6 +2267,8 @@ export function TaipeiMap() {
                 showScore={scoreModeEnabled}
                 includeTempleNimby={includeTempleNimby}
                 weights={livabilityWeights}
+                cityId={cityId}
+                showNationalScore={showNationalScore}
                 poiSummary={focusPoiSummary}
                 mode={mode}
                 onClose={() => setSelectedBuilding(null)}
@@ -2219,6 +2282,8 @@ export function TaipeiMap() {
               showScore={scoreModeEnabled}
               includeTempleNimby={includeTempleNimby}
               weights={livabilityWeights}
+              cityId={cityId}
+              showNationalScore={showNationalScore}
               poiSummary={focusPoiSummary}
               mode={mode}
               onClose={() => setSelectedBuilding(null)}
@@ -2232,6 +2297,8 @@ export function TaipeiMap() {
             score={locationScore}
             includeTempleNimby={includeTempleNimby}
             weights={livabilityWeights}
+            cityId={cityId}
+            showNationalScore={showNationalScore}
             poiSummary={locationPoiSummary}
             mode={mode}
             onClose={closeLocationScore}
@@ -2243,9 +2310,30 @@ export function TaipeiMap() {
         open={settingsOpen}
         includeTempleNimby={includeTempleNimby}
         onIncludeTempleNimbyChange={(next) => mapStore.getState().setIncludeTempleNimby(next)}
+        showNationalScore={showNationalScore}
+        onShowNationalScoreChange={(next) => mapStore.getState().setShowNationalScore(next)}
         livabilityWeights={livabilityWeights}
         onLivabilityWeightsChange={(next) => mapStore.getState().setLivabilityWeights(next)}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <FeedbackPanel
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        getPageInfo={(): FeedbackPageInfo => ({
+          url: window.location.href,
+          city: `${activeCity.name}（${cityId}）`,
+          mode: mode === 'novice' ? '新手' : '專家',
+          center: `${camera.lng.toFixed(5)}, ${camera.lat.toFixed(5)}, zoom ${camera.zoom.toFixed(1)}`,
+          layers: [...enabledLayerIds],
+          selection: selectedBuilding
+            ? `${selectedBuilding.address}（${selectedBuilding.district}，id ${selectedBuilding.id}）`
+            : locationPoint
+              ? `${locationPoint.label}（${locationPoint.lng.toFixed(5)}, ${locationPoint.lat.toFixed(5)}）`
+              : undefined,
+          viewport: `${window.innerWidth}×${window.innerHeight}`,
+          userAgent: window.navigator.userAgent,
+        })}
       />
     </div>
   );

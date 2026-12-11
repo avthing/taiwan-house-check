@@ -7,6 +7,8 @@ export type TopBarProps = {
   cityId: string;
   onCityChange: (cityId: string) => void;
   onOpenSettings: () => void;
+  /** 開啟意見回饋表單（新手／專家模式都顯示）。 */
+  onOpenFeedback: () => void;
   /** 地址搜尋插槽（放頂部指令列中央，/ 快捷鍵由 AddressSearch 提供）。 */
   addressSearchSlot: ReactNode;
   /** 介面模式與切換（雙模式第一批）：新手簡潔版／專家完整版。 */
@@ -14,8 +16,8 @@ export type TopBarProps = {
   onModeChange: (mode: UiMode) => void;
 };
 
-/** 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋＋城市切換＋模式切換＋設定。 */
-export function TopBar({ cityId, onCityChange, onOpenSettings, addressSearchSlot, mode, onModeChange }: TopBarProps) {
+/** 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋＋城市切換＋模式切換＋回饋＋設定。 */
+export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, addressSearchSlot, mode, onModeChange }: TopBarProps) {
   return (
     <header className={styles.topBar}>
       <h1 className={styles.brand}>台灣買房環境查詢地圖</h1>
@@ -54,6 +56,24 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, addressSearchSlot
           專家
         </button>
       </div>
+      <button
+        type="button"
+        className={styles.feedbackBtn}
+        aria-label="意見回饋"
+        title="意見回饋"
+        onClick={onOpenFeedback}
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+          <path
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9A1.5 1.5 0 0 1 18.5 16H9l-5 4.5v-15Z"
+          />
+        </svg>
+        回饋
+      </button>
       <button
         type="button"
         className={styles.gearBtn}

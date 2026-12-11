@@ -186,7 +186,7 @@ export function SearchFilterPanel({
             <h3 className={styles.searchFilterSectionTitle}>環境評分</h3>
             <div className={styles.searchFilterRange}>
               <div className={styles.searchFilterRangeHead}>
-                <span className={styles.searchFilterRangeLabel}>總分下限</span>
+                <span className={styles.searchFilterRangeLabel}>縣市總分下限</span>
                 <span className={styles.searchFilterScoreValue}>{filter.minScore !== null ? `≥ ${filter.minScore} 分` : '不限'}</span>
               </div>
               <div className={styles.searchFilterRangeSliders}>

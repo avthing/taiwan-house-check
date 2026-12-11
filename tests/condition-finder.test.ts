@@ -155,7 +155,8 @@ describe('projectFinderBuilding', () => {
       },
       false,
     );
-    expect(def.score).toBe(75);
+    expect(def.score).toBe(81); // 由量測即時重算（雙分數後不再信任預算欄位）
+    expect(def.scoreNational).toBe(81);
     expect(def.nimbyDeduction).toBe(8);
     const withTemple = projectFinderBuilding(
       {
@@ -165,7 +166,7 @@ describe('projectFinderBuilding', () => {
       },
       true,
     );
-    expect(withTemple.score).toBe(70);
+    expect(withTemple.score).toBe(77);
     // 標準組 200m −8 ＋ 寺廟組 150m −4 ＝ −12
     expect(withTemple.nimbyDeduction).toBe(12);
   });

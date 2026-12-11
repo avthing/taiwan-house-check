@@ -434,9 +434,10 @@ describe('D. 區均價卡 aria-label 城市前綴（Phase 0 順手修復）', ()
     expect(aria).not.toContain('臺北市');
   });
 
-  it('未提供 cityName 時回退為臺北市（舊資料相容）', () => {
+  it('未提供 cityName 時只顯示區名（2026-12-11 移除臺北限定回退前綴）', () => {
     const aria = buildDistrictAriaLabel(sampleCard());
-    expect(aria).toContain('臺北市中區');
+    expect(aria.startsWith('中區，')).toBe(true);
+    expect(aria).not.toContain('臺北市');
   });
 });
 
