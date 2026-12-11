@@ -6,7 +6,22 @@
  *   再扣自然災害與嫌惡設施扣分，夾在 0–100。
  * - 權重可由使用者調整：建置階段輸出各面向原始量測與預設分數，前端以本模組即時重算總分。
  * - 本分數僅為環境參考分數，不是房價預測，也不是適居與否的結論。
+ *
+ * 2026-12-11 Barry 拍板兩項擴充：
+ * - 交通分擴大：高鐵、台鐵、轉運站、公車站、捷運、單車（YouBike）全部計入，固定定義；
+ *   台鐵補進有捷運城市；任一運具量測存在即可計分。
+ * - 雙分數：全國分數＝現有公式與門檻不動；縣市分數＝各市內等百分位錨定門檻
+ *   （見 scoreThresholds.ts），預設顯示縣市分數，設定開啟後雙顯示；
+ *   排序、篩選、找房以縣市分數為主（跨市找房排序用全國分數）。
  */
+import {
+  NATIONAL_SCORE_THRESHOLDS,
+  SCORE_THRESHOLD_VERSION,
+  getCityScoreThresholds,
+} from './scoreThresholds';
+import type { CountBand, ScoreThresholds } from './scoreThresholds';
+
+export type { ScoreThresholds };
 
 export type LivabilityFactorKey = 'transit' | 'living' | 'medical' | 'park' | 'hazard' | 'nimby';
 
@@ -44,12 +59,30 @@ export type LivabilityMeasurements = {
      * ＋台鐵站加分（見 busPrimaryTransitPoints）。舊量測缺此欄位視為 false。
      */
     busPrimary?: boolean;
-    /** 台鐵最近站名（僅公車備援模式量測）。 */
+    /** 台鐵最近站名（2026-12-11 起全模式量測；舊量測僅公車備援模式有）。 */
     railNearestName?: string | null;
-    /** 台鐵最近站距離（公尺，僅公車備援模式量測）。 */
+    /** 台鐵最近站距離（公尺）。 */
     railDistanceM?: number | null;
     /** 台鐵站加分（由 buildLivabilityScore 公式回填，同 busBonus 慣例）。 */
     railBonus?: number;
+    /** 高鐵最近站名（2026-12-11 交通分擴大；舊量測無此欄位視為未量測）。 */
+    hsrNearestName?: string | null;
+    /** 高鐵最近站距離（公尺）。 */
+    hsrDistanceM?: number | null;
+    /** 高鐵站加分（公式回填）。 */
+    hsrBonus?: number;
+    /** 轉運站最近站名（OSM amenity=bus_station；舊量測無此欄位視為未量測）。 */
+    transferNearestName?: string | null;
+    /** 轉運站最近距離（公尺）。 */
+    transferDistanceM?: number | null;
+    /** 轉運站加分（公式回填）。 */
+    transferBonus?: number;
+    /** YouBike 最近站名（舊量測無此欄位視為未量測）。 */
+    youbikeNearestName?: string | null;
+    /** YouBike 最近站距離（公尺）。 */
+    youbikeDistanceM?: number | null;
+    /** YouBike 站加分（公式回填）。 */
+    youbikeBonus?: number;
   };
   living: {
     storeCount500: number;
@@ -135,13 +168,19 @@ export type LivabilityItem = {
 };
 
 export type BuildingLivabilityScore = {
-  /** 以預設權重計算的總分（0–100，整數）；預設不列入寺廟／宮廟扣分。 */
+  /** 全國分數：以預設權重與全國門檻計算的總分（0–100，整數）；預設不列入寺廟／宮廟扣分。 */
   score: number;
   /**
-   * 列入寺廟／宮廟扣分時的總分（同權重，0–100，整數）。
+   * 列入寺廟／宮廟扣分時的全國總分（同權重，0–100，整數）。
    * 建置端與 buildLivabilityScore 一律預算，使用者於設定開啟後前端直接切換顯示，不重算距離。
    */
   scoreWithTemple?: number;
+  /**
+   * 縣市分數門檻表版本（建置端內嵌；舊資料包無此欄位）。
+   * 前端僅在版本與現行門檻表一致時顯示縣市分數，否則 fallback 全國分數並標示。
+   * 縣市分數本身不預算入包，由前端以 measurements＋門檻表即時算。
+   */
+  thresholdVersion?: string;
   items: LivabilityItem[];
   measurements: LivabilityMeasurements;
   weights: LivabilityWeights;
@@ -164,31 +203,133 @@ export function linearDecayPoints(distanceM: number, fullAtM: number, zeroAtM: n
   return (100 * (zeroAtM - distanceM)) / (zeroAtM - fullAtM);
 }
 
-/** 交通：捷運出入口距離衰減（≤300m 滿分 → 2000m 歸零）；公車站 ≤100m +10、≤300m +5，上限 100。 */
-export function transitPoints(mrtDistanceM: number | null, busDistanceM: number | null): { points: number | null; busBonus: number } {
-  if (mrtDistanceM === null) return { points: null, busBonus: 0 };
-  const busBonus = busDistanceM === null ? 0 : busDistanceM <= 100 ? 10 : busDistanceM <= 300 ? 5 : 0;
-  return { points: Math.min(100, linearDecayPoints(mrtDistanceM, 300, 2000) + busBonus), busBonus };
+/** 公車站加分（有捷運城市）：≤100m +10、≤300m +5、超過或無資料 0。 */
+export function busStationBonus(busDistanceM: number | null | undefined): number {
+  if (busDistanceM === null || busDistanceM === undefined || !Number.isFinite(busDistanceM)) return 0;
+  return busDistanceM <= 100 ? 10 : busDistanceM <= 300 ? 5 : 0;
 }
 
-/** 台鐵站加分（公車備援模式）：≤500m +10、≤1000m +5、超過或無資料 0。 */
-export function railStationBonus(railDistanceM: number | null): number {
-  if (railDistanceM === null || !Number.isFinite(railDistanceM)) return 0;
+/** 台鐵站加分（全模式，2026-12-11 補進有捷運城市）：≤500m +10、≤1000m +5、超過或無資料 0。 */
+export function railStationBonus(railDistanceM: number | null | undefined): number {
+  if (railDistanceM === null || railDistanceM === undefined || !Number.isFinite(railDistanceM)) return 0;
   return railDistanceM <= 500 ? 10 : railDistanceM <= 1000 ? 5 : 0;
 }
 
+/** 轉運站加分（與台鐵同級，2026-12-11 Barry 拍板）：≤500m +10、≤1000m +5。 */
+export function transferStationBonus(transferDistanceM: number | null | undefined): number {
+  return railStationBonus(transferDistanceM);
+}
+
 /**
- * 交通備援（無捷運城市：臺南／新竹市／新竹縣／基隆，2026-12-09 Barry 拍板）：
- * 公車站距離衰減為主分（≤100m 滿分 → 1000m 歸零）＋台鐵站加分（≤500m +10、≤1000m +5），上限 100。
+ * 高鐵站加分（介於台鐵與單車之間，2026-12-11 Barry 拍板：
+ * 不是每個人都需要高鐵，且有些縣市高鐵站偏僻）：≤500m +5、≤1000m +2。
+ */
+export function hsrStationBonus(hsrDistanceM: number | null | undefined): number {
+  if (hsrDistanceM === null || hsrDistanceM === undefined || !Number.isFinite(hsrDistanceM)) return 0;
+  return hsrDistanceM <= 500 ? 5 : hsrDistanceM <= 1000 ? 2 : 0;
+}
+
+/** YouBike 站加分（接駁性質小加分）：≤300m +5、≤500m +2、超過或無資料 0。 */
+export function youbikeStationBonus(youbikeDistanceM: number | null | undefined): number {
+  if (youbikeDistanceM === null || youbikeDistanceM === undefined || !Number.isFinite(youbikeDistanceM)) return 0;
+  return youbikeDistanceM <= 300 ? 5 : youbikeDistanceM <= 500 ? 2 : 0;
+}
+
+export type TransitBonuses = {
+  bus: number;
+  rail: number;
+  hsr: number;
+  transfer: number;
+  youbike: number;
+  total: number;
+};
+
+/**
+ * 交通加分彙總（六運具固定定義，2026-12-11 Barry 拍板，不由使用者勾選）：
+ * 公車加分僅有捷運城市適用（無捷運城市公車為主分，不重複加分）；
+ * 台鐵／轉運站／高鐵／單車全模式適用。舊量測缺新欄位時該運具加分 0。
+ */
+export function transitBonuses(transit: LivabilityMeasurements['transit']): TransitBonuses {
+  if (!transit) return { bus: 0, rail: 0, hsr: 0, transfer: 0, youbike: 0, total: 0 };
+  const bus = transit.busPrimary === true ? 0 : busStationBonus(transit.busDistanceM);
+  const rail = railStationBonus(transit.railDistanceM);
+  const hsr = hsrStationBonus(transit.hsrDistanceM);
+  const transfer = transferStationBonus(transit.transferDistanceM);
+  const youbike = youbikeStationBonus(transit.youbikeDistanceM);
+  return { bus, rail, hsr, transfer, youbike, total: bus + rail + hsr + transfer + youbike };
+}
+
+/** 是否有任一運具量測（任一存在即可計分，修捷運距離缺失時整項未計分的缺陷）。 */
+export function hasAnyTransitMeasurement(transit: LivabilityMeasurements['transit']): boolean {
+  if (!transit) return false;
+  return [
+    transit.mrtDistanceM,
+    transit.busDistanceM,
+    transit.railDistanceM,
+    transit.hsrDistanceM,
+    transit.transferDistanceM,
+    transit.youbikeDistanceM,
+  ].some((d) => d !== null && d !== undefined && Number.isFinite(d));
+}
+
+/**
+ * 交通面向分數（六運具全計入，封頂 100）：
+ * - 有捷運城市：捷運出入口距離衰減為主分（全國門檻 ≤300m 滿分 → 2000m 歸零）
+ *   ＋公車／台鐵／轉運站／高鐵／單車加分。
+ * - 無捷運城市（busPrimary）：公車站距離衰減為主分（全國門檻 ≤100m 滿分 → 1000m 歸零）
+ *   ＋台鐵／轉運站／高鐵／單車加分。
+ * - 主分量測缺失但其他運具量測存在時，主分以 0 計、加分照給（任一運具存在即可計分）；
+ *   六運具皆無量測才回傳未計分（points null）。
+ * thresholds 為縣市分數門檻（預設全國門檻）；加分級距不校正。
+ */
+export function transitFactorPoints(
+  transit: LivabilityMeasurements['transit'],
+  thresholds: ScoreThresholds = NATIONAL_SCORE_THRESHOLDS,
+): { points: number | null; bonuses: TransitBonuses } {
+  const bonuses = transitBonuses(transit);
+  if (!transit || !hasAnyTransitMeasurement(transit)) return { points: null, bonuses };
+  const base = transit.busPrimary === true
+    ? (transit.busDistanceM === null
+      ? 0
+      : linearDecayPoints(transit.busDistanceM, thresholds.transitBus.fullAtM, thresholds.transitBus.zeroAtM))
+    : (transit.mrtDistanceM === null
+      ? 0
+      : linearDecayPoints(transit.mrtDistanceM, thresholds.transitMrt.fullAtM, thresholds.transitMrt.zeroAtM));
+  return { points: Math.min(100, base + bonuses.total), bonuses };
+}
+
+/**
+ * 交通（有捷運城市相容入口）：捷運衰減＋公車加分。
+ * 2026-12-11 起捷運量測缺失但公車量測存在時仍計分（主分 0＋公車加分），
+ * 不再整項未計分；兩者皆無才回傳 null。
+ */
+export function transitPoints(
+  mrtDistanceM: number | null,
+  busDistanceM: number | null,
+  thresholds: ScoreThresholds = NATIONAL_SCORE_THRESHOLDS,
+): { points: number | null; busBonus: number } {
+  const busBonus = busStationBonus(busDistanceM);
+  if (mrtDistanceM === null && busDistanceM === null) return { points: null, busBonus: 0 };
+  const base = mrtDistanceM === null
+    ? 0
+    : linearDecayPoints(mrtDistanceM, thresholds.transitMrt.fullAtM, thresholds.transitMrt.zeroAtM);
+  return { points: Math.min(100, base + busBonus), busBonus };
+}
+
+/**
+ * 交通備援（無捷運城市相容入口）：公車衰減主分＋台鐵加分，上限 100。
  * 公車與台鐵皆無量測時回傳未計分（points null）。
  */
 export function busPrimaryTransitPoints(
   busDistanceM: number | null,
   railDistanceM: number | null,
+  thresholds: ScoreThresholds = NATIONAL_SCORE_THRESHOLDS,
 ): { points: number | null; railBonus: number } {
   if (busDistanceM === null && railDistanceM === null) return { points: null, railBonus: 0 };
   const railBonus = railStationBonus(railDistanceM);
-  const base = busDistanceM === null ? 0 : linearDecayPoints(busDistanceM, 100, 1000);
+  const base = busDistanceM === null
+    ? 0
+    : linearDecayPoints(busDistanceM, thresholds.transitBus.fullAtM, thresholds.transitBus.zeroAtM);
   return { points: Math.min(100, base + railBonus), railBonus };
 }
 
@@ -198,18 +339,13 @@ export function busPrimaryTransitPoints(
  * 商店家數 P10 即達 6 家，原曲線會讓九成建物同為 100 分、失去鑑別度，
  * 故依實測分布（P10=6、P25=11、P50=19、P75=26、P90=33）改為下列級距（理由詳 design.md 3.1 決策紀錄）。
  */
-export const LIVING_COUNT_BANDS: readonly { maxCount: number; points: number }[] = [
-  { maxCount: 0, points: 0 },
-  { maxCount: 4, points: 20 },
-  { maxCount: 8, points: 40 },
-  { maxCount: 13, points: 60 },
-  { maxCount: 20, points: 78 },
-  { maxCount: 30, points: 92 },
-  { maxCount: Number.POSITIVE_INFINITY, points: 100 },
-];
+export const LIVING_COUNT_BANDS: readonly CountBand[] = NATIONAL_SCORE_THRESHOLDS.livingBands;
 
-export function livingPoints(storeCount500: number): number {
-  for (const band of LIVING_COUNT_BANDS) {
+export function livingPoints(
+  storeCount500: number,
+  bands: readonly CountBand[] = NATIONAL_SCORE_THRESHOLDS.livingBands,
+): number {
+  for (const band of bands) {
     if (storeCount500 <= band.maxCount) return band.points;
   }
   return 100;
@@ -219,10 +355,15 @@ export function livingPoints(storeCount500: number): number {
  * 醫療：醫院以完整線性衰減（≤500m 滿分 → 3000m 歸零）計分；
  * 診所距離衰減後以 85% 折算；取兩者高者（醫院權重高於診所）。
  */
-export function medicalPoints(hospitalDistanceM: number | null, clinicDistanceM: number | null): number | null {
+export function medicalPoints(
+  hospitalDistanceM: number | null,
+  clinicDistanceM: number | null,
+  thresholds: ScoreThresholds = NATIONAL_SCORE_THRESHOLDS,
+): number | null {
+  const { fullAtM, zeroAtM, clinicFactor } = thresholds.medical;
   const candidates: number[] = [];
-  if (hospitalDistanceM !== null) candidates.push(linearDecayPoints(hospitalDistanceM, 500, 3000));
-  if (clinicDistanceM !== null) candidates.push(linearDecayPoints(clinicDistanceM, 500, 3000) * 0.85);
+  if (hospitalDistanceM !== null) candidates.push(linearDecayPoints(hospitalDistanceM, fullAtM, zeroAtM));
+  if (clinicDistanceM !== null) candidates.push(linearDecayPoints(clinicDistanceM, fullAtM, zeroAtM) * clinicFactor);
   if (candidates.length === 0) return null;
   return Math.max(...candidates);
 }
@@ -232,18 +373,13 @@ export function medicalPoints(hospitalDistanceM: number | null, clinicDistanceM:
  * 原曲線（≥4 處滿分）經 2026-12-08 實測校正後廢棄：800m 內公園數 P10 即達 6 處，
  * 原曲線同樣失去鑑別度，依實測分布（P10=6、P50=13、P90=19）改為下列級距。
  */
-export const PARK_COUNT_BANDS: readonly { maxCount: number; points: number }[] = [
-  { maxCount: 0, points: 0 },
-  { maxCount: 3, points: 25 },
-  { maxCount: 6, points: 45 },
-  { maxCount: 10, points: 65 },
-  { maxCount: 15, points: 82 },
-  { maxCount: 20, points: 92 },
-  { maxCount: Number.POSITIVE_INFINITY, points: 100 },
-];
+export const PARK_COUNT_BANDS: readonly CountBand[] = NATIONAL_SCORE_THRESHOLDS.parkCountBands;
 
-export function parkCountPoints(count800: number): number {
-  for (const band of PARK_COUNT_BANDS) {
+export function parkCountPoints(
+  count800: number,
+  bands: readonly CountBand[] = NATIONAL_SCORE_THRESHOLDS.parkCountBands,
+): number {
+  for (const band of bands) {
     if (count800 <= band.maxCount) return band.points;
   }
   return 100;
@@ -254,9 +390,15 @@ export function parkCountPoints(count800: number): number {
  * 距離門檻經實測校正：原 ≤300m 滿分 → 1500m 歸零，因最近公園距離 P90 僅 316m、
  * 九成建物距離分數近滿分，改為 ≤150m 滿分 → 1000m 歸零（理由詳 design.md 3.1 決策紀錄）。
  */
-export function parkPoints(nearestDistanceM: number | null, count800: number): number | null {
+export function parkPoints(
+  nearestDistanceM: number | null,
+  count800: number,
+  thresholds: ScoreThresholds = NATIONAL_SCORE_THRESHOLDS,
+): number | null {
   if (nearestDistanceM === null) return null;
-  return 0.5 * linearDecayPoints(nearestDistanceM, 150, 1000) + 0.5 * parkCountPoints(count800);
+  const { fullAtM, zeroAtM } = thresholds.parkDistance;
+  return 0.5 * linearDecayPoints(nearestDistanceM, fullAtM, zeroAtM)
+    + 0.5 * parkCountPoints(count800, thresholds.parkCountBands);
 }
 
 /** 淹水深度加扣：最小深度 ≥200cm +4、≥100cm +3、≥50cm +2、≥30cm +1、其餘 +0。 */
@@ -343,6 +485,7 @@ export type HazardDeductionParts = {
 
 /** 由量測分項換算各災害扣分（舊版量測缺新欄位時各分項為 0，僅淹水計分，與舊行為一致）。 */
 export function hazardDeductionParts(hazard: LivabilityMeasurements['hazard']): HazardDeductionParts {
+  if (!hazard) return { flood: 0, fault: 0, liquefaction: 0, debrisFlow: 0, sensitive: 0 };
   return {
     flood: floodDeduction(hazard.worstScenario, hazard.minDepthCm),
     fault: faultDeduction(hazard.faultDistanceM ?? null),
@@ -482,28 +625,51 @@ export function buildFactorReason(
   if (key === 'transit') {
     const t = measurements.transit;
     if (!t) return null;
+    const bonuses = transitBonuses(t);
+    const parts: string[] = [];
+    // 主分運具：有捷運城市報捷運出入口、無捷運城市報公車站；主分量測缺失時不報主分。
     if (t.busPrimary === true) {
-      const parts: string[] = [];
       if (t.busDistanceM !== null) {
         parts.push(`最近公車站約 ${formatDistanceShort(t.busDistanceM)}`);
       }
-      const railDistanceM = t.railDistanceM ?? null;
-      if (railDistanceM !== null) {
-        const railName = t.railNearestName ? `「${t.railNearestName}」` : '';
-        const bonus = railStationBonus(railDistanceM);
-        parts.push(bonus > 0
-          ? `台鐵站${railName}${formatDistanceShort(railDistanceM)}內，加 ${bonus} 分`
-          : `最近台鐵站${railName}約 ${formatDistanceShort(railDistanceM)}`);
-      }
-      return parts.length > 0 ? parts.join('；') : null;
+    } else if (t.mrtDistanceM !== null) {
+      const name = t.mrtNearestName ? `「${t.mrtNearestName}」` : '';
+      parts.push(`最近捷運出入口${name}約 ${formatDistanceShort(t.mrtDistanceM)}`);
     }
-    if (t.mrtDistanceM === null) return null;
-    const name = t.mrtNearestName ? `「${t.mrtNearestName}」` : '';
-    const base = `最近捷運出入口${name}約 ${formatDistanceShort(t.mrtDistanceM)}`;
-    const busBonus = t.busDistanceM === null ? 0 : t.busDistanceM <= 100 ? 10 : t.busDistanceM <= 300 ? 5 : 0;
-    return busBonus > 0 && t.busDistanceM !== null
-      ? `${base}；公車站 ${formatDistanceShort(t.busDistanceM)}內，加 ${busBonus} 分`
-      : base;
+    // 加分運具：有加分才報（距離＋加幾分），無加分不佔一行原因篇幅。
+    const bonusPart = (
+      label: string,
+      name: string | null | undefined,
+      distanceM: number | null | undefined,
+      bonus: number,
+    ): void => {
+      if (bonus <= 0 || distanceM === null || distanceM === undefined) return;
+      const named = name ? `「${name}」` : '';
+      parts.push(`${label}${named} ${formatDistanceShort(distanceM)}內，加 ${bonus} 分`);
+    };
+    if (t.busPrimary !== true) bonusPart('公車站', null, t.busDistanceM, bonuses.bus);
+    bonusPart('台鐵站', t.railNearestName, t.railDistanceM, bonuses.rail);
+    bonusPart('轉運站', t.transferNearestName, t.transferDistanceM, bonuses.transfer);
+    bonusPart('高鐵站', t.hsrNearestName, t.hsrDistanceM, bonuses.hsr);
+    bonusPart('YouBike 站', t.youbikeNearestName, t.youbikeDistanceM, bonuses.youbike);
+    // 主分與加分皆無可報時，報最近的已量測運具距離（誠實呈現，不假裝未量測）。
+    if (parts.length === 0) {
+      const nearest: [string, string | null | undefined, number | null | undefined][] = [
+        ['台鐵站', t.railNearestName, t.railDistanceM],
+        ['轉運站', t.transferNearestName, t.transferDistanceM],
+        ['高鐵站', t.hsrNearestName, t.hsrDistanceM],
+        ['YouBike 站', t.youbikeNearestName, t.youbikeDistanceM],
+        ['公車站', t.busNearestName, t.busDistanceM],
+      ];
+      for (const [label, name, distanceM] of nearest) {
+        if (distanceM !== null && distanceM !== undefined) {
+          const named = name ? `「${name}」` : '';
+          parts.push(`最近${label}${named}約 ${formatDistanceShort(distanceM)}`);
+          break;
+        }
+      }
+    }
+    return parts.length > 0 ? parts.join('；') : null;
   }
   if (key === 'living') {
     if (!measurements.living) return null;
@@ -766,6 +932,7 @@ export function nimbyGroupDistances(measurements: LivabilityMeasurements['nimby'
   towerDistanceM: number | null;
   templeDistanceM: number | null;
 } {
+  if (!measurements) return { standardDistanceM: null, towerDistanceM: null, templeDistanceM: null };
   if (
     measurements.standardDistanceM !== undefined
     || measurements.towerDistanceM !== undefined
@@ -879,7 +1046,10 @@ export type LivabilityTooltipSummary = {
 };
 
 /** 產生滑鼠移過建物時顯示的精簡環境參考分數摘要（含總分、得分細項與扣分細項）。 */
-export function formatLivabilityTooltipSummary(score: BuildingLivabilityScore): LivabilityTooltipSummary {
+export function formatLivabilityTooltipSummary(
+  score: BuildingLivabilityScore,
+  options: { primaryKind?: 'local' | 'national'; nationalTotal?: number | null } = {},
+): LivabilityTooltipSummary {
   const b = computeLivabilityBreakdown(score.items, score.weights);
   const fmt = (v: number): string => String(Math.round(v * 10) / 10);
 
@@ -893,9 +1063,14 @@ export function formatLivabilityTooltipSummary(score: BuildingLivabilityScore): 
     return `${shortLabel} ${deduction > 0 ? `-${fmt(deduction)}` : '0'}`;
   });
 
+  const kindLabel = options.primaryKind === 'local' ? '縣市分數' : '全國分數';
+  const nationalNote = options.primaryKind === 'local'
+    && typeof options.nationalTotal === 'number'
+    ? ` · 全國 ${options.nationalTotal}`
+    : '';
   const headline = b.totalDeduction > 0
-    ? `環境參考分數 ${b.total}（加權 ${fmt(b.baseScore)} − 扣 ${fmt(b.totalDeduction)}）`
-    : `環境參考分數 ${b.total}（加權 ${fmt(b.baseScore)} · 無扣分）`;
+    ? `環境參考分數（${kindLabel}） ${b.total}（加權 ${fmt(b.baseScore)} − 扣 ${fmt(b.totalDeduction)}${nationalNote}）`
+    : `環境參考分數（${kindLabel}） ${b.total}（加權 ${fmt(b.baseScore)} · 無扣分${nationalNote}）`;
 
   return {
     headline,
@@ -913,49 +1088,74 @@ export function computeLivabilityTotal(items: readonly LivabilityItem[], weights
   return computeLivabilityBreakdown(items, weights).total;
 }
 
-/** 由原始量測組出完整評分物件（建置腳本與前端重算共用同一條公式路徑）。 */
+/**
+ * 由原始量測組出完整評分物件（建置腳本與前端重算共用同一條公式路徑）。
+ * thresholds 預設全國門檻（全國分數）；傳入縣市門檻即得縣市分數物件。
+ * 交通加分與嫌惡扣分以公式重算值回填 measurements，保持輸出自洽。
+ */
 export function buildLivabilityScore(
   measurements: LivabilityMeasurements,
   updatedAt: Partial<Record<LivabilityFactorKey, string | null>>,
   weights: LivabilityWeights = DEFAULT_LIVABILITY_WEIGHTS,
-  options: { includeTemple?: boolean } = {},
+  options: { includeTemple?: boolean; thresholds?: ScoreThresholds; thresholdVersion?: string } = {},
 ): BuildingLivabilityScore {
   const includeTemple = options.includeTemple ?? false;
-  const transitMeas = measurements.transit;
+  const thresholds = options.thresholds ?? NATIONAL_SCORE_THRESHOLDS;
+  const transitMeas = measurements.transit ?? {
+    mrtNearestName: null, mrtDistanceM: null, busNearestName: null, busDistanceM: null, busBonus: 0,
+  };
+  measurements.transit = transitMeas;
+  measurements.living ??= { nearestName: null, nearestDistanceM: null, storeCount500: 0 };
+  measurements.medical ??= { nearestName: null, nearestKind: null, nearestDistanceM: null, hospitalDistanceM: null, clinicDistanceM: null };
+  measurements.park ??= { nearestName: null, nearestDistanceM: null, count800: 0 };
+  measurements.nimby ??= { nearestName: null, nearestKind: null, distanceM: null, deduction: 0 };
+  measurements.hazard ??= { worstScenario: null, depthLevel: null, minDepthCm: null, deduction: 0, liquefactionScored: false };
   const busPrimary = transitMeas.busPrimary === true;
-  const busPrimaryResult = busPrimary
-    ? busPrimaryTransitPoints(transitMeas.busDistanceM, transitMeas.railDistanceM ?? null)
-    : null;
-  const transit = busPrimaryResult
-    ? { points: busPrimaryResult.points, busBonus: 0 }
-    : transitPoints(transitMeas.mrtDistanceM, transitMeas.busDistanceM);
+  const transit = transitFactorPoints(transitMeas, thresholds);
+  const bonuses = transit.bonuses;
+  // 加分回填（舊量測缺新運具欄位時僅回填既有欄位，不憑空新增量測欄位）
+  transitMeas.busBonus = bonuses.bus;
+  if (transitMeas.railDistanceM !== undefined) transitMeas.railBonus = bonuses.rail;
+  if (transitMeas.hsrDistanceM !== undefined) transitMeas.hsrBonus = bonuses.hsr;
+  if (transitMeas.transferDistanceM !== undefined) transitMeas.transferBonus = bonuses.transfer;
+  if (transitMeas.youbikeDistanceM !== undefined) transitMeas.youbikeBonus = bonuses.youbike;
+
   const transitDetail = ((): string | null => {
-    if (busPrimaryResult) {
-      const parts: string[] = [];
+    const parts: string[] = [];
+    if (busPrimary) {
       if (transitMeas.busDistanceM !== null) {
         parts.push(`最近公車站距離 ${Math.round(transitMeas.busDistanceM)} 公尺（無捷運城市以公車為交通主分）`);
       }
-      if ((transitMeas.railDistanceM ?? null) !== null) {
-        const railDist = Math.round(transitMeas.railDistanceM!);
-        parts.push(busPrimaryResult.railBonus > 0
-          ? `台鐵站「${transitMeas.railNearestName ?? '台鐵車站'}」${railDist} 公尺內，加 ${busPrimaryResult.railBonus} 分`
-          : `最近台鐵站「${transitMeas.railNearestName ?? '台鐵車站'}」約 ${railDist} 公尺（超過 1,000 公尺不加分）`);
-      }
-      return parts.length > 0 ? parts.join('；') : null;
+    } else if (transitMeas.mrtDistanceM !== null) {
+      parts.push(transitMeas.mrtMeasureKind === 'tdx-exit'
+        ? `最近捷運出入口「${transitMeas.mrtNearestName ?? '捷運出入口'}」約 ${Math.round(transitMeas.mrtDistanceM)} 公尺（TDX 出入口級量測）`
+        : `最近捷運出入口「${transitMeas.mrtNearestName ?? '捷運出入口'}」約 ${Math.round(transitMeas.mrtDistanceM)} 公尺`);
     }
-    if (transitMeas.mrtMeasureKind === 'tdx-exit' && transitMeas.mrtDistanceM !== null) {
-      const base = `最近捷運出入口「${transitMeas.mrtNearestName ?? '捷運出入口'}」約 ${Math.round(transitMeas.mrtDistanceM)} 公尺（TDX 出入口級量測）`;
-      return transit.busBonus > 0
-        ? `${base}；公車站 ${transitMeas.busDistanceM !== null ? Math.round(transitMeas.busDistanceM) : '—'} 公尺內，加 ${transit.busBonus} 分`
-        : base;
-    }
-    return transit.busBonus > 0
-      ? `公車站 ${transitMeas.busDistanceM !== null ? Math.round(transitMeas.busDistanceM) : '—'} 公尺內，加 ${transit.busBonus} 分`
-      : null;
+    const bonusDetail = (
+      label: string,
+      name: string | null | undefined,
+      distanceM: number | null | undefined,
+      bonus: number,
+    ): void => {
+      if (bonus <= 0 || distanceM === null || distanceM === undefined) return;
+      const named = name ? `「${name}」` : '';
+      parts.push(`${label}${named} ${Math.round(distanceM)} 公尺內，加 ${bonus} 分`);
+    };
+    if (!busPrimary) bonusDetail('公車站', null, transitMeas.busDistanceM, bonuses.bus);
+    bonusDetail('台鐵站', transitMeas.railNearestName, transitMeas.railDistanceM, bonuses.rail);
+    bonusDetail('轉運站', transitMeas.transferNearestName, transitMeas.transferDistanceM, bonuses.transfer);
+    bonusDetail('高鐵站', transitMeas.hsrNearestName, transitMeas.hsrDistanceM, bonuses.hsr);
+    bonusDetail('YouBike 站', transitMeas.youbikeNearestName, transitMeas.youbikeDistanceM, bonuses.youbike);
+    return parts.length > 0 ? parts.join('；') : null;
   })();
-  const living = livingPoints(measurements.living.storeCount500);
-  const medical = medicalPoints(measurements.medical.hospitalDistanceM, measurements.medical.clinicDistanceM);
-  const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800);
+
+  const living = livingPoints(measurements.living.storeCount500, thresholds.livingBands);
+  const medical = medicalPoints(
+    measurements.medical.hospitalDistanceM,
+    measurements.medical.clinicDistanceM,
+    thresholds,
+  );
+  const park = parkPoints(measurements.park.nearestDistanceM, measurements.park.count800, thresholds);
   const hazardDed = totalHazardDeduction(measurements.hazard);
   const nimbyGroups = nimbyGroupDistances(measurements.nimby);
   const nimbyDedDefault = nimbyGroupedDeduction(nimbyGroups.standardDistanceM, nimbyGroups.towerDistanceM);
@@ -965,19 +1165,39 @@ export function buildLivabilityScore(
     nimbyGroups.templeDistanceM,
   );
   const nimbyDed = includeTemple ? nimbyDedWithTemple : nimbyDedDefault;
+  measurements.nimby.deduction = nimbyDed;
 
   const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
+  const transitNearest = ((): { nearest: string | null; distanceM: number | null } => {
+    if (busPrimary) {
+      return {
+        nearest: transitMeas.busNearestName ?? transitMeas.railNearestName ?? null,
+        distanceM: transitMeas.busDistanceM ?? transitMeas.railDistanceM ?? null,
+      };
+    }
+    if (transitMeas.mrtDistanceM !== null) {
+      return { nearest: transitMeas.mrtNearestName, distanceM: transitMeas.mrtDistanceM };
+    }
+    // 主分量測缺失：以最近的已量測運具呈現（任一運具存在即可計分）
+    const candidates: [string | null | undefined, number | null | undefined][] = [
+      [transitMeas.railNearestName, transitMeas.railDistanceM],
+      [transitMeas.transferNearestName, transitMeas.transferDistanceM],
+      [transitMeas.hsrNearestName, transitMeas.hsrDistanceM],
+      [transitMeas.youbikeNearestName, transitMeas.youbikeDistanceM],
+      [transitMeas.busNearestName, transitMeas.busDistanceM],
+    ];
+    for (const [name, distanceM] of candidates) {
+      if (distanceM !== null && distanceM !== undefined) return { nearest: name ?? null, distanceM };
+    }
+    return { nearest: null, distanceM: null };
+  })();
 
   const items: LivabilityItem[] = [
     {
       key: 'transit',
       label: LIVABILITY_FACTOR_LABELS.transit,
-      nearest: busPrimary
-        ? (transitMeas.busNearestName ?? transitMeas.railNearestName ?? null)
-        : transitMeas.mrtNearestName,
-      distanceM: busPrimary
-        ? (transitMeas.busDistanceM ?? transitMeas.railDistanceM ?? null)
-        : transitMeas.mrtDistanceM,
+      nearest: transitNearest.nearest,
+      distanceM: transitNearest.distanceM,
       points: round1(transit.points),
       scored: transit.points !== null,
       detail: transitDetail,
@@ -1052,10 +1272,128 @@ export function buildLivabilityScore(
   return {
     score: total,
     scoreWithTemple: includeTemple ? total : otherTotal,
+    ...(options.thresholdVersion ? { thresholdVersion: options.thresholdVersion } : {}),
     items,
     measurements,
     weights: { ...weights },
   };
+}
+
+/**
+ * 由量測直接算總分（輕量路徑，不組明細字串）：篩選、找房、區平均彙總用。
+ * thresholds 預設全國門檻；傳入縣市門檻即得縣市總分。與 buildLivabilityScore 同公式。
+ */
+export function computeScoreTotalFromMeasurements(
+  measurements: LivabilityMeasurements,
+  options: {
+    thresholds?: ScoreThresholds;
+    weights?: LivabilityWeights;
+    includeTemple?: boolean;
+  } = {},
+): number {
+  const thresholds = options.thresholds ?? NATIONAL_SCORE_THRESHOLDS;
+  const weights = options.weights ?? DEFAULT_LIVABILITY_WEIGHTS;
+  const transit = transitFactorPoints(measurements.transit, thresholds).points;
+  const living = livingPoints(measurements.living?.storeCount500 ?? 0, thresholds.livingBands);
+  const medical = medicalPoints(
+    measurements.medical?.hospitalDistanceM ?? null,
+    measurements.medical?.clinicDistanceM ?? null,
+    thresholds,
+  );
+  const park = parkPoints(measurements.park?.nearestDistanceM ?? null, measurements.park?.count800 ?? 0, thresholds);
+  const hazardDed = totalHazardDeduction(measurements.hazard);
+  const groups = nimbyGroupDistances(measurements.nimby);
+  const nimbyDed = options.includeTemple
+    ? nimbyGroupedDeductionWithTemple(groups.standardDistanceM, groups.towerDistanceM, groups.templeDistanceM)
+    : nimbyGroupedDeduction(groups.standardDistanceM, groups.towerDistanceM);
+  const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
+  const items: LivabilityItem[] = [
+    { key: 'transit', label: '', nearest: null, distanceM: null, points: round1(transit), scored: transit !== null, detail: null, updatedAt: null },
+    { key: 'living', label: '', nearest: null, distanceM: null, points: round1(living), scored: true, detail: null, updatedAt: null },
+    { key: 'medical', label: '', nearest: null, distanceM: null, points: round1(medical), scored: medical !== null, detail: null, updatedAt: null },
+    { key: 'park', label: '', nearest: null, distanceM: null, points: round1(park), scored: park !== null, detail: null, updatedAt: null },
+    { key: 'hazard', label: '', nearest: null, distanceM: null, points: hazardDed === 0 ? 0 : -hazardDed, scored: true, detail: null, updatedAt: null },
+    {
+      key: 'nimby', label: '', nearest: null, distanceM: null,
+      points: nimbyDed === 0 ? 0 : -nimbyDed,
+      scored: (measurements.nimby?.distanceM ?? null) !== null, detail: null, updatedAt: null,
+    },
+  ];
+  return computeLivabilityTotal(items, weights);
+}
+
+export type ScoreView = {
+  /** 主顯示分數物件（預設縣市分數；fallback 時為全國分數）。 */
+  primary: BuildingLivabilityScore;
+  primaryKind: 'local' | 'national';
+  /** 全國總分（同權重、同寺廟設定）。 */
+  nationalTotal: number;
+  /** 縣市總分；無縣市分數或資料包未更新時為 null。 */
+  localTotal: number | null;
+  /** 主顯示 fallback 原因：基隆無縣市分數／資料包門檻版本未更新。 */
+  fallbackReason: 'no-local-score' | 'bundle-outdated' | null;
+};
+
+/**
+ * 雙分數顯示解析（2026-12-11 Barry 拍板）：預設顯示縣市分數，
+ * 設定開啟後另行顯示全國分數（nationalTotal）；排序、篩選、找房以縣市分數為主。
+ * 基隆無縣市分數、或資料包 thresholdVersion 與現行門檻表不一致（舊包）時，
+ * 主顯示 fallback 全國分數並標示原因，不以舊量測冒充縣市分數。
+ */
+export function resolveScoreView(
+  raw: BuildingLivabilityScore,
+  options: {
+    cityId: string | null | undefined;
+    includeTemple?: boolean;
+    weights?: LivabilityWeights;
+  },
+): ScoreView {
+  const weights = options.weights ?? raw.weights;
+  const includeTemple = options.includeTemple ?? false;
+  if (!raw.measurements?.transit && !raw.measurements?.living) {
+    const total = computeLivabilityBreakdown(raw.items, weights).total;
+    return { primary: raw, primaryKind: 'national', nationalTotal: total, localTotal: null, fallbackReason: 'bundle-outdated' };
+  }
+  const updatedAt: Partial<Record<LivabilityFactorKey, string | null>> = {};
+  for (const item of raw.items) updatedAt[item.key] = item.updatedAt;
+  const national = buildLivabilityScore(raw.measurements, updatedAt, weights, {
+    includeTemple,
+    thresholdVersion: raw.thresholdVersion,
+  });
+  const nationalTotal = computeLivabilityBreakdown(national.items, weights).total;
+  const localThresholds = getCityScoreThresholds(options.cityId);
+  if (!localThresholds) {
+    return { primary: national, primaryKind: 'national', nationalTotal, localTotal: null, fallbackReason: 'no-local-score' };
+  }
+  if (raw.thresholdVersion !== SCORE_THRESHOLD_VERSION) {
+    return { primary: national, primaryKind: 'national', nationalTotal, localTotal: null, fallbackReason: 'bundle-outdated' };
+  }
+  const local = buildLivabilityScore(raw.measurements, updatedAt, weights, {
+    includeTemple,
+    thresholds: localThresholds,
+    thresholdVersion: raw.thresholdVersion,
+  });
+  const localTotal = computeLivabilityBreakdown(local.items, weights).total;
+  return { primary: local, primaryKind: 'local', nationalTotal, localTotal, fallbackReason: null };
+}
+
+/**
+ * 排序／篩選用總分（縣市分數為主；基隆或舊包 fallback 全國分數）。
+ * 輕量版 resolveScoreView，不組明細物件。
+ */
+export function primaryScoreTotal(
+  raw: BuildingLivabilityScore,
+  options: { cityId: string | null | undefined; includeTemple?: boolean },
+): number {
+  if (!raw.measurements?.transit && !raw.measurements?.living) {
+    return options.includeTemple ? (raw.scoreWithTemple ?? raw.score) : raw.score;
+  }
+  const localThresholds = getCityScoreThresholds(options.cityId);
+  const useLocal = localThresholds !== null && raw.thresholdVersion === SCORE_THRESHOLD_VERSION;
+  return computeScoreTotalFromMeasurements(raw.measurements, {
+    thresholds: useLocal ? localThresholds : NATIONAL_SCORE_THRESHOLDS,
+    includeTemple: options.includeTemple ?? false,
+  });
 }
 
 /** 嫌惡設施面向說明：最近類別＋分組規則；有寺廟量測時附註其距離與目前是否列入計分。 */
@@ -1105,19 +1443,23 @@ export function applyTempleNimbyPreference(
 export const LIVABILITY_SCORING_RULES: readonly { label: string; rule: string }[] = [
   {
     label: '交通（預設權重 30%，實佔 37.5%）',
-    rule: '最近捷運出口 ≤300m 滿分、2000m 歸零；公車站 ≤100m +10 分、≤300m +5 分（上限 100）。',
+    rule: '捷運、公車、台鐵、轉運站、高鐵、YouBike 全部計入（固定定義）：有捷運城市以最近捷運出入口距離為主分（全國門檻 ≤300m 滿分、2000m 歸零），無捷運城市以公車站距離為主分（≤100m 滿分、1000m 歸零）；加分：公車站 ≤100m +10、≤300m +5（有捷運城市），台鐵站與轉運站 ≤500m +10、≤1000m +5，高鐵站 ≤500m +5、≤1000m +2，YouBike 站 ≤300m +5、≤500m +2；疊加封頂 100。轉運站為 OpenStreetMap 收錄範圍（amenity=bus_station，含客運總站／場站），登錄不完整（三鶯、鳳山、南港東站等未登錄），缺漏處不代表不存在；站點僅計所屬縣市境內設施，跨縣市邊界鄰近站點未計入。',
   },
   {
     label: '生活機能（預設權重 25%，實佔 31.25%）',
-    rule: '計 500m 內超商／超市／傳統市場總家數：0 家 0 分、1–4 家 20 分、5–8 家 40 分、9–13 家 60 分、14–20 家 78 分、21–30 家 92 分、≥31 家滿分。',
+    rule: '計 500m 內超商／超市／傳統市場總家數，全國門檻：0 家 0 分、1–4 家 20 分、5–8 家 40 分、9–13 家 60 分、14–20 家 78 分、21–30 家 92 分、≥31 家滿分；縣市分數改用該市校正門檻（見下「全國分數與縣市分數」）。',
   },
   {
     label: '醫療（預設權重 15%，實佔 18.75%）',
-    rule: '醫院或診所 ≤500m 滿分、3000m 歸零；診所分數 ×0.85 折算，取兩者較高者。',
+    rule: '醫院或診所距離衰減（全國門檻 ≤500m 滿分、3000m 歸零）；診所分數 ×0.85 折算，取兩者較高者；縣市分數改用該市校正門檻。',
   },
   {
     label: '公園（預設權重 10%，實佔 12.5%）',
-    rule: '最近距離（≤150m 滿分、1000m 歸零）與 800m 內處數（≥21 處滿分）各佔一半。',
+    rule: '最近距離（全國門檻 ≤150m 滿分、1000m 歸零）與 800m 內處數（≥21 處滿分）各佔一半；縣市分數改用該市校正門檻。',
+  },
+  {
+    label: '全國分數與縣市分數',
+    rule: '預設顯示縣市分數：四個加分面向的門檻以該市建物分布等百分位錨定校正（切點落在與臺北市相同的百分位，分數階梯與權重不變），反映在該市內的相對位置；全國分數沿用全國門檻，可跨市比較，於設定開啟「同時顯示全國分數」後一併顯示。排序、篩選、找房以縣市分數為主，跨市找房排序改用全國分數。災害與嫌惡扣分兩種分數相同、不校正。臺北市兩種分數相同；基隆無逐棟資料，僅顯示全國分數。',
   },
   {
     label: '自然災害扣分（上限 −20）',
@@ -1131,7 +1473,7 @@ export const LIVABILITY_SCORING_RULES: readonly { label: string; rule: string }[
 
 /** 常見疑問：為何附近明明有超商，環境參考分數卻偏低。 */
 export const LIVABILITY_LOW_SCORE_EXPLANATIONS: readonly string[] = [
-  '生活機能不是「有超商就高分」：此項看 500 公尺內超商／超市／市場總家數，並依臺北市高密度（中位數 19 家）校正，附近只有 1–4 家時此項僅 20 分。',
+  '生活機能不是「有超商就高分」：此項看 500 公尺內超商／超市／市場總家數。縣市分數依該市分布校正門檻，全國分數依臺北市高密度（中位數 19 家）門檻，附近只有 1–4 家時全國口徑此項僅 20 分。',
   '店家點位取自 OpenStreetMap，部分新開幕或非核心區超商可能尚未標記而漏計，可點開建物明細查看實際收錄家數。',
   '總分由交通（佔比最高，以捷運距離為主）、生活、醫療、公園加權平均後再扣災害與嫌惡分；行政區卡片數字為該區所有成交建物的平均值。',
 ];

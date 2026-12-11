@@ -51,7 +51,11 @@ export function buildDistrictAriaLabel(data: DistrictCardData, showScore = true)
   if (data.lowSample) parts.push('樣本少，僅供參考');
   if (yoy) parts.push(yoy.text);
   if (showScore && typeof data.scoreTotal === 'number') {
-    parts.push(`環境參考分數平均 ${data.scoreTotal.toFixed(1)} 分（參考分數）`);
+    const kind = data.scoreKind === 'local' ? '縣市分數' : '全國分數';
+    const national = typeof data.nationalScoreTotal === 'number'
+      ? `，全國分數平均 ${data.nationalScoreTotal.toFixed(1)} 分`
+      : '';
+    parts.push(`環境參考分數（${kind}）平均 ${data.scoreTotal.toFixed(1)} 分${national}（參考分數）`);
     const breakdown = formatDistrictScoreBreakdown(data);
     if (breakdown.positiveText) parts.push(breakdown.positiveText);
     if (breakdown.deductionText) parts.push(breakdown.deductionText);
@@ -118,7 +122,9 @@ export function DistrictPriceCard({
         {showScore && typeof data.scoreTotal === 'number' && (
           <>
             <span className="district-card-score">
-              環境參考分數 {data.scoreTotal.toFixed(1)}（{data.scoredBuildingCount ?? 0} 棟平均）
+              環境參考分數（{data.scoreKind === 'local' ? '縣市' : '全國'}） {data.scoreTotal.toFixed(1)}
+              {typeof data.nationalScoreTotal === 'number' ? ` · 全國 ${data.nationalScoreTotal.toFixed(1)}` : ''}
+              （{data.scoredBuildingCount ?? 0} 棟平均）
             </span>
             {scoreBreakdown.positiveText && (
               <span className="district-card-score-pos">{scoreBreakdown.positiveText}</span>
@@ -199,7 +205,10 @@ export function createDistrictMarkerElement(
   if (showScore && typeof data.scoreTotal === 'number') {
     const scoreSpan = document.createElement('span');
     scoreSpan.className = 'district-card-score';
-    scoreSpan.textContent = `環境參考分數 ${data.scoreTotal.toFixed(1)}（${data.scoredBuildingCount ?? 0} 棟平均）`;
+    const nationalText = typeof data.nationalScoreTotal === 'number'
+      ? ` · 全國 ${data.nationalScoreTotal.toFixed(1)}`
+      : '';
+    scoreSpan.textContent = `環境參考分數（${data.scoreKind === 'local' ? '縣市' : '全國'}） ${data.scoreTotal.toFixed(1)}${nationalText}（${data.scoredBuildingCount ?? 0} 棟平均）`;
     detailsSpan.append(scoreSpan);
 
     const scoreBreakdown = formatDistrictScoreBreakdown(data);

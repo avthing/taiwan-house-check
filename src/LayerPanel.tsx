@@ -374,7 +374,7 @@ export function LayerPanel({
                 </summary>
                 <div className={guideStyles.scoringGuideBody}>
                   <p className={guideStyles.scoringGuideLead}>
-                    總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；行政區卡片為該區近 4 季成交建物之平均。
+                    總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；預設顯示縣市分數，行政區卡片為該區近 4 季成交建物之平均，色階沿用全國色階。
                   </p>
                   <ul className={guideStyles.scoringGuideList}>
                     {LIVABILITY_SCORING_RULES.map((entry) => (

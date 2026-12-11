@@ -418,8 +418,12 @@ export type LocationMeasureInput = {
   parks: PoiLayerData;
   fuel: PoiLayerData;
   nimbyFacilities: PoiLayerData;
-  /** 台鐵站點位（僅 bus-primary 模式量測加分用；未提供時視為空集合）。 */
+  /** 台鐵／高鐵站點位（subcategory 區分；全模式量測加分用，未提供時視為空集合）。 */
   railStations?: PoiLayerData;
+  /** 轉運站點位（OSM amenity=bus_station；全模式量測加分用，未提供時視為空集合）。 */
+  transferStations?: PoiLayerData;
+  /** YouBike 站點位（全模式量測加分用，未提供時視為空集合）。 */
+  youbikeStations?: PoiLayerData;
   /** 交通量測模式（未提供時為 'mrt-exit'，與原行為完全相同）。 */
   transitMode?: TransitMeasureMode;
   floodScenarios: { scenarioKey: string; geojson: FloodScenarioGeoJson }[];
@@ -458,9 +462,15 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
   const mrtGrid = new PoiGrid(input.mrt.points);
   const busGrid = new PoiGrid(input.bus.points);
   const transitMode: TransitMeasureMode = input.transitMode ?? 'mrt-exit';
-  const railGrid = transitMode === 'bus-primary'
-    ? new PoiGrid((input.railStations ?? EMPTY_POI_LAYER).points)
-    : null;
+  // 六運具全計入（2026-12-11）：台鐵／高鐵依 subcategory 拆格網全模式啟用
+  //（舊版僅 bus-primary 量測台鐵且未拆高鐵，臺南／新竹縣高鐵站曾被當台鐵給分）；
+  // 轉運站與 YouBike 同樣全模式量測。點位僅計所屬縣市境內（圖層依城市裁切），
+  // 跨縣市邊界鄰近站點未計入，介面口徑標示見評分方式。
+  const railPoints = (input.railStations ?? EMPTY_POI_LAYER).points;
+  const railGrid = new PoiGrid(railPoints.filter((p) => p.subcategory !== '高鐵站')); // 無 subcategory 的舊資料視為台鐵
+  const hsrGrid = new PoiGrid(railPoints.filter((p) => p.subcategory === '高鐵站'));
+  const transferGrid = new PoiGrid((input.transferStations ?? EMPTY_POI_LAYER).points);
+  const youbikeGrid = new PoiGrid((input.youbikeStations ?? EMPTY_POI_LAYER).points);
   const storeGrid = new PoiGrid(input.stores.points);
   const hospitalGrid = new PoiGrid(input.medical.points.filter((p) => p.subcategory === '醫院'));
   const clinicGrid = new PoiGrid(input.medical.points.filter((p) => p.subcategory !== '醫院'));
@@ -585,7 +595,10 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
       return { name: null, kind: null, distanceM: null };
     })();
 
-    const rail = railGrid ? railGrid.nearest(lng, lat) : null;
+    const rail = railGrid.nearest(lng, lat);
+    const hsr = hsrGrid.nearest(lng, lat);
+    const transfer = transferGrid.nearest(lng, lat);
+    const youbike = youbikeGrid.nearest(lng, lat);
 
     return {
       transit: {
@@ -594,16 +607,21 @@ export function createLocationMeasurer(input: LocationMeasureInput): LocationMea
         busNearestName: bus?.point.name ?? null,
         busDistanceM: bus ? Math.round(bus.distanceM) : null,
         busBonus: 0, // 由 buildLivabilityScore 依距離重算，此處僅占位
-        // 交通模式欄位僅在非預設模式時寫入，確保出口級城市（臺北／新北／桃園）量測輸出與原版逐欄位相同
+        // 交通模式欄位僅在非預設模式時寫入；六運具量測欄位全模式寫入（2026-12-11 擴大）
         ...(transitMode === 'mrt-tdx-exit' ? { mrtMeasureKind: 'tdx-exit' as const } : {}),
-        ...(transitMode === 'bus-primary'
-          ? {
-            busPrimary: true as const,
-            railNearestName: rail?.point.name ?? null,
-            railDistanceM: rail ? Math.round(rail.distanceM) : null,
-            railBonus: 0, // 由 buildLivabilityScore 依距離重算，此處僅占位
-          }
-          : {}),
+        ...(transitMode === 'bus-primary' ? { busPrimary: true as const } : {}),
+        railNearestName: rail?.point.name ?? null,
+        railDistanceM: rail ? Math.round(rail.distanceM) : null,
+        railBonus: 0, // 由 buildLivabilityScore 依距離重算，此處僅占位
+        hsrNearestName: hsr?.point.name ?? null,
+        hsrDistanceM: hsr ? Math.round(hsr.distanceM) : null,
+        hsrBonus: 0,
+        transferNearestName: transfer?.point.name ?? null,
+        transferDistanceM: transfer ? Math.round(transfer.distanceM) : null,
+        transferBonus: 0,
+        youbikeNearestName: youbike?.point.name ?? null,
+        youbikeDistanceM: youbike ? Math.round(youbike.distanceM) : null,
+        youbikeBonus: 0,
       },
       living: {
         storeCount500,

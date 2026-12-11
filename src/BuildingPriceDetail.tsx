@@ -27,6 +27,10 @@ export type BuildingPriceDetailProps = {
   includeTempleNimby?: boolean;
   /** 四面向權重（設定頁偏好；未傳時用建物預設權重）。 */
   weights?: LivabilityWeights;
+  /** 所屬城市 id（縣市分數門檻解析）。 */
+  cityId?: string | null;
+  /** 設定開關：同時顯示全國分數（預設關閉）。 */
+  showNationalScore?: boolean;
   /** 專注模式圈內設施統計（undefined＝不顯示此區塊；null＝計算中；陣列＝各 POI 類別累計數量）。 */
   poiSummary?: PoiRadiusSummary[] | null;
   /** 介面模式：新手不顯示「最近設施」表，專家預設收合；未傳時視為專家。 */
@@ -35,7 +39,7 @@ export type BuildingPriceDetailProps = {
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, poiSummary, mode = 'expert', onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -168,7 +172,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
         <PoiRadiusTable poiSummary={poiSummary} mode={mode} />
       )}
 
-      {showScore && building.livability && <LivabilityScorePanel score={building.livability} includeTempleNimby={includeTempleNimby} weights={weights} />}
+      {showScore && building.livability && <LivabilityScorePanel score={building.livability} includeTempleNimby={includeTempleNimby} weights={weights} cityId={cityId} showNationalScore={showNationalScore} />}
 
       <div className={styles.buildingDetailTableWrap} tabIndex={0} aria-label="成交明細表格捲動區">
         <table className={styles.buildingDetailTable}>

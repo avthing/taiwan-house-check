@@ -20,7 +20,8 @@ import {
 import type { LocationScorer } from './locationScore';
 import { findDistrictAtPoint } from './locationMeasure';
 import type { BoundaryFeatureCollection } from './locationMeasure';
-import { applyTempleNimbyPreference, formatLivabilityTooltipSummary } from './livabilityScore';
+import { formatLivabilityTooltipSummary, resolveScoreView } from './livabilityScore';
+import { SCORE_THRESHOLD_VERSION } from './scoreThresholds';
 import type { BuildingLivabilityScore } from './livabilityScore';
 import { Inspector } from './Inspector';
 import { SettingsPanel } from './SettingsPanel';
@@ -330,6 +331,7 @@ export function TaipeiMap() {
   const scoreModeEnabled = enabledLayerIds.has('district-score');
   // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，Phase 3 改由 store 持有；預設不列入）
   const includeTempleNimby = useMapStore((s) => s.includeTempleNimby);
+  const showNationalScore = useMapStore((s) => s.showNationalScore);
   // 評分偏好：四面向權重（設定頁滑桿，2026-12-10 自檢視面板移入；預設 30／25／15／10）
   const livabilityWeights = useMapStore((s) => s.livabilityWeights);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -491,6 +493,13 @@ export function TaipeiMap() {
             bbox: Array.isArray(p.bbox) && p.bbox.length === 4 ? (p.bbox as [number, number, number, number]) : [p.labelLng - 0.02, p.labelLat - 0.02, p.labelLng + 0.02, p.labelLat + 0.02],
             scoreTotal: typeof p.scoreTotal === 'number' ? p.scoreTotal : null,
             scoreTotalWithTemple: typeof p.scoreTotalWithTemple === 'number' ? p.scoreTotalWithTemple : null,
+          scoreLocalTotal: typeof p.scoreLocalTotal === 'number' ? p.scoreLocalTotal : null,
+          scoreLocalTotalWithTemple: typeof p.scoreLocalTotalWithTemple === 'number' ? p.scoreLocalTotalWithTemple : null,
+          scoreLocalTransit: typeof p.scoreLocalTransit === 'number' ? p.scoreLocalTransit : null,
+          scoreLocalLiving: typeof p.scoreLocalLiving === 'number' ? p.scoreLocalLiving : null,
+          scoreLocalMedical: typeof p.scoreLocalMedical === 'number' ? p.scoreLocalMedical : null,
+          scoreLocalPark: typeof p.scoreLocalPark === 'number' ? p.scoreLocalPark : null,
+          scoreThresholdVersion: typeof p.scoreThresholdVersion === 'string' ? p.scoreThresholdVersion : null,
             scoreTransit: typeof p.scoreTransit === 'number' ? p.scoreTransit : null,
             scoreLiving: typeof p.scoreLiving === 'number' ? p.scoreLiving : null,
             scoreMedical: typeof p.scoreMedical === 'number' ? p.scoreMedical : null,
@@ -914,6 +923,7 @@ export function TaipeiMap() {
     const priceFiltered = filterBuildingFeatures(rawInIntersecting, mapStore.getState().priceFilter).filteredFeatures;
     const { filteredFeatures } = applyBuildingSearchFilter(priceFiltered, mapStore.getState().searchFilter, {
       includeTempleNimby: mapStore.getState().includeTempleNimby,
+      cityId: mapStore.getState().cityId,
     });
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
@@ -1253,7 +1263,7 @@ export function TaipeiMap() {
         if (existing) {
           existing.props = feature.properties;
           updateBuildingMarkerLabel(existing.button, feature.properties, mapStore.getState().priceDisplayMode);
-          updateBuildingMarkerTooltipScore(existing.button, feature.properties, mapStore.getState().enabledLayerIds.has('district-score'), mapStore.getState().includeTempleNimby);
+          updateBuildingMarkerTooltipScore(existing.button, feature.properties, mapStore.getState().enabledLayerIds.has('district-score'), mapStore.getState().includeTempleNimby, mapStore.getState().cityId, mapStore.getState().showNationalScore);
           const badgeEl = existing.button.querySelector<HTMLElement>('.building-marker-badge');
           if (feature.properties.count > 1) {
             if (badgeEl) badgeEl.textContent = `×${feature.properties.count}`;
@@ -1268,6 +1278,8 @@ export function TaipeiMap() {
           {
             showScore: mapStore.getState().enabledLayerIds.has('district-score'),
             includeTempleNimby: mapStore.getState().includeTempleNimby,
+            cityId: mapStore.getState().cityId,
+            showNationalScore: mapStore.getState().showNationalScore,
             onClick: (props) => {
               if (locationModeArmedRef.current) return; // 位置評分模式：標籤點擊不開建物明細
               const raw = pricePointsStore.getRawBuilding(props.id) ?? props;
@@ -1487,9 +1499,9 @@ export function TaipeiMap() {
   // 評分模式或寺廟計分偏好切換時同步既有價格標籤的滑過評分提示
   useEffect(() => {
     for (const item of buildingMarkersRef.current.values()) {
-      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled, includeTempleNimby);
+      updateBuildingMarkerTooltipScore(item.button, item.props, scoreModeEnabled, includeTempleNimby, cityId, showNationalScore);
     }
-  }, [scoreModeEnabled, includeTempleNimby]);
+  }, [scoreModeEnabled, includeTempleNimby, cityId, showNationalScore]);
 
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
@@ -2128,9 +2140,14 @@ export function TaipeiMap() {
               <span className="building-tooltip-special">※ 特殊交易，可能偏離市價</span>
             )}
             {scoreModeEnabled && hoveredWebglTooltip.props.livability && (() => {
-              const summary = formatLivabilityTooltipSummary(
-                applyTempleNimbyPreference(hoveredWebglTooltip.props.livability, includeTempleNimby),
-              );
+              const view = resolveScoreView(hoveredWebglTooltip.props.livability, {
+                cityId,
+                includeTemple: includeTempleNimby,
+              });
+              const summary = formatLivabilityTooltipSummary(view.primary, {
+                primaryKind: view.primaryKind,
+                nationalTotal: showNationalScore ? view.nationalTotal : null,
+              });
               return (
                 <span className="building-tooltip-score-block">
                   <span className="building-tooltip-score-head">{summary.headline}</span>
@@ -2197,6 +2214,8 @@ export function TaipeiMap() {
               building={selectedBuilding}
               includeTempleNimby={includeTempleNimby}
               weights={livabilityWeights}
+              cityId={cityId}
+              showNationalScore={showNationalScore}
               onClose={() => setSelectedBuilding(null)}
             >
               <BuildingPriceDetail
@@ -2206,6 +2225,8 @@ export function TaipeiMap() {
                 showScore={scoreModeEnabled}
                 includeTempleNimby={includeTempleNimby}
                 weights={livabilityWeights}
+                cityId={cityId}
+                showNationalScore={showNationalScore}
                 poiSummary={focusPoiSummary}
                 mode={mode}
                 onClose={() => setSelectedBuilding(null)}
@@ -2219,6 +2240,8 @@ export function TaipeiMap() {
               showScore={scoreModeEnabled}
               includeTempleNimby={includeTempleNimby}
               weights={livabilityWeights}
+              cityId={cityId}
+              showNationalScore={showNationalScore}
               poiSummary={focusPoiSummary}
               mode={mode}
               onClose={() => setSelectedBuilding(null)}
@@ -2232,6 +2255,8 @@ export function TaipeiMap() {
             score={locationScore}
             includeTempleNimby={includeTempleNimby}
             weights={livabilityWeights}
+            cityId={cityId}
+            showNationalScore={showNationalScore}
             poiSummary={locationPoiSummary}
             mode={mode}
             onClose={closeLocationScore}
@@ -2243,6 +2268,8 @@ export function TaipeiMap() {
         open={settingsOpen}
         includeTempleNimby={includeTempleNimby}
         onIncludeTempleNimbyChange={(next) => mapStore.getState().setIncludeTempleNimby(next)}
+        showNationalScore={showNationalScore}
+        onShowNationalScoreChange={(next) => mapStore.getState().setShowNationalScore(next)}
         livabilityWeights={livabilityWeights}
         onLivabilityWeightsChange={(next) => mapStore.getState().setLivabilityWeights(next)}
         onClose={() => setSettingsOpen(false)}

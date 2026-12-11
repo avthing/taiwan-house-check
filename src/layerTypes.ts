@@ -227,10 +227,17 @@ export function getLayerLegend(layerId: string): LayerLegend | null {
       };
     case 'poi-rail-stations':
       return {
-        note: 'zoom ≥ 13 起顯示列車圖示；臺北車站等共站以台鐵／高鐵各一點位呈現（僅呈現，不計分）',
+        note: 'zoom ≥ 13 起顯示列車圖示；臺北車站等共站以台鐵／高鐵各一點位呈現（計入交通分加分：台鐵 ≤500m +10、高鐵 ≤500m +5）',
         items: [
           { label: '台鐵車站', color: '#1e3a8a', iconKey: 'rail-tra' },
           { label: '高鐵站', color: '#c2410c', iconKey: 'rail-thsr' },
+        ],
+      };
+    case 'poi-transfer-stations':
+      return {
+        note: 'zoom ≥ 13 起顯示轉運站／客運總站圖示；OSM 收錄範圍（amenity=bus_station，含客運總站／場站），登錄不完整（三鶯、鳳山、南港東站等未登錄），缺漏不代表不存在（計入交通分加分：≤500m +10、≤1000m +5）',
+        items: [
+          { label: '轉運站', color: '#0f766e', iconKey: 'transfer-station' },
         ],
       };
     case 'poi-interchanges':
@@ -341,6 +348,7 @@ export function getLayerDisplayName(layer: LayerEntry): string {
     'poi-public-safety': '警察局與消防局',
     'poi-parking': '停車場',
     'poi-rail-stations': '火車站與高鐵站',
+    'poi-transfer-stations': '轉運站',
     'poi-interchanges': '交流道',
     'poi-schools': '學校與幼兒園',
     'poi-pharmacy': '藥局',

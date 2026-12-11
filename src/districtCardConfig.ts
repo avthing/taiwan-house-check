@@ -48,6 +48,19 @@ export type DistrictCardData = {
   nimbyDeduction?: number | null;
   /** 列入寺廟／宮廟扣分時的行政區平均嫌惡扣分。 */
   nimbyDeductionWithTemple?: number | null;
+  /** 縣市分數行政區平均（建置端預算；基隆／舊包為 null）。 */
+  scoreLocalTotal?: number | null;
+  scoreLocalTotalWithTemple?: number | null;
+  scoreLocalTransit?: number | null;
+  scoreLocalLiving?: number | null;
+  scoreLocalMedical?: number | null;
+  scoreLocalPark?: number | null;
+  /** 縣市分數門檻表版本（與現行版本不符時主顯示 fallback 全國分數）。 */
+  scoreThresholdVersion?: string | null;
+  /** 主顯示口徑（TaipeiMap 解析後填入：local 縣市分數／national 全國分數）。 */
+  scoreKind?: 'local' | 'national';
+  /** 同時顯示全國分數時的全國區平均（主顯示為縣市分數時才有）。 */
+  nationalScoreTotal?: number | null;
   /** 參與評分平均的建物棟數。 */
   scoredBuildingCount?: number;
 };

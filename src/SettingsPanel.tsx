@@ -20,6 +20,9 @@ export type SettingsPanelProps = {
   /** 寺廟／宮廟是否列入嫌惡設施計分（預設 false）。 */
   includeTempleNimby: boolean;
   onIncludeTempleNimbyChange: (next: boolean) => void;
+  /** 同時顯示全國分數（預設 false，只顯示縣市分數）。 */
+  showNationalScore?: boolean;
+  onShowNationalScoreChange?: (next: boolean) => void;
   /** 環境參考分數四面向權重（未傳時用預設權重）。 */
   livabilityWeights?: LivabilityWeights;
   onLivabilityWeightsChange?: (next: LivabilityWeights) => void;
@@ -37,6 +40,8 @@ export function SettingsPanel({
   open,
   includeTempleNimby,
   onIncludeTempleNimbyChange,
+  showNationalScore = false,
+  onShowNationalScoreChange = () => {},
   livabilityWeights = DEFAULT_LIVABILITY_WEIGHTS,
   onLivabilityWeightsChange = () => {},
   onClose,
@@ -103,6 +108,25 @@ export function SettingsPanel({
             />
           </label>
 
+          <label className={styles.settingsToggleRow}>
+            <span className={styles.settingsToggleText}>
+              <span className={styles.settingsToggleLabel}>同時顯示全國分數</span>
+              <span className={styles.settingsToggleDesc}>
+                預設顯示縣市分數（門檻依該市分布校正，反映市內相對位置）。
+                開啟後一併顯示全國分數（全國統一門檻，可跨市比較）；
+                排序、篩選、找房仍以縣市分數為主，跨市找房排序用全國分數。
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className={styles.settingsToggleInput}
+              role="switch"
+              aria-label="同時顯示全國分數"
+              checked={showNationalScore}
+              onChange={(ev) => onShowNationalScoreChange(ev.target.checked)}
+            />
+          </label>
+
           <div className={styles.settingsWeights} aria-label="權重調整">
             <p className={styles.settingsWeightsLabel}>
               權重調整{weightsChanged ? '（已自訂）' : '（預設）'}
@@ -141,7 +165,7 @@ export function SettingsPanel({
           <h3 className={styles.settingsSectionTitle}>評分方式</h3>
           <div className={guideStyles.scoringGuideBody}>
             <p className={guideStyles.scoringGuideLead}>
-              總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；行政區卡片為該區近 4 季成交建物之平均。
+              總分＝四項加分加權平均 − 災害扣分 − 嫌惡扣分（0–100）；預設顯示縣市分數，行政區卡片為該區近 4 季成交建物之平均。
             </p>
             <ul className={guideStyles.scoringGuideList}>
               {LIVABILITY_SCORING_RULES.map((entry) => (

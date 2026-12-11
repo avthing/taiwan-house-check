@@ -27,6 +27,10 @@ export type LocationScorePanelProps = {
   includeTempleNimby?: boolean;
   /** 四面向權重（設定頁偏好；未傳時用建物預設權重）。 */
   weights?: LivabilityWeights;
+  /** 所屬城市 id（縣市分數門檻解析；基隆即時點位顯示全國分數並標明口徑）。 */
+  cityId?: string | null;
+  /** 設定開關：同時顯示全國分數（預設關閉）。 */
+  showNationalScore?: boolean;
   /** 專注模式圈內設施統計（undefined＝不顯示；null＝計算中；陣列＝結果）。 */
   poiSummary?: PoiRadiusSummary[] | null;
   /** 介面模式：新手不顯示「最近設施」表，專家預設收合；未傳時視為專家。 */
@@ -39,7 +43,7 @@ export type LocationScorePanelProps = {
  * 與建物明細面板並列但不顯示任何價格或成交資訊，並明確標示無成交紀錄；
  * 關閉與 Esc 行為與專注模式一致（關閉即清除評分點與距離圈，不留半套狀態）。
  */
-export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, weights, poiSummary, mode = 'expert', onClose }: LocationScorePanelProps) {
+export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', onClose }: LocationScorePanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -133,7 +137,7 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
               <PoiRadiusTable poiSummary={poiSummary} mode={mode} />
             )}
 
-            <LivabilityScorePanel score={score} includeTempleNimby={includeTempleNimby} weights={weights} />
+            <LivabilityScorePanel score={score} includeTempleNimby={includeTempleNimby} weights={weights} cityId={cityId} showNationalScore={showNationalScore} />
           </>
         )}
       </div>

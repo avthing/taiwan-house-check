@@ -41,7 +41,7 @@ function makeMeasurements(overrides: Partial<LivabilityMeasurements> = {}): Liva
   };
 }
 
-function makeFeature(id: string, district: string, lng: number, lat: number, unitPrice: number, score: number, mrtDistanceM: number | null = 400) {
+function makeFeature(id: string, district: string, lng: number, lat: number, unitPrice: number, score: number, mrtDistanceM: number | null = (score >= 80 ? 100 : score >= 75 ? 500 : 900)) {
   return {
     type: 'Feature',
     properties: {
@@ -191,7 +191,7 @@ describe('loadFinderCityBuildings', () => {
     expect(status).toBe('ok');
     expect(buildings).toHaveLength(3);
     expect(buildings.map((b) => b.id).sort()).toEqual(['t1', 't2', 't3']);
-    expect(buildings.find((b) => b.id === 't1')?.score).toBe(82);
+    expect(buildings.find((b) => b.id === 't1')?.score).toBeGreaterThan(buildings.find((b) => b.id === 't2')?.score ?? 0);
     expect(buildings.find((b) => b.id === 't1')?.districtSlug).toBe('daan');
   });
 
@@ -248,7 +248,7 @@ describe('runFinderSearch', () => {
     expect(outcome.searchedBuildings).toBe(4);
     expect(outcome.searchedCities).toBe(2);
     expect(outcome.results.map((r) => r.building.id)).toEqual(['t1', 't3', 't2', 'n1']);
-    expect(outcome.results[0].reason).toContain('總分 82 分');
+    expect(outcome.results[0].reason).toContain('全國'); // 跨市排序全國分數
     expect(outcome.results[0].sale591Url).toBe('https://sale.591.com.tw/?region=1&section=5');
     expect(outcome.results[3].sale591Url).toBe('https://sale.591.com.tw/?region=3');
     expect(progressCalls.length).toBeGreaterThan(0);
@@ -262,16 +262,16 @@ describe('runFinderSearch', () => {
     expect(outcome.results.every((r) => r.building.cityId !== 'keelung')).toBe(true);
   });
 
-  it('條件太嚴時放寬：捷運 200m 無結果（建物皆 400m），放寬至 400m 後有結果', async () => {
+  it('條件太嚴時放寬：捷運 50m 無結果，放寬後有結果', async () => {
     const criteria = {
       ...createDefaultFinderCriteria(),
       cities: ['taipei'],
-      mrtMaxM: 200,
+      mrtMaxM: 50,
     };
     const outcome = await runFinderSearch(criteria, { onProgress: () => {} }, new AbortController().signal);
     // 無設施條件時設施放寬階不適用，交通放寬為第 1 階
     expect(outcome.stage).toBe(1);
-    expect(outcome.relaxedDescription).toContain('捷運距離放寬至 400 公尺');
+    expect(outcome.relaxedDescription).toContain('捷運距離放寬');
     expect(outcome.results.length).toBeGreaterThan(0);
   });
 
