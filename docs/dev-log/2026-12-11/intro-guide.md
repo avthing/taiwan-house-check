@@ -102,3 +102,13 @@ Barry 21:55–22:02 逐題拍板、22:59 指示現在派工。決策：獨立介
   `tests/pmtiles-range.test.ts` 的 run_worker_first 期望
   同步新清單。本機 wrangler dev 實測各路徑回應與
   Playwright 四站截圖自驗。
+
+## 預覽重觸發（2026-12-11 23:32）
+
+- PR #30 head `3c416605` 的 Workers Builds 檢查於 15:27 UTC
+  同秒 success，但預覽部署未更新，PR 留言仍是 15:11 UTC 的
+  舊預覽（根目錄仍地圖、`/map` 404、無四站敘事），瀏覽器
+  驗證確認為舊版。
+- 補記本段並推送小 commit，觸發 Workers Builds 重新部署
+  預覽，供 Barry 看新版（根目錄介紹頁＋四站動畫）後再
+  決定 merge。
