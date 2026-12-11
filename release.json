@@ -1,100 +1,100 @@
 {
-  "releaseId": "taipei-20261206",
-  "publicBundle": {
-    "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz",
-    "sha256": "c5fc9b3e7581e162f18b45d72d6d8bc9fddee42e8dcb3a298d2552b065729b65",
-    "bytes": 32316860
-  },
   "cities": [
     {
       "id": "taipei",
-      "releaseId": "taipei-20261206",
-      "publicBundleMaxBytes": 104857600,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz",
-        "sha256": "c5fc9b3e7581e162f18b45d72d6d8bc9fddee42e8dcb3a298d2552b065729b65",
-        "bytes": 32316860
-      }
+        "bytes": 32610906,
+        "sha256": "3db466ab1b29fc60ee4c72047e017a7aa665784c18788cf012c9dfdd3d9a0809",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 104857600,
+      "releaseId": "taipei-20261206"
     },
     {
       "id": "newtaipei",
-      "releaseId": "newtaipei-20261206",
-      "publicBundleMaxBytes": 182452224,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-newtaipei-20261206/newtaipei-20261206-public.tar.gz",
-        "sha256": "b9982880a8346027ab9ef6617e33f993e3aad40eda20aa2f40063a8544e5a656",
-        "bytes": 67891077
-      }
+        "bytes": 68465557,
+        "sha256": "b3ef4aaf31b10ef88e7666b87a2d2c55187faf63c3c28cd1155307a1ad7c0cda",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-newtaipei-20261206/newtaipei-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 182452224,
+      "releaseId": "newtaipei-20261206"
     },
     {
       "id": "taoyuan",
-      "releaseId": "taoyuan-20261206",
-      "publicBundleMaxBytes": 142606336,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taoyuan-20261206/taoyuan-20261206-public.tar.gz",
-        "sha256": "4ac14d7e9ba790ad7ba1b70431801b040145de40ac17e9a2528b4ea3638a6a04",
-        "bytes": 59278090
-      }
+        "bytes": 59623675,
+        "sha256": "1e85ead8140016e26e6ccbd6f4ffe6724562c605413feab77ef5eabbec80cfa9",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taoyuan-20261206/taoyuan-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 142606336,
+      "releaseId": "taoyuan-20261206"
     },
     {
       "id": "taichung",
-      "releaseId": "taichung-20261206",
-      "publicBundleMaxBytes": 135266304,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taichung-20261206/taichung-20261206-public.tar.gz",
-        "sha256": "790d09d2ed616e15eff64ca6b489089c816c716e4cd95893fcccf1ff67fff384",
-        "bytes": 52502286
-      }
+        "bytes": 52761785,
+        "sha256": "4d7c9b3889ded641d2a10c9c1493358cf24463f7b6e3ce9c7aa17d00de16790e",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taichung-20261206/taichung-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 135266304,
+      "releaseId": "taichung-20261206"
     },
     {
       "id": "tainan",
-      "releaseId": "tainan-20261206",
-      "publicBundleMaxBytes": 150994944,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-tainan-20261206/tainan-20261206-public.tar.gz",
-        "sha256": "ed9d2f84763e118f530fc226eb41510207a8dd6d6623b3cbba1afea4703afbd0",
-        "bytes": 51051177
-      }
+        "bytes": 51153735,
+        "sha256": "9d09691020481797ed2cc9aa1d415558a28fe4f08b11d4a97d9a773dc972e57d",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-tainan-20261206/tainan-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 150994944,
+      "releaseId": "tainan-20261206"
     },
     {
       "id": "kaohsiung",
-      "releaseId": "kaohsiung-20261206",
-      "publicBundleMaxBytes": 204472320,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-kaohsiung-20261206/kaohsiung-20261206-public.tar.gz",
-        "sha256": "5b129f96340a0a9223636a38af961d1c33b96ffdc88fd3ebd8eafdf2e1bdc562",
-        "bytes": 86126548
-      }
+        "bytes": 86452016,
+        "sha256": "02e24b2bfe0d4dba72ec1f53c5e22dc9f20665a05de566ccd3a90154faf67152",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-kaohsiung-20261206/kaohsiung-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 204472320,
+      "releaseId": "kaohsiung-20261206"
     },
     {
       "id": "hsinchucity",
-      "releaseId": "hsinchucity-20261206",
-      "publicBundleMaxBytes": 23068672,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-hsinchucity-20261206/hsinchucity-20261206-public.tar.gz",
-        "sha256": "8d573d8457e0a07907641b7b823c48aac8adbdaab8d34d5abc1a00f687a21814",
-        "bytes": 10715363
-      }
+        "bytes": 10743458,
+        "sha256": "49f0cf9492a7c8672e395cd3bc5e5437d574b2fbbd6198fc199c1900e08a2894",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-hsinchucity-20261206/hsinchucity-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 23068672,
+      "releaseId": "hsinchucity-20261206"
     },
     {
       "id": "hsinchucounty",
-      "releaseId": "hsinchucounty-20261206",
-      "publicBundleMaxBytes": 66060288,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-hsinchucounty-20261206/hsinchucounty-20261206-public.tar.gz",
-        "sha256": "435c87f4c40e37331bb6ab84180dc25da4c9a7c0a4814a400e79b7b9410a7bc5",
-        "bytes": 33113028
-      }
+        "bytes": 33162934,
+        "sha256": "f449bdf58d77a65af8794e34c9578901b9df3f93228d484d1ed5f061efcb55d9",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-hsinchucounty-20261206/hsinchucounty-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 66060288,
+      "releaseId": "hsinchucounty-20261206"
     },
     {
       "id": "keelung",
-      "releaseId": "keelung-20261206",
-      "publicBundleMaxBytes": 11534336,
       "publicBundle": {
-        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-keelung-20261206/keelung-20261206-public.tar.gz",
-        "sha256": "155a1aadb5e5b8d2eb2aab9e57635eef0cbcfd4bca2aed16059d74b3ece68c7f",
-        "bytes": 8274207
-      }
+        "bytes": 8274803,
+        "sha256": "ce11bfd5682749aa53e64b524e0ef6686712d9da7ecc0622601d4d2345089be9",
+        "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-keelung-20261206/keelung-20261206-public.tar.gz"
+      },
+      "publicBundleMaxBytes": 11534336,
+      "releaseId": "keelung-20261206"
     }
-  ]
+  ],
+  "publicBundle": {
+    "bytes": 32610906,
+    "sha256": "3db466ab1b29fc60ee4c72047e017a7aa665784c18788cf012c9dfdd3d9a0809",
+    "url": "https://github.com/avthing/taiwan-house-check/releases/download/data-taipei-20261206/taipei-20261206-public.tar.gz"
+  },
+  "releaseId": "taipei-20261206"
 }
