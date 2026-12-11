@@ -13,6 +13,7 @@ import {
 } from './pmtiles-range';
 import type { AssetsFetcher } from './pmtiles-range';
 import { proxyGsmmaWms } from './wms-proxy';
+import { handleWmsHealth } from './wms-health';
 import type { UpstreamFetcher, WmsCacheStore } from './wms-proxy';
 
 export type Bindings = {
@@ -118,6 +119,7 @@ export function createWorker(reference: unknown) {
   app.get('/api/layers', serveManifest);
 
   app.get('/api/wms/gsmma', (c) => proxyGsmmaWms(c.req.url, c.env?.WMS_FETCH, c.env?.WMS_CACHE));
+  app.get('/api/wms/gsmma/health', (c) => handleWmsHealth(c.env?.WMS_FETCH, c.env?.WMS_CACHE));
 
   app.options('/data/:releaseId/:filename', (c) => {
     const { releaseId: requestedReleaseId, filename } = c.req.param();
