@@ -12,6 +12,8 @@ import type {
 } from './conditionFinder';
 import type { FinderLoadProgress, FinderSearchOutcome } from './conditionFinderData';
 import { FinderLoadingVisual, FinderResultList, FinderResultRow } from './motion/FinderMotion';
+import { BuildingAgeControls } from './FinderQuick';
+import { formatBuildingAge, formatUnknownAgeNotice } from './buildingAgeFilter';
 
 export type FinderStatus = 'idle' | 'loading' | 'done' | 'error';
 
@@ -28,6 +30,7 @@ export type ConditionFinderPanelProps = {
   onCancel: () => void;
   onClear: () => void;
   onSelectResult: (item: FinderResultItem) => void;
+  customAgeRange?: boolean;
 };
 
 function parseOptionalNumber(value: string): number | null {
@@ -56,6 +59,7 @@ export function ConditionFinderPanel({
   onCancel,
   onClear,
   onSelectResult,
+  customAgeRange = true,
 }: ConditionFinderPanelProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [copiedRank, setCopiedRank] = useState<number | null>(null);
@@ -238,6 +242,15 @@ export function ConditionFinderPanel({
             </div>
           </section>
 
+          <section className={styles.finderSection} aria-label="建物條件篩選">
+            <h3 className={styles.finderSectionTitle}>建物條件</h3>
+            <BuildingAgeControls
+              value={criteria}
+              customRange={customAgeRange}
+              onChange={(patch) => onCriteriaChange({ ...criteria, ...patch })}
+            />
+          </section>
+
           <section className={styles.finderSection} aria-label="嫌惡排除">
             <label className={styles.checkRow}>
               <input
@@ -303,6 +316,9 @@ export function ConditionFinderPanel({
         {outcome?.keelungNotice && (
           <p className={styles.noticeText} role="note">{outcome.keelungNotice}</p>
         )}
+        {outcome && outcome.excludedUnknownAgeCount > 0 && (
+          <p className={styles.noticeText} role="note">{formatUnknownAgeNotice(outcome.excludedUnknownAgeCount)}</p>
+        )}
         {outcome?.poiWarnings.map((warning) => (
           <p key={warning} className={styles.noticeText} role="note">{warning}</p>
         ))}
@@ -345,6 +361,7 @@ export function ConditionFinderPanel({
                         {item.building.cityName}{item.building.district} · {item.building.scoreLocal != null ? '縣市總分' : '總分'} {item.building.score ?? '—'} 分{item.building.scoreLocal != null && item.building.scoreNational != null ? `（全國 ${item.building.scoreNational}）` : ''}
                       </span>
                       <span className={styles.resultAddress}>{item.building.address}</span>
+                      <span className={styles.resultMeta}>{formatBuildingAge(item.building)}</span>
                       <span className={styles.resultReason}>{item.reason}</span>
                       {item.building.priceIsSpecial && (
                         <span className={styles.resultNote}>※ 價格為特殊交易（最新一筆非一般交易）</span>

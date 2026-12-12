@@ -3,13 +3,17 @@
  * - 房價：單價（萬／坪）與總價（萬）上下限同時生效（AND，交易層級比對，比照 priceFilter 慣例）。
  * - 環境評分：總分下限；以縣市分數為主（2026-12-11 雙分數拍板），
  *   跟隨設定頁寺廟開關；基隆或舊資料包 fallback 全國分數。
- * - 建物條件：921 後建築（建築完成年月在 1999-09-21 之後）、有管理組織。
+ * - 建物條件：屋齡、921 後完工、新耐震規範世代（推估）、有管理組織。
  * 篩選只影響逐棟成交點的顯示與筆數，不改任何評分計算；狀態存 localStorage。
  */
 import type { BuildingPointFeature, BuildingPointProperties } from './buildingPointsTypes';
 import { primaryScoreTotal } from './livabilityScore';
+import { DEFAULT_AGE_RANGE, hasBuildingAgeCondition, matchBuildingAge, readAgeSelection, validateAgeRange } from './buildingAgeFilter';
+import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
 
-export type BuildingSearchFilterState = {
+export { isPost921Built } from './buildingAgeFilter';
+
+export type BuildingSearchFilterState = AgeSelection & {
   unitMin: number | null;
   unitMax: number | null;
   totalMin: number | null;
@@ -17,6 +21,7 @@ export type BuildingSearchFilterState = {
   /** 環境評分總分下限（0–100）；null 為不限。 */
   minScore: number | null;
   post921Only: boolean;
+  newSeismic: boolean;
   hasManagementOnly: boolean;
 };
 
@@ -29,7 +34,9 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
     totalMin: null,
     totalMax: null,
     minScore: null,
+    ...DEFAULT_AGE_RANGE,
     post921Only: false,
+    newSeismic: false,
     hasManagementOnly: false,
   };
 }
@@ -37,7 +44,11 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
 export function isSearchFilterActive(filter: BuildingSearchFilterState): boolean {
   return filter.unitMin !== null || filter.unitMax !== null
     || filter.totalMin !== null || filter.totalMax !== null
-    || filter.minScore !== null || filter.post921Only || filter.hasManagementOnly;
+    || filter.minScore !== null || hasBuildingAgeCondition(searchFilterAgeCriteria(filter)) || filter.hasManagementOnly;
+}
+
+export function searchFilterAgeCriteria(filter: BuildingSearchFilterState): BuildingAgeCriteria {
+  return { ageMin: filter.ageMin, ageMax: filter.ageMax, post921: filter.post921Only, newSeismic: filter.newSeismic };
 }
 
 export function hasPriceCondition(filter: BuildingSearchFilterState): boolean {
@@ -55,24 +66,10 @@ export function validateSearchFilter(filter: BuildingSearchFilterState): string 
   };
   return checkRange(filter.unitMin, filter.unitMax, '單價')
     ?? checkRange(filter.totalMin, filter.totalMax, '總價')
+    ?? validateAgeRange(filter)
     ?? (filter.minScore !== null && (!Number.isFinite(filter.minScore) || filter.minScore < 0 || filter.minScore > 100)
       ? '評分下限須介於 0–100。'
       : null);
-}
-
-/**
- * 是否為 921 後建築：建築完成年月（民國 YYYMM，如 '08809'）晚於 1999-09-21。
- * 年月僅有月份粒度：民國 88 年 9 月（'08809'）內含 9/21 前後兩種可能，
- * 保守認定須 88 年 10 月（'08810'）以後才算 921 後；年月缺失回傳 false。
- */
-export function isPost921Built(builtYearMonth: string | null | undefined): boolean {
-  if (!builtYearMonth) return false;
-  const digits = builtYearMonth.replace(/\D/g, '');
-  if (digits.length < 4) return false;
-  const rocYear = Number(digits.slice(0, digits.length - 2));
-  const month = Number(digits.slice(-2));
-  if (!Number.isInteger(rocYear) || !Number.isInteger(month)) return false;
-  return rocYear * 100 + month > 8809;
 }
 
 /**
@@ -93,13 +90,14 @@ export type SearchFilterResult = {
   filteredFeatures: BuildingPointFeature[];
   matchedBuildingCount: number;
   matchedTransactionCount: number;
+  excludedUnknownAgeCount: number;
 };
 
 /**
  * 套用面板篩選：
  * - 價格條件（單價＋總價 AND）在交易層級比對；棟內無符合交易者隱藏，
  *   顯示用 count／latest／avgUnitPriceWan 依符合交易重算（原始 transactions 陣列保留供明細）。
- * - 評分下限、921 後、有管理組織在棟層級比對；無評分資料者在評分下限啟用時排除。
+ * - 評分下限、屋齡、完工年月、有管理組織在棟層級比對。
  */
 export function applyBuildingSearchFilter(
   features: readonly BuildingPointFeature[],
@@ -109,12 +107,14 @@ export function applyBuildingSearchFilter(
   if (!isSearchFilterActive(filter)) {
     let txTotal = 0;
     for (const f of features) txTotal += f.properties.count;
-    return { filteredFeatures: [...features], matchedBuildingCount: features.length, matchedTransactionCount: txTotal };
+    return { filteredFeatures: [...features], matchedBuildingCount: features.length, matchedTransactionCount: txTotal, excludedUnknownAgeCount: 0 };
   }
 
   const priceActive = hasPriceCondition(filter);
+  const ageCriteria = searchFilterAgeCriteria(filter);
   const out: BuildingPointFeature[] = [];
   let matchedTransactionCount = 0;
+  let excludedUnknownAgeCount = 0;
 
   for (const f of features) {
     const props = f.properties;
@@ -123,23 +123,26 @@ export function applyBuildingSearchFilter(
       const score = displayedBuildingScore(props, options.includeTempleNimby, options.cityId);
       if (score === null || score < filter.minScore) continue;
     }
-    if (filter.post921Only && !isPost921Built(props.builtYearMonth)) continue;
     if (filter.hasManagementOnly && props.hasManagementOrg !== true) continue;
 
-    if (!priceActive) {
-      out.push(f);
-      matchedTransactionCount += props.count;
-      continue;
-    }
-
-    const matchingTxs = props.transactions.filter((tx) => {
+    const matchingTxs = priceActive ? props.transactions.filter((tx) => {
       if (filter.unitMin !== null && tx.unitPriceWan < filter.unitMin) return false;
       if (filter.unitMax !== null && tx.unitPriceWan > filter.unitMax) return false;
       if (filter.totalMin !== null && tx.totalPriceWan < filter.totalMin) return false;
       if (filter.totalMax !== null && tx.totalPriceWan > filter.totalMax) return false;
       return true;
-    });
-    if (matchingTxs.length === 0) continue;
+    }) : null;
+    if (matchingTxs?.length === 0) continue;
+
+    const ageMatch = matchBuildingAge(props, ageCriteria);
+    if (ageMatch === 'unknown') excludedUnknownAgeCount += 1;
+    if (ageMatch !== 'match') continue;
+
+    if (matchingTxs === null) {
+      out.push(f);
+      matchedTransactionCount += props.count;
+      continue;
+    }
 
     const nonSpecial = matchingTxs.filter((t) => !t.special);
     const latestNonSpecial = nonSpecial[0] ?? null;
@@ -175,7 +178,7 @@ export function applyBuildingSearchFilter(
     });
   }
 
-  return { filteredFeatures: out, matchedBuildingCount: out.length, matchedTransactionCount };
+  return { filteredFeatures: out, matchedBuildingCount: out.length, matchedTransactionCount, excludedUnknownAgeCount };
 }
 
 /** 自 localStorage 還原篩選狀態（格式無效或範圍不合法時安全退回預設值）。 */
@@ -199,7 +202,9 @@ export function loadSearchFilterFromStorage(
       minScore: typeof parsed.minScore === 'number' && Number.isFinite(parsed.minScore) && parsed.minScore >= 0 && parsed.minScore <= 100
         ? parsed.minScore
         : null,
+      ...readAgeSelection(parsed),
       post921Only: parsed.post921Only === true,
+      newSeismic: parsed.newSeismic === true,
       hasManagementOnly: parsed.hasManagementOnly === true,
     };
     if (validateSearchFilter(next) !== null) return fallback;

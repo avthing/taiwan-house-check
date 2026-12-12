@@ -55,8 +55,8 @@ function makeFeature(id: string, district: string, lng: number, lat: number, uni
       buildingCategory: 'highrise',
       totalFloors: 12,
       hasElevator: true,
-      builtYearMonth: '11001',
-      ageYears: 5,
+      builtYearMonth: '11001' as string | null,
+      ageYears: 5 as number | null,
       ageTier: 'under10',
       latest: { date: '2026-01-19', unitPriceWan: unitPrice, totalPriceWan: unitPrice * 30 },
       livability: {
@@ -123,7 +123,7 @@ function poiGeoJson(points: { lng: number; lat: number; subcategory: string }[])
 
 let fetchCalls: string[] = [];
 
-function installFetchMock() {
+function installFetchMock(transform = (feature: ReturnType<typeof makeFeature>) => feature) {
   fetchCalls = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input);
@@ -152,10 +152,10 @@ function installFetchMock() {
       return ok(shardFor([
         makeFeature('t1', '大安區', 121.5435, 25.042, 80, 82),
         makeFeature('t2', '大安區', 121.55, 25.045, 55, 70),
-      ]));
+      ].map(transform)));
     }
     if (url.includes('taipei-x/price-points/zhongshan.geojson')) {
-      return ok(shardFor([makeFeature('t3', '中山區', 121.52, 25.06, 65, 78)]));
+      return ok(shardFor([transform(makeFeature('t3', '中山區', 121.52, 25.06, 65, 78))]));
     }
     if (url.includes('newtaipei-x/price-points/banqiao.geojson')) {
       return ok(shardFor([makeFeature('n1', '板橋區', 121.46, 25.01, 45, 68, null)]));
@@ -236,6 +236,24 @@ describe('loadFinderPoiIndex', () => {
 });
 
 describe('runFinderSearch', () => {
+  it('讀取逐棟屋齡與完工年月，排除且計入缺資料建物，放寬時仍保留屋齡條件', async () => {
+    installFetchMock((feature) => {
+      if (feature.properties.id === 't2') feature.properties.builtYearMonth = null;
+      if (feature.properties.id === 't3') feature.properties.ageYears = null;
+      return feature;
+    });
+    const criteria = { ...createDefaultFinderCriteria(), cities: ['taipei'], ageMax: 5, post921: true, newSeismic: true };
+    const callbacks = { onProgress: () => {} };
+    const signal = new AbortController().signal;
+    const outcome = await runFinderSearch(criteria, callbacks, signal);
+    expect(outcome.results.map(({ building }) => [building.id, building.ageYears])).toEqual([['t1', 5], ['t3', 5]]);
+    expect(outcome.excludedUnknownAgeCount).toBe(1);
+    const empty = await runFinderSearch({ ...criteria, ageMax: 0, totalPriceMax: 2000 }, callbacks, signal);
+    expect(empty.results).toEqual([]);
+    expect(empty.stage).toBe(-1);
+    expect(empty.excludedUnknownAgeCount).toBe(1);
+  });
+
   it('跨市搜尋：台北＋新北合併排序，Top 10 依總分', async () => {
     const criteria = { ...createDefaultFinderCriteria(), cities: ['taipei', 'newtaipei'] };
     const progressCalls: number[] = [];

@@ -3,6 +3,21 @@ import styles from './SearchFilterPanel.module.css';
 import { PRICE_SLIDER_BOUNDS } from './priceFilter';
 import { validateSearchFilter } from './searchFilter';
 import type { BuildingSearchFilterState } from './searchFilter';
+import { BuildingAgeControls } from './FinderQuick';
+
+export function SearchBuildingAgeControls({ filter, onChange, customRange }: {
+  filter: BuildingSearchFilterState;
+  onChange: (next: BuildingSearchFilterState) => void;
+  customRange: boolean;
+}) {
+  return (
+    <BuildingAgeControls
+      value={{ ...filter, post921: filter.post921Only }}
+      customRange={customRange}
+      onChange={({ post921, ...patch }) => onChange({ ...filter, ...patch, post921Only: post921 ?? filter.post921Only })}
+    />
+  );
+}
 
 export type SearchFilterPanelProps = {
   cityName: string;
@@ -17,6 +32,7 @@ export type SearchFilterPanelProps = {
   onClearAll: () => void;
   /** 是否無任何篩選可清除（面板與圖層面板篩選皆未啟用時停用清除鈕）。 */
   clearDisabled?: boolean;
+  customAgeRange?: boolean;
 };
 
 type RangeKeys = 'unit' | 'total';
@@ -147,6 +163,7 @@ export function SearchFilterPanel({
   onFilterChange,
   onClearAll,
   clearDisabled = false,
+  customAgeRange = true,
 }: SearchFilterPanelProps) {
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -207,15 +224,11 @@ export function SearchFilterPanel({
 
           <section className={styles.searchFilterSection} aria-label="建物條件篩選">
             <h3 className={styles.searchFilterSectionTitle}>建物條件</h3>
-            <label className={styles.searchFilterCheck}>
-              <input
-                type="checkbox"
-                checked={filter.post921Only}
-                disabled={!pricePointsAvailable}
-                onChange={(e) => onFilterChange({ ...filter, post921Only: e.target.checked })}
-              />
-              <span>921 後建築（建築完成年月在 1999 年 9 月 21 日之後）</span>
-            </label>
+            <SearchBuildingAgeControls
+              filter={filter}
+              customRange={customAgeRange}
+              onChange={onFilterChange}
+            />
             <label className={styles.searchFilterCheck}>
               <input
                 type="checkbox"

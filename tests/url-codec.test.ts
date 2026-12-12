@@ -108,6 +108,24 @@ describe('encodeUrlState', () => {
 });
 
 describe('decodeUrlSearch', () => {
+  it('屋齡、完成時間與手填狀態可分享，只有 sf921 的舊網址仍可還原', () => {
+    const state = defaultState();
+    state.searchFilter = { ...state.searchFilter, ageMin: 0, ageMax: 60, post921Only: true, newSeismic: true };
+    const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+    expect(new URLSearchParams(encoded).get('sfAgeMin')).toBe('0');
+    expect(new URLSearchParams(encoded).get('sfAgeMax')).toBe('60');
+    expect(new URLSearchParams(encoded).get('sfSeis')).toBe('1');
+    expect(decodeUrlSearch(encoded).searchFilter).toEqual(state.searchFilter);
+
+    state.searchFilter = { ...state.searchFilter, ageMin: null, ageMax: 5, ageRangeCustom: true };
+    expect(decodeUrlSearch(encodeUrlState(state, EMPTY_DEFAULTS)).searchFilter).toEqual(state.searchFilter);
+    expect(decodeUrlSearch('?sf921=1').searchFilter).toEqual({ ...createDefaultSearchFilter(), post921Only: true });
+    expect(decodeUrlSearch('?sf921=1&sfAgeMin=2.5&sfAgeMax=61&sfSeis=2').searchFilter)
+      .toEqual({ ...createDefaultSearchFilter(), post921Only: true });
+    expect(decodeUrlSearch('?sfAgeMin=20&sfAgeMax=5&sfSeis=1').searchFilter)
+      .toEqual({ ...createDefaultSearchFilter(), newSeismic: true });
+  });
+
   it('空字串與未知版本回傳空物件', () => {
     expect(decodeUrlSearch('')).toEqual({});
     expect(decodeUrlSearch('?v=99&city=taichung')).toEqual({});

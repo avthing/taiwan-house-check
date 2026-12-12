@@ -108,6 +108,112 @@
   font-weight: 700;
 }
 
+.ageControls,
+.ageBounds label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ageChips,
+.ageBounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.ageChip {
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ageChip:hover,
+.ageChip[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.ageChip:active,
+.ageChip[aria-pressed='true'] {
+  background: var(--surface-selected);
+  color: var(--accent);
+}
+
+.ageChip:disabled {
+  cursor: default;
+}
+
+.ageChip:focus-visible,
+.ageBounds input:focus-visible,
+.seismicCheck input:focus-visible,
+.ageDetails summary:focus-visible {
+  outline: auto var(--focus-ring);
+}
+
+.ageBounds label {
+  flex: 1;
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+
+.ageBounds input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.seismicCheck {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+
+.seismicCheck input {
+  accent-color: var(--accent);
+  flex: none;
+  margin: 0;
+}
+
+.ageDetails,
+.ageError {
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.ageDetails summary {
+  cursor: pointer;
+}
+
+.ageDetails p {
+  margin: var(--space-1) 0 0;
+}
+
+.ageError {
+  margin: 0;
+  color: var(--status-danger);
+}
+
 .errorText {
   margin: 0.6rem 0 0;
   font-size: var(--font-size-md);
@@ -169,6 +275,7 @@
   margin: 0.6rem 0 0;
   font-size: var(--font-size-sm);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .resultsSection {
