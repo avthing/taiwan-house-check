@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TaipeiMap } from '../src/TaipeiMap';
-import { resetMapStore } from '../src/store/mapStore';
+import { mapStore, resetMapStore } from '../src/store/mapStore';
 import { MODE_STORAGE_KEY } from '../src/modePreference';
 
 type FakeSource = { data: unknown; setData: ReturnType<typeof vi.fn> };
@@ -80,7 +80,7 @@ const districtGeoJson = {
   metadata: { district: '大安區', slug: 'daan', period: '2025 Q4～2026 Q3', buildingCount: 2, transactionCount: 4, bbox: [121.5, 25.0, 121.6, 25.1] },
   features: [
     { type: 'Feature', properties: buildingProps('b1', '臺北市大安區測試路1號'), geometry: { type: 'Point', coordinates: CENTER } },
-    { type: 'Feature', properties: buildingProps('b2', '臺北市大安區測試路2號'), geometry: { type: 'Point', coordinates: [121.546, 25.043] } },
+    { type: 'Feature', properties: { ...buildingProps('b2', '臺北市大安區測試路2號'), buildingCategory: 'midrise' }, geometry: { type: 'Point', coordinates: [121.546, 25.043] } },
   ],
 };
 
@@ -152,11 +152,11 @@ const roadsIndex = {
   version: '1',
   source: 'test',
   totalRoads: 1,
-  totalAddresses: 1,
-  roads: [{ id: 'r1', d: '大安區', r: '測試路', k: '測試路', s: 's00', lng: CENTER[0], lat: CENTER[1], n: 1 }],
+  totalAddresses: 2,
+  roads: [{ id: 'r1', d: '大安區', r: '測試路', k: '測試路', s: 's00', lng: CENTER[0], lat: CENTER[1], n: 2 }],
 };
 
-const addressShard = { r1: [['99號', 121.548, 25.044]] };
+const addressShard = { r1: [['1號', ...CENTER], ['99號', 121.548, 25.044]] };
 
 function stubFetch() {
   return vi.fn(async (input: unknown) => {
@@ -184,6 +184,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
+  localStorage.clear();
   // 本檔測專家模式既有行為：先把模式設為專家（預設新手會把分頁收進「進階」）。
   localStorage.setItem(MODE_STORAGE_KEY, 'expert');
   resetMapStore('');
@@ -255,6 +256,118 @@ async function clickElement(el: Element) {
   });
   await settle();
 }
+
+async function pressEscape(target: HTMLElement | Window = window) {
+  await act(async () => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+it.each(['novice', 'expert'] as const)('%s 建案開啟時先關建案，下一次 ESC 才收合工作區', async (mode) => {
+  localStorage.setItem(MODE_STORAGE_KEY, mode);
+  await renderAndLoad();
+  const workspace = host.querySelector('aside[aria-label="工作區"]')!;
+  const [, , clickBuilding] = map.on.mock.calls.find(
+    ([event, layer]) => event === 'click' && layer === 'overlay-price-points-icons',
+  )!;
+  await act(async () => {
+    clickBuilding({ features: [{ properties: { buildingId: 'b1' } }] });
+  });
+  await settle();
+
+  const buildingClose = '[aria-label="關閉結論卡"], [aria-label="關閉成交明細"]';
+  const closeButton = host.querySelector<HTMLButtonElement>(buildingClose)!;
+  expect(closeButton).toBeTruthy();
+  expect(workspace.hasAttribute('inert')).toBe(false);
+
+  await pressEscape(closeButton);
+  expect(host.querySelector(buildingClose)).toBeNull();
+  expect(workspace.hasAttribute('inert')).toBe(false);
+
+  await pressEscape();
+  expect(workspace.hasAttribute('inert')).toBe(true);
+});
+
+it('位置評分尚未選點時，ESC 先退出評分模式並保留工作區', async () => {
+  await renderAndLoad();
+  const locationButton = findButtonByText('位置評分');
+  await clickElement(locationButton);
+  expect(locationButton.getAttribute('aria-pressed')).toBe('true');
+
+  await pressEscape(locationButton);
+  expect(locationButton.getAttribute('aria-pressed')).toBe('false');
+  expect(host.querySelector('aside[aria-label="工作區"]')!.hasAttribute('inert')).toBe(false);
+});
+
+it('地址建議開啟時，ESC 先清除有焦點的搜尋，再收合工作區', async () => {
+  await renderAndLoad();
+  const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const workspace = host.querySelector('aside[aria-label="工作區"]')!;
+  const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  await act(async () => {
+    input.focus();
+    setInputValue.call(input, '測試路');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(host.querySelector('[role="listbox"]')).toBeTruthy();
+
+  await pressEscape(input);
+  expect(host.querySelector('[role="listbox"]')).toBeNull();
+  expect(input.value).toBe('');
+  expect(workspace.hasAttribute('inert')).toBe(false);
+  await pressEscape(input);
+  expect(workspace.hasAttribute('inert')).toBe(true);
+});
+
+it.each([
+  { zoom: 13.7, sourceId: 'src-price-points-cluster', idKey: 'id' },
+  { zoom: 16.5, sourceId: 'src-price-points-icons', idKey: 'buildingId' },
+])('位置評分 z$zoom 清空實價點，彈窗優先關閉，退出後依最新篩選還原', async ({ zoom, sourceId, idKey }) => {
+  map.getZoom.mockReturnValue(zoom);
+  await renderAndLoad();
+  const workspace = host.querySelector('aside[aria-label="工作區"]')!;
+  const scorePanel = '[data-location-score-panel="true"]';
+  const settingsPanel = '[role="dialog"][aria-label="設定"]';
+  function visibleBuildingIds() {
+    const data = sources.get(sourceId)?.data as { features: { properties: Record<string, string> }[] };
+    return data.features.map((feature) => feature.properties[idKey]);
+  }
+
+  expect(visibleBuildingIds()).toEqual(['b1', 'b2']);
+  await clickElement(findButtonByText('位置評分'));
+  expect(visibleBuildingIds()).toEqual(['b1', 'b2']);
+
+  await act(async () => {
+    mapClickHandler()({ lngLat: { lng: CENTER[0], lat: CENTER[1] }, point: { x: 0, y: 0 } });
+  });
+  await settle();
+  expect(host.querySelector(scorePanel)).toBeTruthy();
+  expect(visibleBuildingIds()).toEqual([]);
+
+  await act(async () => {
+    const store = mapStore.getState();
+    store.setPriceFilter({ ...store.priceFilter, categories: ['midrise'] });
+  });
+  await settle();
+  expect(visibleBuildingIds()).toEqual([]);
+
+  await clickElement(host.querySelector('button[aria-label="設定"]')!);
+  expect(host.querySelector(settingsPanel)).toBeTruthy();
+  await pressEscape(host.querySelector<HTMLButtonElement>('button[aria-label="關閉設定"]')!);
+  expect(host.querySelector(settingsPanel)).toBeNull();
+  expect(host.querySelector(scorePanel)).toBeTruthy();
+  expect(visibleBuildingIds()).toEqual([]);
+
+  await pressEscape();
+  expect(host.querySelector(scorePanel)).toBeNull();
+  expect(workspace.hasAttribute('inert')).toBe(false);
+  expect(visibleBuildingIds()).toEqual(['b2']);
+
+  await pressEscape();
+  expect(workspace.hasAttribute('inert')).toBe(true);
+});
 
 it('未啟用位置評分時點按地圖：不開啟任何面板（建物仍走原圖層點擊）', async () => {
   await renderAndLoad();
@@ -342,4 +455,31 @@ it('門牌搜尋選到無成交建物的地址：直接進入該門牌的位置�
   expect(panel!.textContent).toContain('測試路99號');
   expect(panel!.textContent).toContain('僅環境評分，不含價格資訊');
   expect(host.querySelector('[data-building-id]')).toBeNull();
+});
+
+it('位置評分中搜尋有成交的門牌，退出位置評分並只顯示選到的建物', async () => {
+  await renderAndLoad();
+  await clickElement(findButtonByText('位置評分'));
+  await act(async () => {
+    mapClickHandler()({ lngLat: { lng: CENTER[0], lat: CENTER[1] }, point: { x: 0, y: 0 } });
+  });
+  await settle();
+  expect(host.querySelector('[data-location-score-panel="true"]')).toBeTruthy();
+
+  const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setInputValue.call(input, '測試路1號');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  const candidate = host.querySelector('[role="option"] button')!;
+  expect(candidate?.textContent).toContain('測試路1號');
+  await clickElement(candidate);
+
+  expect(host.querySelector('[data-location-score-panel="true"]')).toBeNull();
+  expect(findButtonByText('位置評分').getAttribute('aria-pressed')).toBe('false');
+  expect(host.querySelector('[data-building-id="b1"]')).toBeTruthy();
+  const icons = sources.get('src-price-points-icons')?.data as { features: { properties: { buildingId: string } }[] };
+  expect(icons.features.map((feature) => feature.properties.buildingId)).toEqual(['b1']);
 });

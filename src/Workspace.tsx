@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import styles from './Workspace.module.css';
 import type { UiMode } from './modePreference';
 
@@ -56,15 +57,7 @@ export function Workspace({
     else el.setAttribute('inert', '');
   }, [open ]);
 
-  // 按下 Escape 關閉工作區（成交明細開啟時由明細面板先攔截）
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onOpenChange(false);
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onOpenChange]);
+  useEscapeLayer(escapePriority.workspace, open, () => onOpenChange(false));
 
   return (
     <aside

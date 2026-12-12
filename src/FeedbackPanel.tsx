@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import styles from './FeedbackPanel.module.css';
 
 /**
@@ -133,6 +134,7 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
   const widgetHostRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
+  useEscapeLayer(escapePriority.feedback, open, onClose);
 
   // 開啟時渲染 Turnstile（explicit render）；關閉時移除 widget 並清 token。
   useEffect(() => {
@@ -164,16 +166,7 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
   }, [open, status === 'success']);
 
   useEffect(() => {
-    if (!open) return;
-    messageRef.current?.focus();
-    function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
-        ev.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    if (open) messageRef.current?.focus();
   }, [open, onClose]);
 
   if (!open) return null;

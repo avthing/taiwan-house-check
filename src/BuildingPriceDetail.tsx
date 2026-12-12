@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import {
   AGE_TIER_MAP,
   BUILDING_CATEGORY_MAP,
@@ -44,17 +45,8 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = usePanelEntrance(mode === 'expert' ? building?.id : undefined);
 
-  useEffect(() => {
-    if (!building) return;
-    function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
-        ev.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [building, onClose]);
+  // 新手模式由外層結論卡管理 ESC，展開明細後仍是同一層。
+  useEscapeLayer(escapePriority.inspector, Boolean(building) && mode === 'expert', onClose);
 
   useEffect(() => {
     if (building) {
