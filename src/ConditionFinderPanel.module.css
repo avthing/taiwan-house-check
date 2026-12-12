@@ -41,6 +41,10 @@
   gap: 0.9rem;
 }
 
+:global([data-novice-advanced]) .finderBody {
+  overflow-y: visible;
+}
+
 .finderFieldset {
   border: 0;
   margin: 0;

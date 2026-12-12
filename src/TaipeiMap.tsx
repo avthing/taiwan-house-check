@@ -2064,7 +2064,7 @@ export function TaipeiMap() {
           onOpenChange={handleWorkspaceOpenChange}
           mode={mode}
           quickSlot={
-            mode === 'novice' ? (
+            (showFullFinder) => (
               <FinderQuick
                 criteria={finderCriteria}
                 onCriteriaChange={(next) => {
@@ -2081,12 +2081,9 @@ export function TaipeiMap() {
                 onCancel={handleFinderCancel}
                 onClear={handleFinderClear}
                 onSelectResult={handleFinderSelectResult}
-                onOpenFullFinder={() => {
-                  handleNoviceAdvancedChange(true);
-                  setWorkspaceTab('finder');
-                }}
+                onOpenFullFinder={showFullFinder}
               />
-            ) : undefined
+            )
           }
           advancedOpen={noviceAdvancedOpen}
           onAdvancedOpenChange={handleNoviceAdvancedChange}

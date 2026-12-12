@@ -87,23 +87,67 @@
   overflow: hidden;
 }
 
-/**
- * 新手模式找房快捷區（雙模式第二批）：進階收合時佔滿剩餘高度、可捲動；
- * 進階展開時上限 45% 高度，留空間給下方的分頁與面板。
- */
+/* 新手收合進階時，找房快捷佔滿剩餘高度並獨立捲動。 */
 .noviceQuick {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-.noviceQuick.isAdvancedOpen {
-  flex: none;
-  max-height: 45%;
+.noviceExpanded {
+  display: block;
+  position: relative;
+  overflow-y: auto;
 }
 
-.noviceQuick.isAdvancedOpen ~ :is(.workspaceHeader, .workspaceBody) {
-  animation: panel-fade-enter var(--duration-panel) var(--ease-out);
+.noviceExpanded > .noviceQuick {
+  overflow-y: visible;
+}
+
+/* 分頁內容很短時，仍可將進階標題捲到頂端。 */
+.noviceExpanded > .workspaceBody {
+  min-height: calc(100% - var(--control-height));
+  overflow: visible;
+}
+
+.stickyTabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.advancedHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: var(--surface-muted);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+
+.advancedHeading:hover,
+.advancedHeading:active {
+  background: var(--surface-selected);
+}
+
+.advancedHeading:focus-visible {
+  outline: auto var(--focus-ring);
+  outline-offset: calc(-1 * var(--space-1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noviceExpanded > :is(.advancedHeading, .workspaceHeader, .workspaceBody) {
+    animation: panel-fade-enter var(--duration-panel) var(--ease-out);
+  }
 }
 
 .noviceAdvancedRow {

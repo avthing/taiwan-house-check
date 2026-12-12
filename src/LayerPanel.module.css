@@ -19,6 +19,10 @@
   background: var(--surface-panel);
 }
 
+:global([data-novice-advanced]) .layersPane {
+  overflow-y: visible;
+}
+
 .panelState {
   margin: 0.25rem 0;
   font-size: var(--font-size-md);
