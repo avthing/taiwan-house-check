@@ -28,3 +28,7 @@ discuss? → propose → apply ⇄ ingest → verify / review → archive
 Changes can be parked（暫存）— temporarily moved out of `docs/spectra/changes/`. Parked changes won't appear in `spectra list` but can be found with `spectra list --parked`. To restore: `spectra unpark <name>`. The `/spectra-apply` and `/spectra-ingest` skills disclose parking and restore when the named operation is already explicitly requested; respect a known refusal, otherwise ask for missing authorization.
 
 <!-- SPECTRA:END -->
+
+# 風格與操作一致性（必讀）
+
+開發、改版或修 bug 前，**必須先讀並遵守 [`docs/UI-GUIDELINES.md`](docs/UI-GUIDELINES.md)**（風格 A、版面、動效、操作邏輯）。要改其中【拍板】的項目，先問 Barry，不要自行決定。
