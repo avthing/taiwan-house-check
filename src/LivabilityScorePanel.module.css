@@ -8,7 +8,7 @@
 .livabilityPanel {
   border-bottom: 1px solid var(--line);
   padding: 0.7rem 0.95rem 0.8rem;
-  background: #f4fafc;
+  background: var(--surface-muted);
 }
 
 .livabilityHeader {
@@ -26,39 +26,39 @@
 
 .livabilityTitle {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
 }
 
 .livabilityBadge {
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
-  color: #075985;
-  border: 1px solid #0284c7;
-  border-radius: 999px;
+  color: var(--accent);
+  border-radius: var(--radius-md);
   padding: 0.05rem 0.45rem;
-  background: #e0f2fe;
+  background: var(--surface-selected);
 }
 
 .livabilityTotal {
-  font-size: 1.6rem;
+  font-size: var(--font-size-score);
   font-weight: 800;
-  color: #0369a1;
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
+  font-family: var(--font-num);
 }
 
 .livabilitySummary {
   margin: 0.25rem 0 0.35rem;
   padding: 0.3rem 0.55rem;
-  border-radius: 0.4rem;
-  background: #e0f2fe;
-  font-size: 0.76rem;
-  color: #0c4a6e;
+  border-radius: var(--radius-md);
+  background: var(--surface-selected);
+  font-size: var(--font-size-sm);
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 
 .livabilitySummary .isDeduction {
-  color: #b91c1c;
+  color: var(--status-danger);
 }
 
 .livabilityGroup {
@@ -67,22 +67,22 @@
 
 .livabilityGroupTitle {
   margin: 0 0 0.28rem;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
-  color: #0f766e;
+  color: var(--status-good);
   font-variant-numeric: tabular-nums;
 }
 
 .livabilityGroupTitle.isDeduction {
-  color: #b91c1c;
+  color: var(--status-danger);
 }
 
 .livabilityItemPoints.isPositive {
-  color: #0f766e;
+  color: var(--status-good);
 }
 
 .livabilityItemPoints.isDeduction {
-  color: #b91c1c;
+  color: var(--status-danger);
 }
 
 .livabilityItemPoints.isZeroDeduction {
@@ -92,7 +92,7 @@
 
 .livabilityNote {
   margin: 0.35rem 0 0.55rem;
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -114,8 +114,8 @@
 
 .livabilityItem {
   border: 1px solid var(--line);
-  border-radius: 0.45rem;
-  background: rgba(255, 255, 255, 0.85);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
 }
 
 /* 一行格式（2026-12-10 檢視面板重寫）：第一行「標籤＋分數＋展開」，第二行一句話原因。 */
@@ -127,7 +127,7 @@
   gap: 0.1rem 0.6rem;
   width: 100%;
   padding: 0.4rem 0.6rem;
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   text-align: left;
 }
 
@@ -135,11 +135,18 @@
   background: none;
   border: none;
   cursor: pointer;
+  border-radius: var(--radius-md);
+  min-height: var(--control-height);
+}
+
+.livabilityItemHead:hover,
+.livabilityItemHead[aria-expanded="true"] {
+  background: var(--surface-selected);
 }
 
 .livabilityItemReason {
   flex-basis: 100%;
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   font-weight: 400;
   line-height: 1.45;
   color: var(--muted);
@@ -161,15 +168,15 @@
 }
 
 .livabilityItemToggle {
-  font-size: 0.7rem;
-  color: #0369a1;
+  font-size: var(--font-size-xs);
+  color: var(--accent);
 }
 
 .livabilityItemDetail {
   padding: 0 0.6rem 0.5rem;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
-  color: #334155;
+  color: var(--text-primary);
 }
 
 .livabilityItemDetail p {
@@ -178,11 +185,11 @@
 
 .livabilityItemDate {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
 }
 
 .livabilityFooter {
   margin: 0.5rem 0 0;
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }

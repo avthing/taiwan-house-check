@@ -7,6 +7,7 @@ import { PoiRadiusTable } from './PoiRadiusTable';
 import styles from './BuildingDetail.module.css';
 import locStyles from './LocationScorePanel.module.css';
 import { unscoredFactorNotes } from './locationScore';
+import { usePanelEntrance } from './motion/usePanelEntrance';
 
 export type LocationScorePoint = {
   lng: number;
@@ -45,6 +46,7 @@ export type LocationScorePanelProps = {
  */
 export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', onClose }: LocationScorePanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = usePanelEntrance(point ? `${point.lng},${point.lat}` : undefined);
 
   useEffect(() => {
     if (!point) return;
@@ -70,6 +72,7 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
 
   return (
     <section
+      ref={panelRef}
       className={styles.buildingDetailPanel}
       role="dialog"
       aria-modal="false"

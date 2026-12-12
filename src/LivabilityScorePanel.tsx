@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import styles from './LivabilityScorePanel.module.css';
+import { ScoreNumber } from './motion/ScoreNumber';
 import {
   HAZARD_MAX_DEDUCTION,
   buildFactorReason,
@@ -173,7 +174,7 @@ export function LivabilityScorePanel({
           <h3 className={styles.livabilityTitle}>環境參考分數</h3>
           <span className={styles.livabilityBadge}>參考分數</span>
         </div>
-        <strong className={styles.livabilityTotal} data-testid="livability-total">{total}</strong>
+        <ScoreNumber className={styles.livabilityTotal} data-testid="livability-total" value={total} selection={rawScore} />
       </header>
       <p className={styles.livabilityNote} data-testid="livability-score-kind">
         {view.primaryKind === 'local'

@@ -8,11 +8,8 @@
  * - component：workspace-width、inspector-width、map-control-size、
  *   必要的 z-index。
  *
- * 視覺方向：A 測繪圖紙風（Barry 2026-12-10 拍板），以
- * `[data-theme="survey-a"]` 覆寫 semantic 層；深色底圖只備 token
- *（`[data-theme="dark"]`），本輪不啟用。兩個主題區塊目前只在
- * BuildingPriceDetail 的決策標頭做視覺驗證時套用（見該元件的
- * CSS Module），其餘介面維持現有外觀。
+ * 地圖頁用 `[data-theme="survey-a"]` 套用風格 A 折衷版。
+ * 深色底圖只備 token（`[data-theme="dark"]`）。
  *
  * 舊變數名（--surface、--line、--muted、--focus、--accent、--danger、
  * --warn、--map、--up、--down）保留為
@@ -58,6 +55,8 @@
   --font-size-md: 0.85rem;
   --font-size-lg: 0.95rem;
   --font-size-xl: 1rem;
+  --font-size-body: 1rem;
+  --font-size-score: 2.75rem;
   --line-height-tight: 1.25;
   --line-height-base: 1.5;
 
@@ -75,11 +74,19 @@
   /* ---------- primitive：動畫時長（現有規則使用的數值） ---------- */
   --duration-fast: 150ms;
   --duration-base: 250ms;
+  --duration-enter: 180ms;
+  --duration-panel: 220ms;
+  --ease-out: cubic-bezier(.2,.8,.2,1);
 
   /* ---------- semantic：淺色（現有外觀） ---------- */
   --surface-panel: var(--color-neutral-0);
   --surface-muted: var(--color-neutral-50);
   --surface-sunk: var(--color-neutral-100);
+  --surface-selected: var(--surface-sunk);
+  --surface-warning: color-mix(in srgb, var(--status-warning) 8%, var(--surface-panel));
+  --surface-danger: color-mix(in srgb, var(--status-danger) 8%, var(--surface-panel));
+  --text-warning: color-mix(in srgb, var(--status-warning) 55%, var(--text-primary));
+  --surface-scrim: rgb(28 31 36 / 42%);
   --map-background: var(--color-neutral-100);
   --text-primary: var(--color-neutral-700);
   --text-muted: var(--color-neutral-500);
@@ -107,6 +114,9 @@
   --workspace-width: 360px;
   --inspector-width: 380px;
   --map-control-size: 29px;
+  --topbar-height: 56px;
+  --control-height: 40px;
+  --primary-control-height: 44px;
   --z-map-overlay: 5;
   --z-floating: 10;
   --z-drawer: 11;
@@ -115,17 +125,15 @@
 }
 
 /**
- * A 測繪圖紙風（ui-draft 方向 A，Barry 2026-12-10 拍板）：
- * 群青墨藍 #1E3A5F、陶土紅 #C2412D、暖紙白 #F7F6F2、面板 6px／控制項 4px
- * 圓角、IBM Plex Mono 數字字體、Noto Sans TC 中文、1.5px 等寬線性圖示。
- * 只換 token，不動版面骨架；套用時在目標子樹設 data-theme="survey-a"。
+ * 風格 A 折衷版（Barry 2026-12-11 拍板）：靛藍、陶紅、暖紙白，
+ * 搭配較柔和的圓角與陰影，以及 Noto Sans TC、IBM Plex Mono。
  */
 [data-theme="survey-a"] {
   --color-neutral-0: #ffffff;
-  --color-neutral-50: #f0eee8;
+  --color-neutral-50: #f7f6f2;
   --color-neutral-100: #f7f6f2;
-  --color-neutral-200: #e2e0d8;
-  --color-neutral-500: #6b6f76;
+  --color-neutral-200: #dddad2;
+  --color-neutral-500: #535c69;
   --color-neutral-700: #1c1f24;
   --color-brand: #1e3a5f;
   --color-brand-deep: #1e3a5f;
@@ -135,24 +143,37 @@
   --color-price-down: #1e3a5f;
   --font-ui: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   --font-num: "IBM Plex Mono", "Noto Sans TC", monospace;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --shadow-sm: none;
-  --shadow-md: none;
-  --shadow-lg: none;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-md: 0.875rem;
+  --font-size-lg: 1rem;
+  --font-size-xl: 1.25rem;
+  --font-size-body: 1rem;
+  --font-size-score: 2.75rem;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgb(30 58 95 / 6%);
+  --shadow-md: 0 4px 16px rgb(30 58 95 / 12%);
+  --shadow-lg: 0 8px 24px rgb(30 58 95 / 16%);
+  --duration-fast: 120ms;
+  --map-control-size: var(--control-height);
   --surface-panel: #ffffff;
-  --surface-muted: #f0eee8;
+  --surface-muted: #f7f6f2;
   --surface-sunk: #f0eee8;
+  --surface-selected: #eaf0f7;
   --map-background: #f7f6f2;
   --text-primary: #1c1f24;
-  --text-muted: #6b6f76;
-  --border-subtle: #e2e0d8;
-  --focus-ring: #1e3a5f;
+  --text-muted: #535c69;
+  --border-subtle: #dddad2;
+  --focus-ring: rgb(30 58 95 / 18%);
   --accent: #1e3a5f;
   --status-danger: #c2412d;
   --status-warning: #b7791f;
-  --status-good: #2a7b6f;
+  --status-good: #2f7d5b;
+  --surface-warning: color-mix(in srgb, var(--status-warning) 8%, var(--surface-panel));
+  --surface-danger: color-mix(in srgb, var(--status-danger) 8%, var(--surface-panel));
+  --text-warning: color-mix(in srgb, var(--status-warning) 55%, var(--text-primary));
   --price-up: #c2412d;
   --price-down: #1e3a5f;
   --surface: var(--surface-panel);

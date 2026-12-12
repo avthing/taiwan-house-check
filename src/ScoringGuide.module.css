@@ -2,12 +2,12 @@
  * 給分標準說明（ScoringGuide，共用樣式）。
  * 2026-12-11 圖表化：設定頁與圖層面板共用 ScoringGuide 元件，
  * A 測繪圖紙風（靛藍 #1E3A5F、陶紅 #C2412D、暖紙 #F7F6F2、
- * 面板圓角 6px／控制項 4px、IBM Plex Mono 數字、無陰影）。
+ * IBM Plex Mono 數字）。
  * 根元素設 data-theme="survey-a"，以下一律用 semantic token。
  */
 
 .scoringGuideDetails {
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--text-primary);
 }
@@ -21,7 +21,7 @@
 
 .scoringGuide {
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -39,7 +39,7 @@
 
 .sectionTitle {
   margin: 0 0 0.4rem;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
   color: var(--text-primary);
   border-bottom: 1.5px solid var(--accent);
@@ -51,7 +51,7 @@
 
 .sectionBadge {
   font-family: var(--font-num);
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -59,7 +59,7 @@
 .guideNote {
   margin: 0.35rem 0 0;
   color: var(--text-muted);
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
 }
 
 .guideNote strong {
@@ -71,7 +71,7 @@
   display: flex;
   height: 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--surface-muted);
 }
@@ -98,19 +98,19 @@
 }
 
 .weightName {
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   white-space: nowrap;
 }
 
 .weightValue {
   font-family: var(--font-num);
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   color: var(--accent);
 }
 
 .weightPreset {
-  font-size: 0.66rem;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -126,9 +126,9 @@
 
 .formulaChip {
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   padding: 0.12rem 0.45rem;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
   color: var(--accent);
   background: var(--surface-panel);
   white-space: nowrap;
@@ -169,7 +169,7 @@
 
 .chartTick {
   font-family: var(--font-num);
-  font-size: 8.5px;
+  font-size: var(--font-size-xs);
   fill: var(--text-muted);
 }
 
@@ -177,7 +177,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.9rem;
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
 }
 
@@ -219,7 +219,7 @@
 
 .stepBarValue {
   font-family: var(--font-num);
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   color: var(--accent);
   margin-bottom: 2px;
 }
@@ -231,7 +231,7 @@
 }
 
 .stepBarLabel {
-  font-size: 0.66rem;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
   white-space: nowrap;
   padding: 3px 0 4px;
@@ -243,7 +243,7 @@
   align-items: center;
   gap: 0.5rem;
   margin-top: 0.45rem;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
 }
 
 .parkCountLabel {
@@ -255,7 +255,7 @@
   flex: 1 1 auto;
   height: 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--surface-muted);
   min-width: 40px;
@@ -280,14 +280,14 @@
   overflow: hidden;
   margin-top: 0.4rem;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface-panel);
 }
 
 .guideTable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
 }
 
 .guideTable th,
@@ -304,7 +304,7 @@
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-weight: 700;
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -336,16 +336,16 @@
 /* ---- 窄寬緊湊排版（圖層面板約 340px；設定 modal 寬版維持上方表格） ---- */
 @container (max-width: 400px) {
   .scoringGuide {
-    font-size: 0.75rem;
+    font-size: var(--font-size-sm);
     gap: 0.75rem;
   }
 
   .guideNote {
-    font-size: 0.72rem;
+    font-size: var(--font-size-sm);
   }
 
   .guideTable {
-    font-size: 0.7rem;
+    font-size: var(--font-size-xs);
   }
 
   .guideTable th,
@@ -354,7 +354,7 @@
   }
 
   .guideTable thead th {
-    font-size: 0.68rem;
+    font-size: var(--font-size-xs);
     /* 窄寬下表頭（如「縣市分數（預設）」）允許換行，避免擠壓其他欄逐字直排。 */
     white-space: normal;
   }
@@ -375,7 +375,7 @@
   }
 
   .stepBarLabel {
-    font-size: 0.6rem;
+    font-size: var(--font-size-xs);
     white-space: normal;
     text-align: center;
     line-height: 1.25;

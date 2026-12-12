@@ -44,10 +44,11 @@
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  min-height: var(--control-height);
 }
 
 .tabBtn:hover {
@@ -57,6 +58,7 @@
 .tabBtn.isActive {
   border-bottom-color: var(--accent);
   color: var(--accent);
+  background: var(--surface-selected);
 }
 
 .collapseBtn {
@@ -68,7 +70,7 @@
   background: var(--surface-panel);
   color: var(--text-muted);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   cursor: pointer;
 }
 
@@ -100,6 +102,10 @@
   max-height: 45%;
 }
 
+.noviceQuick.isAdvancedOpen ~ :is(.workspaceHeader, .workspaceBody) {
+  animation: panel-fade-enter var(--duration-panel) var(--ease-out);
+}
+
 .noviceAdvancedRow {
   display: flex;
   align-items: center;
@@ -118,9 +124,10 @@
   background: var(--surface-panel);
   color: var(--accent);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .advancedBtn:hover {

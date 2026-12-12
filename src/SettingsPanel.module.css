@@ -13,7 +13,15 @@
   align-items: flex-start;
   justify-content: center;
   padding: 4.5rem 1rem 1rem;
-  background: rgba(16, 42, 48, 0.42);
+}
+
+.settingsBackdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surface-scrim);
+  animation: backdrop-enter 160ms var(--ease-out);
 }
 
 .settingsPanel {
@@ -21,10 +29,11 @@
   max-height: calc(100vh - 6rem);
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: #ffffff;
-  box-shadow: 0 18px 48px rgba(16, 42, 48, 0.28);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-lg);
   padding: 1rem 1.1rem 1.1rem;
+  animation: dialog-enter 200ms var(--ease-out);
 }
 
 .settingsHeader {
@@ -36,35 +45,38 @@
 
 .settingsTitle {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
+  color: var(--accent);
 }
 
 .settingsClose {
   border: 0;
   background: transparent;
-  color: #557078;
-  font-size: 1rem;
+  color: var(--text-muted);
+  font-size: var(--font-size-lg);
   line-height: 1;
   padding: 0.35rem 0.45rem;
-  border-radius: 0.4rem;
+  border-radius: var(--radius-md);
   cursor: pointer;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
 }
 
 .settingsClose:hover {
-  background: #eef6f7;
+  background: var(--surface-selected);
 }
 
 .settingsClose:focus-visible {
-  outline: 2px solid var(--accent, #1f6f78);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .settingsSectionTitle {
   margin: 0.4rem 0 0.55rem;
-  font-size: 0.9rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
-  color: #33565e;
+  color: var(--text-primary);
 }
 
 .settingsToggleRow {
@@ -73,10 +85,15 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.7rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  background: #fbfdfe;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
   cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.settingsToggleRow:hover,
+.settingsToggleRow:has(input:checked) {
+  background: var(--surface-selected);
 }
 
 .settingsToggleText {
@@ -86,14 +103,14 @@
 }
 
 .settingsToggleLabel {
-  font-size: 0.92rem;
+  font-size: var(--font-size-lg);
   font-weight: 600;
 }
 
 .settingsToggleDesc {
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
-  color: #557078;
+  color: var(--text-muted);
 }
 
 .settingsToggleInput {
@@ -101,23 +118,22 @@
   width: 1.25rem;
   height: 1.25rem;
   margin-top: 0.15rem;
-  accent-color: var(--accent, #1f6f78);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
 .settingsWeights {
   margin-top: 0.6rem;
   padding: 0.7rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  background: #fbfdfe;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
 }
 
 .settingsWeightsLabel {
   margin: 0 0 0.45rem;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
-  color: #33565e;
+  color: var(--text-primary);
 }
 
 .settingsWeightRow {
@@ -125,15 +141,15 @@
   align-items: center;
   gap: 0.6rem;
   padding: 0.2rem 0;
-  font-size: 0.85rem;
-  color: #33565f;
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
   cursor: pointer;
 }
 
 .settingsWeightRow input[type='range'] {
   flex: 1;
   min-width: 0;
-  accent-color: var(--accent, #1f6f78);
+  accent-color: var(--accent);
 }
 
 .settingsWeightValue {
@@ -141,16 +157,21 @@
   width: 2.6rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: #557078;
+  color: var(--text-muted);
 }
 
 .settingsWeightReset {
   margin-top: 0.45rem;
-  font-size: 0.8rem;
-  color: #0369a1;
+  font-size: var(--font-size-sm);
+  color: var(--accent);
   background: none;
-  border: 1px solid #7dd3fc;
-  border-radius: 0.35rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
   padding: 0.15rem 0.5rem;
   cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.settingsWeightReset:hover {
+  background: var(--surface-selected);
 }

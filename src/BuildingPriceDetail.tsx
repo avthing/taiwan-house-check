@@ -17,6 +17,7 @@ import type { PoiRadiusSummary } from './focusMode';
 import { PoiRadiusTable } from './PoiRadiusTable';
 import headerStyles from './BuildingPriceDetailHeader.module.css';
 import styles from './BuildingDetail.module.css';
+import { usePanelEntrance } from './motion/usePanelEntrance';
 
 export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
@@ -41,6 +42,7 @@ export type BuildingPriceDetailProps = {
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
 export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = usePanelEntrance(mode === 'expert' ? building?.id : undefined);
 
   useEffect(() => {
     if (!building) return;
@@ -84,6 +86,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
 
   return (
     <section
+      ref={panelRef}
       className={styles.buildingDetailPanel}
       role="dialog"
       aria-modal="false"

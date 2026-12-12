@@ -29,8 +29,8 @@ import { FeedbackPanel } from './FeedbackPanel';
 import type { FeedbackPageInfo } from './FeedbackPanel';
 import { TopBar } from './TopBar';
 import { GuideTour } from './GuideTour';
-import { GUIDE_IDLE, advanceGuide, endGuide, startGuide } from './guideTour';
-import type { GuideState, GuideStepId } from './guideTour';
+import { GUIDE_IDLE, advanceGuide, endGuide, startGuide } from './guideTourLogic';
+import type { GuideState, GuideStepId } from './guideTourLogic';
 import { Workspace } from './Workspace';
 import type { WorkspaceTab } from './Workspace';
 import {
@@ -2275,10 +2275,13 @@ export function TaipeiMap() {
         )}
 
         <div className="map-bottom-hud">
-          <p className="map-status" role="status">
+          <p className={mapFailed ? 'map-status' : 'map-status map-status-sr-only'} role="status">
             {mapStatus}
             {releaseUnavailable && ' 目前也未提供可用圖層。'}
           </p>
+          {!mapFailed && (manifestLoading || (basemapUrl && !mapLoaded)) && (
+            <p className="map-status" aria-hidden="true">載入底圖與圖層中…</p>
+          )}
           {!mapFailed && (
             <p className="map-position">中心 {camera.lat.toFixed(4)}° N，{camera.lng.toFixed(4)}° E　縮放 {camera.zoom.toFixed(1)}</p>
           )}

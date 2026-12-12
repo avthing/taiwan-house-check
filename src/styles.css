@@ -23,16 +23,15 @@
   height: 100%;
 }
 
-/* 圖層載入指示：發光環 spinner（與城市切換 Three.js overlay 同一青綠視覺語言） */
+/* 圖層載入指示，亦供城市載入畫面的靜態備援使用。 */
 .layer-spinner {
   display: inline-block;
   flex: none;
   width: 0.85rem;
   height: 0.85rem;
   border-radius: 50%;
-  border: 2px solid rgba(20, 184, 166, 0.25);
-  border-top-color: #0d9488;
-  box-shadow: 0 0 6px rgba(20, 184, 166, 0.55), inset 0 0 4px rgba(20, 184, 166, 0.35);
+  border: 2px solid var(--border-subtle);
+  border-top-color: var(--accent);
   animation: layer-spin 0.8s linear infinite;
 }
 
@@ -48,7 +47,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .layer-spinner {
-    animation-duration: 2.4s;
+    animation: none;
   }
 }
 
@@ -65,12 +64,12 @@
   max-width: min(88vw, 34rem);
   padding: 0.5rem 0.9rem;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 4px 16px rgba(13, 148, 136, 0.22);
-  font-size: 0.82rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-md);
   font-weight: 600;
-  color: #0f766e;
+  color: var(--accent);
   pointer-events: none;
   white-space: nowrap;
   overflow: hidden;
@@ -81,16 +80,17 @@
 .reset-view-btn {
   position: absolute;
   top: 0.75rem;
-  right: 3.25rem;
+  right: calc(var(--map-control-size) + var(--space-6));
   z-index: 10;
   padding: 0.48rem 0.78rem;
   border: 1px solid var(--line);
-  border-radius: 0.45rem;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
-  font-size: 0.84rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .reset-view-btn:hover:not(:disabled) {
@@ -100,25 +100,26 @@
 /* 位置評分模式切換鈕（回到城市鈕下方） */
 .location-score-btn {
   position: absolute;
-  top: 3.15rem;
-  right: 3.25rem;
+  top: calc(var(--control-height) + var(--space-6));
+  right: calc(var(--map-control-size) + var(--space-6));
   z-index: 10;
   padding: 0.48rem 0.78rem;
   border: 1px solid var(--line);
-  border-radius: 0.45rem;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
-  font-size: 0.84rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 .location-score-btn:hover:not(:disabled) {
   background: var(--surface-muted);
 }
 .location-score-btn.is-active {
-  background: #0284c7;
-  border-color: #0284c7;
-  color: #ffffff;
+  background: var(--surface-selected);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* 位置評分模式提示條 */
@@ -130,13 +131,13 @@
   z-index: 11;
   max-width: min(92vw, 560px);
   padding: 0.45rem 0.85rem;
-  border-radius: 999px;
-  background: rgba(3, 105, 161, 0.94);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
   color: #ffffff;
-  font-size: 0.82rem;
+  font-size: var(--font-size-md);
   font-weight: 600;
   text-align: center;
-  box-shadow: 0 4px 14px rgba(21, 59, 67, 0.25);
+  box-shadow: var(--shadow-md);
   pointer-events: none;
 }
 
@@ -146,7 +147,7 @@
   height: 24px;
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
-  background: #0284c7;
+  background: var(--accent);
   border: 2.5px solid #ffffff;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
 }
@@ -164,32 +165,54 @@
 
 /* 左下角精簡浮動狀態（置於歸屬列上方，絕不遮擋右下歸屬） */
 .map-bottom-hud {
+  --hud-bottom-fallback: 96px;
   position: absolute;
-  bottom: 2.2rem;
-  left: 0.75rem;
-  z-index: 5;
+  bottom: var(--hud-bottom-fallback);
+  left: var(--space-3);
+  z-index: var(--z-map-overlay);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.2rem;
   pointer-events: none;
+  max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-1) var(--space-2);
+  background: color-mix(in srgb, var(--surface-panel) 94%, transparent);
+  color: var(--text-muted);
+  border-radius: var(--radius-md);
 }
-
 
 .map-status,
 .map-position {
   margin: 0;
-  padding: 0.3rem 0.55rem;
-  border-radius: 0.3rem;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(199, 217, 214, 0.8);
-  font-size: 0.76rem;
+  font-size: var(--font-size-xs);
   line-height: 1.3;
-  color: #264850;
+  color: inherit;
 }
 
 .map-position {
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
+}
+
+.map-frame .maplibregl-ctrl-attrib {
+  font-size: var(--font-size-xs);
+}
+
+@media (max-width: 899px) {
+  .map-bottom-hud {
+    --hud-bottom-fallback: 128px;
+  }
+}
+
+@supports (bottom: anchor(top)) {
+  .map-frame .maplibregl-ctrl-attrib {
+    anchor-name: --map-attribution;
+  }
+
+  .map-bottom-hud {
+    position-anchor: --map-attribution;
+    bottom: max(var(--space-2), calc(anchor(top, var(--hud-bottom-fallback)) + var(--space-2)));
+  }
 }
 
 /* 12 行政區均價互動卡片（MapLibre Marker 內層） */
@@ -203,25 +226,24 @@
   align-items: center;
   gap: 0.04rem;
   padding: 0.2rem 0.38rem;
-  border: 1.5px solid #4a6b82;
-  border-radius: 0.42rem;
-  background: rgba(255, 255, 255, 0.95);
-  color: #153b43;
-  box-shadow: 0 2px 8px rgba(21, 59, 67, 0.16);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   white-space: nowrap;
   transform: scale(1);
   transform-origin: center center;
-  transition: transform 220ms ease-out, box-shadow 220ms ease-out, border-color 220ms ease-out, opacity 220ms ease-out;
+  transition: transform var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
 }
 
 .district-price-card:hover,
 .district-price-card:focus-visible,
 .district-price-card.is-active {
-  padding: 0.34rem 0.56rem;
-  transform: scale(1.24);
+  transform: translateY(-2px) scale(1.04);
   border-color: var(--accent);
-  box-shadow: 0 8px 22px rgba(2, 132, 199, 0.28);
+  box-shadow: var(--shadow-md);
   z-index: 30;
 }
 
@@ -234,7 +256,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.22rem;
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   line-height: 1.15;
 }
@@ -242,26 +264,26 @@
 .district-card-filtered-tag {
   display: inline-block;
   padding: 0.04rem 0.25rem;
-  border-radius: 0.2rem;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 0.58rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-selected);
+  color: var(--accent);
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
 .district-card-price {
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  color: #0c4a6e;
+  color: var(--accent);
 }
 
 .district-card-price strong {
-  font-size: 0.76rem;
+  font-size: var(--font-size-sm);
 }
 
 .district-card-unit {
-  font-size: 0.62rem;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -272,37 +294,42 @@
   gap: 0.1rem;
   margin-top: 0.2rem;
   padding-top: 0.2rem;
-  border-top: 1px solid #e2ecea;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.district-price-card:hover .district-card-details,
-.district-price-card:focus-visible .district-card-details,
 .district-price-card.is-active .district-card-details {
   display: flex;
 }
 
+@media (hover: hover) {
+  /* 原生標記用同一個 is-active 表示滑鼠、鍵盤及觸控啟用。 */
+  .district-price-card.is-active:hover:not(:focus-visible) .district-card-details {
+    display: none;
+  }
+}
+
 .district-card-samples {
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
 .district-card-score {
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
-  color: #0369a1;
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 
 .district-card-score-pos,
 .district-card-score-ded {
-  font-size: 0.62rem;
+  font-size: var(--font-size-xs);
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .district-card-score-pos {
-  color: #0f766e;
+  color: var(--status-good);
 }
 
 .district-card-score-ded {
@@ -311,7 +338,7 @@
 }
 
 .district-card-yoy {
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -334,7 +361,7 @@
   height: 24px;
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
-  background: #d32f2f;
+  background: var(--status-danger);
   border: 2.5px solid #ffffff;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
 }
@@ -352,25 +379,25 @@
 }
 
 .search-popup-content {
-  font-size: 0.84rem;
+  font-size: var(--font-size-md);
   line-height: 1.4;
-  color: #153b43;
+  color: var(--text-primary);
 }
 
 .search-popup-note {
   margin-top: 0.25rem;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
 .search-popup-no-tx {
   margin-top: 0.35rem;
   padding: 0.25rem 0.45rem;
-  border-radius: 0.28rem;
-  background: #fff8e1;
-  border: 1px solid #ffe082;
-  color: #7c4a00;
-  font-size: 0.76rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-warning);
+  border: 1px solid var(--status-warning);
+  color: var(--text-warning);
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
@@ -386,11 +413,11 @@
   gap: 0.24rem;
   padding: 0.14rem 0.42rem 0.14rem 0.18rem;
   border: 1.5px solid var(--bldg-border, #2e7d32);
-  border-radius: 0.42rem;
+  border-radius: var(--radius-md);
   background: var(--bldg-bg, #e8f5e9);
   color: var(--bldg-text, #1b5e20);
-  box-shadow: 0 2px 6px rgba(21, 59, 67, 0.22);
-  font-size: 0.72rem;
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-sm);
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
@@ -398,15 +425,15 @@
   font-variant-numeric: tabular-nums;
   transform: scale(1);
   transform-origin: center center;
-  transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+  transition: transform var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
 
 .building-price-marker:hover,
 .building-price-marker:focus-visible,
 .building-price-marker.is-active {
-  transform: scale(1.2);
-  box-shadow: 0 6px 18px rgba(21, 59, 67, 0.32);
-  border-color: #0284c7;
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
   z-index: 40;
 }
 
@@ -416,7 +443,7 @@
 
 .building-price-marker.is-pill-only {
   padding: 0.14rem 0.42rem;
-  font-size: 0.71rem;
+  font-size: var(--font-size-xs);
   transform-origin: left center;
 }
 
@@ -428,11 +455,11 @@
   flex-direction: column;
   gap: 0.1rem;
   padding: 0.38rem 0.58rem;
-  border-radius: 0.4rem;
-  background: rgba(21, 59, 67, 0.96);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
   color: #ffffff;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.26);
-  font-size: 0.7rem;
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   pointer-events: none;
   z-index: 45;
@@ -444,7 +471,7 @@
   justify-content: center;
   width: 1.28rem;
   height: 1.28rem;
-  border-radius: 0.28rem;
+  border-radius: var(--radius-md);
   border: 1.8px solid var(--age-border, #64748b);
   background: var(--age-bg, #f1f5f9);
   color: var(--age-text, #475569);
@@ -465,12 +492,12 @@
 }
 
 .building-tooltip-type {
-  font-size: 0.67rem;
+  font-size: var(--font-size-xs);
   color: #fde68a;
 }
 
 .building-tooltip-special {
-  font-size: 0.66rem;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: #fdba74;
 }
@@ -482,11 +509,11 @@
   min-width: 1.25rem;
   height: 1.05rem;
   padding: 0 0.25rem;
-  border-radius: 999px;
-  background: #153b43;
+  border-radius: var(--radius-pill);
+  background: var(--text-primary);
   color: #ffffff;
   border: 1.5px solid #ffffff;
-  font-size: 0.62rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 1;
   display: inline-flex;
@@ -505,11 +532,11 @@
   flex-direction: column;
   gap: 0.1rem;
   padding: 0.35rem 0.55rem;
-  border-radius: 0.38rem;
-  background: rgba(21, 59, 67, 0.96);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
-  font-size: 0.7rem;
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-xs);
   font-weight: 400;
   text-align: left;
   white-space: nowrap;
@@ -524,12 +551,12 @@
 }
 
 .building-tooltip-addr {
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
 }
 
 .building-tooltip-meta {
-  font-size: 0.66rem;
+  font-size: var(--font-size-xs);
   color: #d6ebe8;
 }
 
@@ -544,20 +571,20 @@
 }
 
 .building-tooltip-score-head {
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: #7dd3fc;
   font-variant-numeric: tabular-nums;
 }
 
 .building-tooltip-score-pos {
-  font-size: 0.67rem;
+  font-size: var(--font-size-xs);
   color: #a7f3d0;
   font-variant-numeric: tabular-nums;
 }
 
 .building-tooltip-score-ded {
-  font-size: 0.67rem;
+  font-size: var(--font-size-xs);
   color: #cbd5e1;
   font-variant-numeric: tabular-nums;
 }
@@ -569,8 +596,8 @@
 
 /* 公共設施 POI 點擊 Popup 樣式 */
 .poi-popup-content {
-  font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
-  color: #153b43;
+  font-family: var(--font-ui);
+  color: var(--text-primary);
   min-width: 190px;
   padding: 0.1rem 0.15rem;
 }
@@ -585,9 +612,9 @@
 }
 
 .poi-popup-title {
-  font-size: 0.9rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-primary);
   line-height: 1.3;
 }
 
@@ -595,10 +622,10 @@
   display: inline-flex;
   align-items: center;
   padding: 0.1rem 0.42rem;
-  border-radius: 999px;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 0.7rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-selected);
+  color: var(--accent);
+  font-size: var(--font-size-xs);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -608,19 +635,19 @@
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0.18rem 0.45rem;
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
   line-height: 1.35;
 }
 
 .poi-popup-meta dt {
-  color: #64748b;
+  color: var(--text-muted);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .poi-popup-meta dd {
   margin: 0;
-  color: #334155;
+  color: var(--text-primary);
   word-break: break-word;
 }
 

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import styles from './CityLoadingOverlay.module.css';
+import { useReducedMotionPreference } from './motion/reducedMotion';
 
 /**
  * 城市切換全畫面載入 overlay（Three.js 版）。
  *
- * 視覺：青綠＋藍的發光線框建物天際線緩慢旋轉，中央一枚發光地圖圖釘上下浮動，
- * 下方一圈發光圓環 — 與面板的發光環 spinner 同一視覺語言。
+ * 靛藍線框街廓搭配陶紅圖釘。偏好減少動態時使用靜態載入環。
  *
  * 務實紅線：
  * - three 以 dynamic import 懶載入，不進主 bundle；只有真的發生城市切換才下載。
@@ -17,8 +17,9 @@ import styles from './CityLoadingOverlay.module.css';
 
 type SceneHandle = { dispose: () => void };
 
-async function startCityScene(host: HTMLElement): Promise<SceneHandle | null> {
+async function startCityScene(host: HTMLElement, signal: AbortSignal): Promise<SceneHandle | null> {
   const THREE = await import('three');
+  if (signal.aborted) return null;
 
   let renderer: InstanceType<typeof THREE.WebGLRenderer>;
   try {
@@ -41,9 +42,10 @@ async function startCityScene(host: HTMLElement): Promise<SceneHandle | null> {
   const group = new THREE.Group();
   scene.add(group);
 
-  const teal = new THREE.Color('#14b8a6');
-  const deepTeal = new THREE.Color('#0f766e');
-  const sky = new THREE.Color('#38bdf8');
+  const palette = getComputedStyle(host);
+  const brand = new THREE.Color(palette.getPropertyValue('--accent').trim());
+  const muted = new THREE.Color(palette.getPropertyValue('--text-muted').trim());
+  const terracotta = new THREE.Color(palette.getPropertyValue('--price-up').trim());
   const disposables: { dispose: () => void }[] = [];
 
   // 線框建物天際線：以確定性偽隨機高度排成環形街廓
@@ -53,7 +55,7 @@ async function startCityScene(host: HTMLElement): Promise<SceneHandle | null> {
     const radius = i % 3 === 0 ? 2.1 : 3.1;
     const geo = new THREE.BoxGeometry(0.85, h, 0.85);
     const edges = new THREE.EdgesGeometry(geo);
-    const color = i % 3 === 0 ? sky : i % 2 === 0 ? teal : deepTeal;
+    const color = i % 3 === 0 ? terracotta : i % 2 === 0 ? brand : muted;
     const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 });
     const box = new THREE.LineSegments(edges, mat);
     box.position.set(Math.cos(angle) * radius, h / 2, Math.sin(angle) * radius);
@@ -66,7 +68,7 @@ async function startCityScene(host: HTMLElement): Promise<SceneHandle | null> {
 
   // 地面發光圓環
   const ringGeo = new THREE.RingGeometry(3.9, 4.05, 64);
-  const ringMat = new THREE.MeshBasicMaterial({ color: sky, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const ringMat = new THREE.MeshBasicMaterial({ color: brand, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(ringGeo, ringMat);
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.02;
@@ -75,18 +77,17 @@ async function startCityScene(host: HTMLElement): Promise<SceneHandle | null> {
 
   // 中央發光圖釘（球體＋倒錐）
   const pin = new THREE.Group();
-  const pinColor = new THREE.Color('#0d9488');
   const sphereGeo = new THREE.SphereGeometry(0.42, 20, 14);
-  const sphereMat = new THREE.MeshBasicMaterial({ color: pinColor });
+  const sphereMat = new THREE.MeshBasicMaterial({ color: terracotta });
   const sphere = new THREE.Mesh(sphereGeo, sphereMat);
   sphere.position.y = 0.55;
   const coneGeo = new THREE.ConeGeometry(0.3, 0.85, 20);
-  const coneMat = new THREE.MeshBasicMaterial({ color: pinColor });
+  const coneMat = new THREE.MeshBasicMaterial({ color: terracotta });
   const cone = new THREE.Mesh(coneGeo, coneMat);
   cone.rotation.x = Math.PI;
   cone.position.y = 0.02;
   const pinRingGeo = new THREE.RingGeometry(0.5, 0.6, 40);
-  const pinRingMat = new THREE.MeshBasicMaterial({ color: teal, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  const pinRingMat = new THREE.MeshBasicMaterial({ color: brand, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
   const pinRing = new THREE.Mesh(pinRingGeo, pinRingMat);
   pinRing.rotation.x = -Math.PI / 2;
   pinRing.position.y = -0.38;
@@ -128,14 +129,16 @@ export function CityLoadingOverlay({
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [fallback, setFallback] = useState(false);
+  const reduced = useReducedMotionPreference();
 
   useEffect(() => {
-    if (error) return;
-    let disposed = false;
+    const host = hostRef.current;
+    if (error || reduced || fallback || !host) return;
+    const controller = new AbortController();
     let handle: SceneHandle | null = null;
-    startCityScene(hostRef.current!)
+    startCityScene(host, controller.signal)
       .then((h) => {
-        if (disposed) {
+        if (controller.signal.aborted) {
           h?.dispose();
           return;
         }
@@ -146,13 +149,13 @@ export function CityLoadingOverlay({
         handle = h;
       })
       .catch(() => {
-        if (!disposed) setFallback(true);
+        if (!controller.signal.aborted) setFallback(true);
       });
     return () => {
-      disposed = true;
+      controller.abort();
       handle?.dispose();
     };
-  }, [error]);
+  }, [error, reduced, fallback]);
 
   if (error) {
     return (
@@ -171,7 +174,7 @@ export function CityLoadingOverlay({
   return (
     <div className={styles.cityLoadingOverlay} role="status" aria-live="polite" data-testid="city-loading-overlay">
       <div className={styles.cityLoadingCard}>
-        {fallback ? (
+        {fallback || reduced ? (
           <span className="layer-spinner layer-spinner-lg" aria-hidden="true" />
         ) : (
           <div ref={hostRef} className={styles.cityLoadingCanvasHost} aria-hidden="true" />

@@ -1,8 +1,5 @@
 /**
- * CityLoadingOverlay：城市切換全畫面載入 overlay（Phase 4 遷移）。
- * 規則自 src/styles.css 逐字搬移（僅 class 名改 camelCase），視覺不變。
- * 注意：發光環 spinner（.layer-spinner）由 LayerPanel 與 TaipeiMap 共用，仍留全域；
- * Three.js canvas 的 class 由 startCityScene 以本模組 class 指定。
+ * 城市切換載入面板，與地圖圖層共用全域載入環。
  */
 
 .cityLoadingOverlay {
@@ -12,7 +9,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(228, 239, 237, 0.55);
+  background: color-mix(in srgb, var(--surface-muted) 72%, transparent);
   backdrop-filter: blur(2px);
   pointer-events: none;
 }
@@ -27,10 +24,10 @@
   align-items: center;
   gap: 0.55rem;
   padding: 1.1rem 1.6rem 1rem;
-  border: 1px solid rgba(20, 184, 166, 0.45);
-  border-radius: 0.9rem;
-  background: rgba(10, 35, 40, 0.88);
-  box-shadow: 0 10px 34px rgba(13, 148, 136, 0.35), 0 0 22px rgba(56, 189, 248, 0.25);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-lg);
   text-align: center;
 }
 
@@ -45,29 +42,30 @@
 
 .cityLoadingTitle {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  color: #f0fdfa;
+  color: var(--accent);
 }
 
 .cityLoadingText {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 600;
-  color: #99f6e4;
+  color: var(--text-muted);
 }
 
 .cityLoadingRetryBtn {
   padding: 0.4rem 0.9rem;
-  border: 1px solid #2dd4bf;
-  border-radius: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: #5eead4;
-  font-size: 0.82rem;
+  color: var(--accent);
+  font-size: var(--font-size-md);
   font-weight: 700;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .cityLoadingRetryBtn:hover {
-  background: rgba(45, 212, 191, 0.15);
+  background: var(--surface-selected);
 }

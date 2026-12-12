@@ -12,9 +12,9 @@
 
 .quickTitle {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  color: var(--text-primary);
+  color: var(--accent);
 }
 
 .quickIntro {
@@ -36,6 +36,9 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  background: var(--surface-muted);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
 }
 
 .quickQuestionLabel {
@@ -72,6 +75,7 @@
   font-family: var(--font-num);
   font-size: var(--font-size-md);
   font-variant-numeric: tabular-nums;
+  min-height: var(--control-height);
 }
 
 .facilityChips {
@@ -91,6 +95,7 @@
   font-size: var(--font-size-md);
   color: var(--text-primary);
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .facilityChip input {
@@ -99,7 +104,7 @@
 
 .facilityChip.isChecked {
   border-color: var(--accent);
-  background: var(--surface-muted);
+  background: var(--surface-selected);
   font-weight: 700;
 }
 
@@ -118,13 +123,14 @@
 .searchBtn {
   flex: 1;
   padding: 0.5rem 0.6rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--status-danger);
   border-radius: var(--radius-md);
-  background: var(--accent);
+  background: var(--status-danger);
   color: var(--color-neutral-0);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: 700;
   cursor: pointer;
+  min-height: var(--primary-control-height);
 }
 
 .cancelBtn {
@@ -137,6 +143,7 @@
   font-size: var(--font-size-md);
   font-weight: 700;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .moreBtn,
@@ -148,6 +155,7 @@
   color: var(--text-primary);
   font-size: var(--font-size-md);
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .moreBtn:hover,
@@ -201,15 +209,18 @@
   border-radius: var(--radius-md);
   background: var(--surface-panel);
   cursor: pointer;
+  transition: translate var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
 }
 
 .resultBtn:hover {
   border-color: var(--accent);
+  translate: 0 -2px;
+  box-shadow: var(--shadow-md);
 }
 
 .resultBtn.isSelected {
   border-color: var(--accent);
-  background: var(--surface-muted);
+  background: var(--surface-selected);
 }
 
 .resultRank {

@@ -7,6 +7,7 @@ import {
 } from './conditionFinder';
 import type { FinderCriteria, FinderFacilityId, FinderResultItem } from './conditionFinder';
 import type { FinderLoadProgress, FinderSearchOutcome } from './conditionFinderData';
+import { FinderLoadingVisual, FinderResultList, FinderResultRow } from './motion/FinderMotion';
 import type { FinderStatus } from './ConditionFinderPanel';
 
 /**
@@ -243,10 +244,14 @@ export function FinderQuick({
         )}
       </div>
 
-      {loading && progress && (
-        <p className={styles.progressText} role="status" aria-live="polite">
-          正在比對… 已載入 {progress.loadedCities}／{progress.totalCities} 市
-        </p>
+      {loading && (
+        <FinderLoadingVisual loaded={progress?.loadedCities} total={progress?.totalCities}>
+          {progress && (
+            <p className={styles.progressText} role="status" aria-live="polite">
+              正在比對… 已載入 {progress.loadedCities}／{progress.totalCities} 市
+            </p>
+          )}
+        </FinderLoadingVisual>
       )}
       {outcome?.keelungNotice && (
         <p className={styles.noticeText} role="note">
@@ -268,9 +273,9 @@ export function FinderQuick({
               依你原本的條件找不到地點，以下是{outcome.relaxedDescription}後的前 {results.length} 名。
             </p>
           )}
-          <ol className={styles.resultList}>
-            {results.map((item) => (
-              <li key={item.building.id}>
+          <FinderResultList className={styles.resultList}>
+            {results.map((item, index) => (
+              <FinderResultRow key={item.building.id} index={index}>
                 <button
                   type="button"
                   className={`${styles.resultBtn}${selectedRank === item.rank ? ` ${styles.isSelected}` : ''}`}
@@ -288,9 +293,9 @@ export function FinderQuick({
                     <span className={styles.resultAddress}>{item.building.address}</span>
                   </span>
                 </button>
-              </li>
+              </FinderResultRow>
             ))}
-          </ol>
+          </FinderResultList>
           <p className={styles.hint}>點任一地點可飛到該處並開啟結論卡；座標是建物錨點位置，非待售物件。</p>
         </section>
       )}
