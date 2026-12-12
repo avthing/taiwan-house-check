@@ -4,6 +4,8 @@
 
 土壤液化潛勢資料的主管機關已註明，潛勢圖不可用於個案設計。各項資料以官方來源公告的內容與更新日期為準。本專案不保證所呈現資料的正確性、完整性或即時性。
 
+匿名統計、網站儲存與回饋資料的使用方式請見[隱私聲明](https://taiwan-house-check.avthing.workers.dev/privacy)。
+
 ## 資料來源與授權標示
 
 以下為目前實際採用的來源。各資料集的連結、版本日期、逐城來源與雜湊見 [docs/data-sources.md](docs/data-sources.md)，摘要見 [README](README.md)。

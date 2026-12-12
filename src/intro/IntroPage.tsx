@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePageAnalytics } from '../analytics/usePageAnalytics';
+import { ConsentBanner } from '../consent/ConsentControls';
 import styles from './IntroPage.module.css';
 
 /**
@@ -83,6 +85,7 @@ const FINDER_STEPS: ReadonlyArray<{ title: string; body: string }> = [
 ];
 
 export function IntroPage() {
+  usePageAnalytics('intro');
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [reducedMotion] = useState(prefersReducedMotion);
@@ -343,10 +346,12 @@ export function IntroPage() {
       <footer className={styles.footer}>
         <span>台灣買房環境查詢地圖</span>
         <a className={styles.sourcesLink} href="/sources">資料來源</a>
+        <a className={styles.sourcesLink} href="/privacy">隱私聲明</a>
         <span className={styles.footerNote}>
           環境參考分數不含價格資訊；發現資料有誤，地圖頁有回饋按鈕。
         </span>
       </footer>
+      <ConsentBanner />
     </div>
   );
 }

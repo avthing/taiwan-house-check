@@ -1,4 +1,6 @@
 import { cities, otherAssets, packages, RELEASE_DATE, statusLabels, topics } from './sourcesData';
+import { usePageAnalytics } from '../analytics/usePageAnalytics';
+import { ConsentBanner } from '../consent/ConsentControls';
 import styles from './SourcesPage.module.css';
 
 const siteName = '台灣買房環境查詢地圖';
@@ -17,16 +19,18 @@ function ExternalLink({ href, text, label = text, className }: {
   );
 }
 
-function PageLinks({ label, introText }: { label: string; introText: string }) {
+function PageLinks({ label, introText, showPrivacy }: { label: string; introText: string; showPrivacy?: boolean }) {
   return (
     <nav className={styles.pageLinks} aria-label={label}>
       <a href="/map" className={styles.mapLink}>回地圖</a>
       <a href="/intro">{introText}</a>
+      {showPrivacy && <a href="/privacy">隱私聲明</a>}
     </nav>
   );
 }
 
 export function SourcesPage() {
+  usePageAnalytics('sources');
   return (
     <div className={styles.page} data-theme="survey-a">
       <header className={styles.header}>
@@ -123,8 +127,9 @@ export function SourcesPage() {
         <strong>{siteName}</strong>
         <p>本站程式碼採 <ExternalLink href="https://github.com/avthing/taiwan-house-check/blob/main/LICENSE" text="MIT 授權" />，資料依各來源的授權使用。</p>
         <p>發現資料有誤，請用地圖頁回饋按鈕。</p>
-        <PageLinks label="頁尾導覽" introText="回介紹" />
+        <PageLinks label="頁尾導覽" introText="回介紹" showPrivacy />
       </footer>
+      <ConsentBanner />
     </div>
   );
 }

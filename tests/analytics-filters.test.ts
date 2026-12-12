@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CITY_CONFIGS } from '../src/cityConfig';
+import { createDefaultFinderCriteria } from '../src/conditionFinder';
+import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
+import { createDefaultPriceFilter } from '../src/priceFilter';
+import { createDefaultSearchFilter } from '../src/searchFilter';
+import { distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
+import { createFilterReporter, exploreFilterKey, serializeExploreFilters, serializeFinderFilters } from '../src/analytics/filters';
+
+const defaultExplore = () => ({
+  priceFilter: createDefaultPriceFilter(),
+  searchFilter: createDefaultSearchFilter(),
+  nimbyDisplayFilter: createDefaultNimbyDisplayFilter(),
+});
+const defaultFinder = () => ({
+  ...createDefaultFinderCriteria(),
+  cities: CITY_CONFIGS.map(({ id }) => id),
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe('篩選分級', () => {
+  it.each([[0, '0-500'], [499, '0-500'], [500, '500-1000'], [1523, '1500-2000'],
+    [4999, '4500-5000'], [5000, '5000+'], [9900, '5000+'], [null, undefined],
+    [-1, undefined], [Infinity, undefined]] as const)('總價 %s → %s', (input, expected) => {
+    expect(totalPriceBand(input)).toBe(expected);
+  });
+
+  it.each([[0, '0-10'], [9.9, '0-10'], [10, '10-20'], [99, '90-100'], [100, '100+'],
+    [125, '100+'], [null, undefined], [NaN, undefined]] as const)('單價 %s → %s', (input, expected) => {
+    expect(unitPriceBand(input)).toBe(expected);
+  });
+
+  it.each([[300, '<=300'], [301, '<=500'], [500, '<=500'], [501, '<=800'], [800, '<=800'],
+    [801, '<=1000'], [1000, '<=1000'], [1001, '>1000'], [null, undefined], [-1, undefined]] as const)(
+    '距離 %s → %s', (input, expected) => expect(distanceBand(input)).toBe(expected),
+  );
+
+  it('評分以 10 分為一格且清單穩定排序', () => {
+    expect(scoreBand(86)).toBe('80-90');
+    expect(sortedList(['school', 'park', 'park', 'clinic'])).toBe('clinic,park,school');
+  });
+});
+
+describe('只序列化分級與白名單條件', () => {
+  it('探查頁既有預設與找房預設不產生事件', () => {
+    expect(serializeExploreFilters(defaultExplore())).toBeNull();
+    expect(serializeFinderFilters(defaultFinder(), 'quick')).toBeNull();
+  });
+
+  it('整合三種 store 條件、不上傳精確數值與其他資料', () => {
+    const filters = defaultExplore();
+    filters.priceFilter = { basis: 'total', minPrice: 1537, maxPrice: 5237, categories: ['other', 'apartment'] };
+    filters.searchFilter = { ...filters.searchFilter, unitMin: 53.25, minScore: 86, post921Only: true };
+    filters.nimbyDisplayFilter = { hidden: [] };
+    expect(serializeExploreFilters(filters)).toEqual({
+      surface: 'explore', unitMin: '50-60', score: '80-90', post921Only: true,
+      priceBasis: 'total', priceMin: '1500-2000', priceMax: '5000+', categories: 'apartment,other', nimbyHidden: '',
+    });
+    const body = JSON.stringify(serializeExploreFilters(filters));
+    for (const value of ['1537', '5237', '53.25', '86']) expect(body).not.toContain(value);
+  });
+
+  it('找房保留表面、布林與排序過的枚舉，價錢和距離只有分級', () => {
+    const criteria = {
+      ...defaultFinder(), cities: ['tainan', 'kaohsiung'], totalPriceMax: 2173, unitPriceMax: 73.2,
+      mrtMaxM: 432, busMaxM: 219, facilityDistanceM: 742, facilities: ['school', 'clinic'] as const, excludeNimby: true,
+      address: '不在白名單',
+    };
+    const props = serializeFinderFilters({ ...criteria, facilities: [...criteria.facilities] }, 'finder');
+    expect(props).toEqual({
+      surface: 'finder', cities: 'kaohsiung,tainan', totalMax: '2000-2500', unitMax: '70-80',
+      mrt: '<=500', bus: '<=300', facilityDistance: '<=800', facilities: 'clinic,school', excludeNimby: true,
+    });
+    expect(JSON.stringify(props)).not.toMatch(/2173|73\.2|432|219|742|address|不在白名單/);
+  });
+
+  it('同一分級內的條件修改也重新計時，回到預設會取消，兩秒穩定後只送一次', () => {
+    vi.useFakeTimers();
+    const emit = vi.fn();
+    const reporter = createFilterReporter(emit);
+    const first = defaultExplore();
+    first.searchFilter.totalMax = 1537;
+    const next = defaultExplore();
+    next.searchFilter.totalMax = 1563;
+    expect(exploreFilterKey(first)).not.toBe(exploreFilterKey(next));
+    reporter.schedule('explore', serializeExploreFilters(first));
+    vi.advanceTimersByTime(1999);
+    reporter.schedule('explore', serializeExploreFilters(next));
+    vi.advanceTimersByTime(1999);
+    expect(emit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(emit).toHaveBeenCalledExactlyOnceWith({ surface: 'explore', totalMax: '1500-2000' });
+    reporter.schedule('explore', serializeExploreFilters(first));
+    reporter.schedule('explore', serializeExploreFilters(defaultExplore()));
+    vi.advanceTimersByTime(2000);
+    expect(emit).toHaveBeenCalledTimes(1);
+    reporter.schedule('explore', serializeExploreFilters(first));
+    reporter.clear();
+    vi.advanceTimersByTime(2000);
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+});

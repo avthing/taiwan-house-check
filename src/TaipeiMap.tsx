@@ -97,6 +97,8 @@ import {
 } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
 import { mountMapRuntime } from './mapRuntime';
+import { useMapAnalytics } from './analytics/useMapAnalytics';
+import { ConsentBanner } from './consent/ConsentControls';
 import { mapStore, useMapStore } from './store/mapStore';
 import { loadInspectorWidth, saveInspectorWidth } from './inspectorWidth';
 import { installUrlSync } from './store/urlSync';
@@ -2023,6 +2025,10 @@ export function TaipeiMap() {
     saveInspectorWidth(next);
   }
 
+  const recordFinderFilters = useMapAnalytics({
+    cityId, selectedBuilding, locationOpen: Boolean(locationPoint), layerLoadStates, mapFailed, releaseUnavailable,
+  });
+
   return (
     <div
       className={`${shellStyles.appShell}${workspaceOpen ? '' : ` ${shellStyles.workspaceClosed}`}${inspectorOpen ? '' : ` ${shellStyles.inspectorClosed}`}`}
@@ -2060,7 +2066,10 @@ export function TaipeiMap() {
             mode === 'novice' ? (
               <FinderQuick
                 criteria={finderCriteria}
-                onCriteriaChange={setFinderCriteria}
+                onCriteriaChange={(next) => {
+                  recordFinderFilters('quick', next, finderCriteria);
+                  setFinderCriteria(next);
+                }}
                 status={finderStatus}
                 progress={finderProgress}
                 results={finderResults}
@@ -2134,7 +2143,10 @@ export function TaipeiMap() {
           finderSlot={(
             <ConditionFinderPanel
               criteria={finderCriteria}
-              onCriteriaChange={setFinderCriteria}
+              onCriteriaChange={(next) => {
+                recordFinderFilters('finder', next, finderCriteria);
+                setFinderCriteria(next);
+              }}
               status={finderStatus}
               progress={finderProgress}
               results={finderResults}
@@ -2379,6 +2391,7 @@ export function TaipeiMap() {
         onEnd={() => setGuideState(endGuide())}
         onStepEnter={handleGuideStepEnter}
       />
+      <ConsentBanner inMap />
     </div>
   );
 }

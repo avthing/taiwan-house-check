@@ -1,0 +1,98 @@
+import { CITY_CONFIGS } from '../cityConfig';
+import type { FinderCriteria } from '../conditionFinder';
+import { createDefaultNimbyDisplayFilter } from '../nimbyDisplayFilter';
+import { isCategoryFilterActive, isPriceRangeActive } from '../priceFilter';
+import type { MapStoreState } from '../store/mapStore';
+import { distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
+import type { ExploreFilterEvent, FinderFilterEvent, FilterEvent } from './events';
+
+export type ExploreFilters = Pick<MapStoreState, 'priceFilter' | 'searchFilter' | 'nimbyDisplayFilter'>;
+
+const defaultNimbyHidden = sortedList(createDefaultNimbyDisplayFilter().hidden);
+const allCities = sortedList(CITY_CONFIGS.map(({ id }) => id));
+
+export function serializeExploreFilters({ priceFilter, searchFilter, nimbyDisplayFilter }: ExploreFilters): ExploreFilterEvent | null {
+  const props: ExploreFilterEvent = { surface: 'explore' };
+  const { totalMin, totalMax, unitMin, unitMax, minScore, post921Only, hasManagementOnly } = searchFilter;
+  if (totalMin !== null) props.totalMin = totalPriceBand(totalMin);
+  if (totalMax !== null) props.totalMax = totalPriceBand(totalMax);
+  if (unitMin !== null) props.unitMin = unitPriceBand(unitMin);
+  if (unitMax !== null) props.unitMax = unitPriceBand(unitMax);
+  if (minScore !== null) props.score = scoreBand(minScore);
+  if (post921Only) props.post921Only = post921Only;
+  if (hasManagementOnly) props.hasManagementOnly = hasManagementOnly;
+
+  if (isPriceRangeActive(priceFilter)) {
+    const priceBand = priceFilter.basis === 'total' ? totalPriceBand : unitPriceBand;
+    props.priceBasis = priceFilter.basis;
+    props.priceMin = priceBand(priceFilter.minPrice);
+    props.priceMax = priceBand(priceFilter.maxPrice);
+  }
+  if (isCategoryFilterActive(priceFilter)) props.categories = sortedList(priceFilter.categories);
+
+  const hidden = sortedList(nimbyDisplayFilter.hidden);
+  if (hidden !== defaultNimbyHidden) props.nimbyHidden = hidden;
+
+  return Object.values(props).some((value, i) => i > 0 && value !== undefined) ? props : null;
+}
+
+export function serializeFinderFilters(
+  criteria: FinderCriteria, surface: FinderFilterEvent['surface'],
+): FinderFilterEvent | null {
+  const props: FinderFilterEvent = { surface };
+  const cities = sortedList(criteria.cities);
+  if (cities !== allCities) props.cities = cities;
+  if (criteria.totalPriceMax !== null) props.totalMax = totalPriceBand(criteria.totalPriceMax);
+  if (criteria.unitPriceMax !== null) props.unitMax = unitPriceBand(criteria.unitPriceMax);
+  if (criteria.mrtMaxM !== null) props.mrt = distanceBand(criteria.mrtMaxM);
+  if (criteria.busMaxM !== null) props.bus = distanceBand(criteria.busMaxM);
+  if (criteria.facilityDistanceM !== 500 || criteria.facilities.length > 0) {
+    props.facilityDistance = distanceBand(criteria.facilityDistanceM);
+  }
+  if (criteria.facilities.length > 0) props.facilities = sortedList(criteria.facilities);
+  if (criteria.excludeNimby) props.excludeNimby = criteria.excludeNimby;
+  if (criteria.excludeHazard) props.excludeHazard = criteria.excludeHazard;
+  if (criteria.includeTempleNimby) props.includeTempleNimby = criteria.includeTempleNimby;
+  return Object.values(props).some((value, i) => i > 0 && value !== undefined) ? props : null;
+}
+
+// 這些比較鍵只留在瀏覽器的記憶體。不同的原始數值落在同一級距時，仍重新計時。
+export function exploreFilterKey({ priceFilter, searchFilter, nimbyDisplayFilter }: ExploreFilters): string {
+  const { basis, minPrice, maxPrice, categories } = priceFilter;
+  return JSON.stringify([
+    minPrice !== null || maxPrice !== null ? basis : null, minPrice, maxPrice,
+    sortedList(categories), searchFilter, sortedList(nimbyDisplayFilter.hidden),
+  ]);
+}
+
+export function finderFilterKey(criteria: FinderCriteria): string {
+  return JSON.stringify({
+    ...criteria,
+    cities: sortedList(criteria.cities),
+    facilities: sortedList(criteria.facilities),
+  });
+}
+
+export function createFilterReporter(send: (props: FilterEvent) => void) {
+  const timers = new Map<'explore' | 'finder', ReturnType<typeof setTimeout>>();
+
+  function cancel(group: 'explore' | 'finder') {
+    clearTimeout(timers.get(group));
+    timers.delete(group);
+  }
+
+  return {
+    schedule(group: 'explore' | 'finder', props: FilterEvent | null) {
+      cancel(group);
+      if (!props) return;
+      timers.set(group, setTimeout(() => {
+        timers.delete(group);
+        send(props);
+      }, 2000));
+    },
+    clear() {
+      cancel('explore');
+      cancel('finder');
+    },
+  };
+}
