@@ -7,28 +7,27 @@
 .locationScoreNotice {
   margin: 0 0 0.85rem;
   padding: 0.6rem 0.75rem;
-  border: 1px solid #bae6fd;
-  border-radius: 0.5rem;
-  background: #f0f9ff;
-  color: #075985;
-  font-size: 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-selected);
+  color: var(--accent);
+  font-size: var(--font-size-md);
   font-weight: 600;
   line-height: 1.55;
 }
 
 .locationScoreState {
   margin: 0 0 0.85rem;
-  font-size: 0.88rem;
-  color: var(--text-muted, #546e7a);
+  font-size: var(--font-size-md);
+  color: var(--text-muted);
 }
 
 .locationScoreState.isOutside,
 .locationScoreState.isError {
   padding: 0.6rem 0.75rem;
-  border: 1px solid #fecaca;
-  border-radius: 0.5rem;
-  background: #fef2f2;
-  color: #991b1b;
+  border: 1px solid var(--status-danger);
+  border-radius: var(--radius-md);
+  background: var(--surface-danger);
+  color: var(--status-danger);
   font-weight: 600;
   line-height: 1.55;
 }
@@ -37,19 +36,19 @@
   margin: 0 0 0.85rem;
   padding: 0.6rem 0.75rem;
   border: 1px dashed var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
 }
 
 .locationScoreUnscoredTitle {
   margin: 0 0 0.3rem;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
 }
 
 .locationScoreUnscoredList {
   margin: 0;
   padding-left: 1.1rem;
-  font-size: 0.84rem;
+  font-size: var(--font-size-md);
   line-height: 1.6;
 }

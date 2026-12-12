@@ -26,8 +26,8 @@
 
 .searchFilterPaneTitle {
   margin: 0;
-  font-size: 0.95rem;
-  color: #153b43;
+  font-size: var(--font-size-xl);
+  color: var(--accent);
 }
 
 .searchFilterPaneBody {
@@ -58,23 +58,26 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  background: var(--surface-muted);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
 }
 
 .searchFilterSectionTitle {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
-  color: #153b43;
+  color: var(--text-primary);
 }
 
 .searchFilterUnavailable {
   margin: 0;
   padding: 0.55rem 0.6rem;
-  border: 1px solid #f0d9a8;
-  border-radius: 0.42rem;
-  background: #fffaf0;
-  font-size: 0.76rem;
-  color: #6d4c00;
+  border: 1px solid var(--status-warning);
+  border-radius: var(--radius-md);
+  background: var(--surface-warning);
+  font-size: var(--font-size-sm);
+  color: var(--text-warning);
 }
 
 .searchFilterRange {
@@ -90,14 +93,14 @@
 }
 
 .searchFilterRangeLabel {
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   font-weight: 600;
-  color: #153b43;
+  color: var(--text-primary);
 }
 
 .searchFilterScoreValue {
-  font-size: 0.76rem;
-  color: var(--focus);
+  font-size: var(--font-size-sm);
+  color: var(--accent);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -113,9 +116,10 @@
   min-width: 0;
   padding: 0.3rem 0.45rem;
   border: 1px solid var(--line);
-  border-radius: 0.35rem;
+  border-radius: var(--radius-md);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--font-size-md);
+  min-height: var(--control-height);
 }
 
 .searchFilterRangeSliders {
@@ -126,12 +130,12 @@
 
 .searchFilterRangeSliders input[type='range'] {
   width: 100%;
-  accent-color: var(--accent, #1f6f78);
+  accent-color: var(--accent);
 }
 
 .searchFilterHint {
   margin: 0;
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -139,14 +143,14 @@
   display: flex;
   align-items: flex-start;
   gap: 0.45rem;
-  font-size: 0.8rem;
-  color: #153b43;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
   cursor: pointer;
 }
 
 .searchFilterError {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: var(--font-size-sm);
   color: var(--danger);
 }
 
@@ -162,25 +166,26 @@
 
 .searchFilterCount {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
-  color: #153b43;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .searchFilterClearBtn {
   padding: 0.35rem 0.7rem;
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  font-size: 0.78rem;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--danger);
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .searchFilterClearBtn:hover:not(:disabled) {
-  background: #ffebee;
+  background: var(--surface-danger);
 }
 
 .searchFilterClearBtn:disabled {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildVerdictSummary, selectVerdictFactors } from '../src/verdictCard';
+import { buildVerdictSummary, selectVerdictFactors } from '../src/verdictCardLogic';
 import type { LivabilityItem, LivabilityWeights } from '../src/livabilityScore';
 
 const WEIGHTS: LivabilityWeights = { transit: 30, living: 25, medical: 15, park: 10 };

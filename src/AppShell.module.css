@@ -1,6 +1,6 @@
 /**
  * 新版桌機版面骨架（Phase 4，依 ui-draft）：
- * 頂部指令列 48px（橫跨全寬）＋左側工作區 360px＋地圖＋右側檢視面板 380px。
+ * 頂部指令列 56px（橫跨全寬）＋左側工作區 360px＋地圖＋右側檢視面板 380px。
  * 工作區／檢視面板收合時對應欄寬為 0（地圖吃掉空間；MapLibre 預設
  * trackResize 會跟著容器縮放，不需手動 resize）。
  * 窄螢幕（≤899px）：單欄（指令列＋地圖），工作區與檢視面板改為
@@ -11,7 +11,7 @@
   width: 100vw;
   height: 100dvh;
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr);
   grid-template-columns: var(--workspace-width) minmax(0, 1fr) var(--inspector-width);
   grid-template-areas:
     'topbar topbar topbar'
@@ -71,13 +71,14 @@
   gap: 0.3rem;
   padding: 0.48rem 0.78rem;
   border: 1px solid var(--line);
-  border-radius: 0.45rem;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 3px 12px rgba(21, 59, 67, 0.12);
-  font-size: 0.84rem;
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-md);
   font-weight: 600;
-  color: #153b43;
+  color: var(--text-primary);
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .workspaceExpandBtn:hover {
@@ -89,7 +90,7 @@
   .appShell.workspaceClosed,
   .appShell.inspectorClosed,
   .appShell.workspaceClosed.inspectorClosed {
-    grid-template-rows: 48px minmax(0, 1fr);
+    grid-template-rows: var(--topbar-height) minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'topbar'
@@ -99,12 +100,12 @@
   /* 工作區改為左側浮動抽屜 */
   .workspaceArea {
     position: fixed;
-    top: 48px;
+    top: var(--topbar-height);
     left: 0;
     bottom: 0;
     width: min(var(--workspace-width), 88vw);
     z-index: 40;
-    box-shadow: 6px 0 24px rgba(21, 59, 67, 0.2);
+    box-shadow: var(--shadow-lg);
     transform: translateX(0);
     transition: transform 250ms ease-out, visibility 250ms ease-out;
     overflow: visible;
@@ -123,8 +124,8 @@
     bottom: 0;
     z-index: 40;
     max-height: 68dvh;
-    border-radius: 0.9rem 0.9rem 0 0;
-    box-shadow: 0 -8px 28px rgba(21, 59, 67, 0.25);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-lg);
     transform: translateY(0);
     transition: transform 250ms ease-out, visibility 250ms ease-out;
     overflow: visible;

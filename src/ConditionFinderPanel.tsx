@@ -11,6 +11,7 @@ import type {
   FinderResultItem,
 } from './conditionFinder';
 import type { FinderLoadProgress, FinderSearchOutcome } from './conditionFinderData';
+import { FinderLoadingVisual, FinderResultList, FinderResultRow } from './motion/FinderMotion';
 
 export type FinderStatus = 'idle' | 'loading' | 'done' | 'error';
 
@@ -281,18 +282,22 @@ export function ConditionFinderPanel({
           )}
         </div>
 
-        {loading && progress && (
-          <div className={styles.progressBox} role="status" aria-live="polite">
-            <p className={styles.progressText}>
-              載入中：已完成 {progress.loadedCities}／{progress.totalCities} 市
-              {progress.currentCityName ? `（${progress.currentCityName}）` : ''}
-              ，共 {progress.loadedBuildings.toLocaleString('zh-TW')} 棟
-              {progress.loadedBytes > 0 ? `（${formatBytes(progress.loadedBytes)}）` : ''}
-            </p>
-            <p className={styles.hint}>
-              全台搜尋需載入各市逐棟資料，首次較久；同一工作階段內第二次搜尋不再重抓。
-            </p>
-          </div>
+        {loading && (
+          <FinderLoadingVisual loaded={progress?.loadedCities} total={progress?.totalCities}>
+            {progress && (
+              <div className={styles.progressBox} role="status" aria-live="polite">
+                <p className={styles.progressText}>
+                  載入中：已完成 {progress.loadedCities}／{progress.totalCities} 市
+                  {progress.currentCityName ? `（${progress.currentCityName}）` : ''}
+                  ，共 {progress.loadedBuildings.toLocaleString('zh-TW')} 棟
+                  {progress.loadedBytes > 0 ? `（${formatBytes(progress.loadedBytes)}）` : ''}
+                </p>
+                <p className={styles.hint}>
+                  全台搜尋需載入各市逐棟資料，首次較久；同一工作階段內第二次搜尋不再重抓。
+                </p>
+              </div>
+            )}
+          </FinderLoadingVisual>
         )}
 
         {outcome?.keelungNotice && (
@@ -325,9 +330,9 @@ export function ConditionFinderPanel({
                 共比對 {outcome.searchedBuildings.toLocaleString('zh-TW')} 棟（{outcome.searchedCities} 市）
               </p>
             )}
-            <ol className={styles.resultList}>
-              {results.map((item) => (
-                <li key={item.building.id} className={styles.resultItem}>
+            <FinderResultList className={styles.resultList}>
+              {results.map((item, index) => (
+                <FinderResultRow key={item.building.id} index={index} className={styles.resultItem}>
                   <button
                     type="button"
                     className={`${styles.resultBtn}${selectedRank === item.rank ? ` ${styles.isSelected}` : ''}`}
@@ -365,9 +370,9 @@ export function ConditionFinderPanel({
                       {!item.sale591DistrictLevel && '（縣市級）'}
                     </a>
                   </span>
-                </li>
+                </FinderResultRow>
               ))}
-            </ol>
+            </FinderResultList>
             <p className={styles.hint}>
               點任一地點可飛到該處並開啟周邊檢視；座標是建物錨點位置，非待售物件。
             </p>

@@ -1,6 +1,6 @@
 /**
  * FeedbackPanel：意見回饋 modal（2026-12-11 新增）。
- * A 測繪圖紙風：暖紙底、靛藍主色、陶紅錯誤色、面板 6px／控制項 4px 圓角、無陰影。
+ * 風格 A 折衷版：暖紙底、靛藍主色、陶紅錯誤色。
  * 文案與欄位以國中生能懂為準：類型三選一、文字、選填聯絡方式。
  */
 
@@ -12,7 +12,15 @@
   align-items: flex-start;
   justify-content: center;
   padding: 4.5rem 1rem 1rem;
-  background: rgba(28, 31, 36, 0.42);
+}
+
+.backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surface-scrim);
+  animation: backdrop-enter 160ms var(--ease-out);
 }
 
 .panel {
@@ -24,6 +32,8 @@
   background: var(--surface-panel);
   color: var(--text-primary);
   padding: 1rem 1.1rem 1.1rem;
+  animation: dialog-enter 200ms var(--ease-out);
+  box-shadow: var(--shadow-lg);
 }
 
 .header {
@@ -35,15 +45,16 @@
 
 .title {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
+  color: var(--accent);
 }
 
 .closeBtn {
   border: 0;
   background: transparent;
   color: var(--text-muted);
-  font-size: 1rem;
+  font-size: var(--font-size-lg);
   line-height: 1;
   padding: 0.35rem 0.45rem;
   border-radius: var(--radius-md);
@@ -55,7 +66,8 @@
 }
 
 .closeBtn:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -67,7 +79,7 @@
 
 .intro {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: var(--font-size-md);
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -75,7 +87,7 @@
 .fieldLabel {
   display: block;
   margin-bottom: 0.4rem;
-  font-size: 0.9rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
 }
 
@@ -104,7 +116,7 @@
 
 .typeOptionActive {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--surface-selected);
 }
 
 .typeOption input {
@@ -113,12 +125,12 @@
 
 .typeOptionLabel {
   font-weight: 700;
-  font-size: 0.92rem;
+  font-size: var(--font-size-lg);
   white-space: nowrap;
 }
 
 .typeOptionHint {
-  font-size: 0.82rem;
+  font-size: var(--font-size-md);
   color: var(--text-muted);
 }
 
@@ -135,7 +147,7 @@
   background: var(--surface-panel);
   color: inherit;
   font: inherit;
-  font-size: 0.92rem;
+  font-size: var(--font-size-lg);
   line-height: 1.5;
   padding: 0.55rem 0.7rem;
 }
@@ -145,9 +157,15 @@
   min-height: 6rem;
 }
 
+.input {
+  min-height: var(--control-height);
+  font-size: var(--font-size-md);
+}
+
 .textarea:focus-visible,
 .input:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -167,15 +185,16 @@
 
 .submitBtn {
   align-self: stretch;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--status-danger);
   border-radius: var(--radius-md);
-  background: var(--accent);
+  background: var(--status-danger);
   color: #ffffff;
   font: inherit;
-  font-size: 0.95rem;
+  font-size: var(--font-size-lg);
   font-weight: 700;
   padding: 0.65rem 1rem;
   cursor: pointer;
+  min-height: var(--primary-control-height);
 }
 
 .submitBtn:disabled {
@@ -184,20 +203,21 @@
 }
 
 .submitBtn:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline-offset: 2px;
 }
 
 .hint {
   margin: -0.4rem 0 0;
-  font-size: 0.82rem;
+  font-size: var(--font-size-md);
   color: var(--text-muted);
   text-align: center;
 }
 
 .errorText {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: var(--font-size-md);
   line-height: 1.5;
   color: var(--status-danger);
 }
@@ -210,13 +230,13 @@
 
 .successTitle {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-lg);
   font-weight: 700;
 }
 
 .successText {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: var(--font-size-md);
   line-height: 1.55;
   color: var(--text-muted);
 }

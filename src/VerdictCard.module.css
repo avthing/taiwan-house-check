@@ -1,7 +1,6 @@
 /**
  * VerdictCard：結論卡（雙模式第二批）。
- * A 方向測繪圖紙風：暖紙底、群青墨藍字、陶土紅扣分、面板 6px／控制項 4px
- * 圓角、IBM Plex Mono 數字、tabular-nums；無陰影、無漸層、無 emoji。
+ * 風格 A 折衷版：靛藍摘要、正向綠與陶紅扣分，分數使用等寬數字。
  */
 
 .verdictCard {
@@ -19,16 +18,16 @@
 
 .verdictAddress {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
   line-height: var(--line-height-tight);
-  color: var(--text-primary);
+  color: var(--accent);
 }
 
 .verdictClose {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: var(--control-height);
+  height: var(--control-height);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-panel);
@@ -48,11 +47,14 @@
   align-items: flex-end;
   gap: 0.75rem;
   margin-top: 0.6rem;
+  background: var(--surface-selected);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
 }
 
 .verdictTotal {
   font-family: var(--font-num);
-  font-size: 3rem;
+  font-size: var(--font-size-score);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -74,12 +76,12 @@
 
 .verdictBadge {
   align-self: flex-start;
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   padding: 0.05rem 0.45rem;
+  background: var(--surface-panel);
 }
 
 .verdictSummary {
@@ -138,7 +140,9 @@
 .verdictBarFill {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--status-good);
+  animation: score-bar-enter 600ms var(--ease-out);
+  transition: width 600ms var(--ease-out);
 }
 
 .verdictBarFill.isDeduction {
@@ -151,7 +155,7 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  color: var(--accent);
+  color: var(--status-good);
 }
 
 .verdictFactorValue.isDeduction {
@@ -181,6 +185,7 @@
   font-size: var(--font-size-md);
   font-weight: 700;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .verdictDetailsToggle:hover {

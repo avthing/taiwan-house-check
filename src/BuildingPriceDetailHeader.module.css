@@ -46,7 +46,7 @@
 .pill {
   display: inline-block;
   padding: 0.06rem 0.42rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   font-family: var(--font-num);
@@ -69,6 +69,7 @@
   font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .close:hover {
@@ -81,6 +82,6 @@
   }
 
   .title {
-    font-size: 0.92rem;
+    font-size: var(--font-size-lg);
   }
 }

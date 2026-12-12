@@ -9,8 +9,8 @@ import {
   advanceGuide,
   endGuide,
   startGuide,
-} from '../src/guideTour';
-import type { GuideSignals } from '../src/guideTour';
+} from '../src/guideTourLogic';
+import type { GuideSignals } from '../src/guideTourLogic';
 import { GuideTour } from '../src/GuideTour';
 import { IntroPage, isDegradedViewport, prefersReducedMotion } from '../src/intro/IntroPage';
 

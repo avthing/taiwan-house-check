@@ -7,10 +7,9 @@
 
 .priceFilterBox {
   margin-top: 0.55rem;
-  padding: 0.55rem 0.6rem;
-  border: 1px solid #d4e3e0;
-  border-radius: 0.42rem;
-  background: #f8fbfa;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -24,35 +23,35 @@
 }
 
 .priceFilterTitle {
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
-  color: #153b43;
+  color: var(--text-primary);
 }
 
 .priceFilterResetBtn {
   padding: 0.15rem 0.45rem;
   border: 1px solid var(--line);
-  border-radius: 0.28rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   color: var(--danger);
   font-weight: 600;
   cursor: pointer;
 }
 
 .priceFilterResetBtn:hover {
-  background: #ffebee;
+  background: var(--surface-danger);
 }
 
 .filterRow {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
 }
 
 .filterSublabel {
-  font-size: 0.74rem;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--muted);
 }
@@ -66,21 +65,22 @@
 .filterPresetBtn {
   padding: 0.18rem 0.44rem;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  font-size: 0.71rem;
-  color: #264850;
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .filterPresetBtn:hover {
-  background: #e0f2f1;
+  background: var(--surface-selected);
 }
 
 .filterPresetBtn.isActive {
-  background: var(--focus);
-  border-color: var(--focus);
-  color: #ffffff;
+  background: var(--surface-selected);
+  border-color: var(--accent);
+  color: var(--accent);
   font-weight: 700;
 }
 
@@ -97,16 +97,16 @@
   left: 0;
   right: 0;
   height: 5px;
-  border-radius: 999px;
-  background: #d3e1de;
+  border-radius: var(--radius-pill);
+  background: var(--border-subtle);
 }
 
 .dualSliderFill {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 999px;
-  background: var(--focus);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 
 .dualSliderInput {
@@ -128,9 +128,9 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 2px solid var(--focus);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  background: var(--surface-panel);
+  border: 2px solid var(--accent);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
 }
 
@@ -139,9 +139,9 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 2px solid var(--focus);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  background: var(--surface-panel);
+  border: 2px solid var(--accent);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
 }
 
@@ -149,7 +149,7 @@
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  font-size: 0.73rem;
+  font-size: var(--font-size-sm);
 }
 
 .filterNumField {
@@ -165,12 +165,13 @@
   width: 100%;
   padding: 0.24rem 0.38rem;
   border: 1px solid var(--line);
-  border-radius: 0.28rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: var(--font-size-md);
   font-variant-numeric: tabular-nums;
-  color: #153b43;
+  color: var(--text-primary);
+  min-height: var(--control-height);
 }
 
 .filterNumSep {
@@ -180,7 +181,7 @@
 
 .filterNumUnit {
   margin-top: 0.9rem;
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -189,18 +190,18 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.74rem;
-  color: #264850;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
   cursor: pointer;
 }
 
 .filterUnlimitedCheck input {
-  accent-color: var(--focus);
+  accent-color: var(--accent);
 }
 
 .filterErrorMsg {
   margin: 0;
-  font-size: 0.73rem;
+  font-size: var(--font-size-sm);
   color: var(--danger);
   font-weight: 600;
 }
@@ -210,7 +211,7 @@
   flex-direction: column;
   gap: 0.28rem;
   padding-top: 0.3rem;
-  border-top: 1px solid #dfeae8;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .filterCategoryGrid {
@@ -225,25 +226,25 @@
   gap: 0.26rem;
   padding: 0.22rem 0.35rem;
   border: 1px solid var(--line);
-  border-radius: 0.3rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
 .filterCatOption.isChecked {
-  background: #e0f2f1;
-  border-color: #80cbc4;
+  background: var(--surface-selected);
+  border-color: var(--accent);
 }
 
 .filterCatOption input {
   margin: 0;
-  accent-color: var(--focus);
+  accent-color: var(--accent);
 }
 
 .filterCatSvg {
   flex-shrink: 0;
-  color: #153b43;
+  color: var(--text-primary);
 }
 
 .filterCatName {
@@ -252,13 +253,13 @@
 }
 
 .filterCatCount {
-  font-size: 0.66rem;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .filterLoadingNote {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: var(--font-size-sm);
   color: var(--accent);
 }

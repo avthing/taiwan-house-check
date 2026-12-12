@@ -20,13 +20,13 @@
 
 .finderTitle {
   margin: 0;
-  font-size: 0.95rem;
-  color: var(--text-primary);
+  font-size: var(--font-size-xl);
+  color: var(--accent);
 }
 
 .finderIntro {
   margin: 0.35rem 0 0;
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -59,11 +59,14 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  background: var(--surface-muted);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
 }
 
 .finderSectionTitle {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -79,7 +82,7 @@
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
   cursor: pointer;
   min-width: 0;
@@ -91,7 +94,7 @@
 }
 
 .cityNote {
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -101,7 +104,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
 }
 
@@ -109,7 +112,7 @@
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -118,28 +121,30 @@
   width: 6.5rem;
   padding: 0.3rem 0.45rem;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-panel);
   color: var(--text-primary);
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-variant-numeric: tabular-nums;
+  min-height: var(--control-height);
 }
 
 .numberInput:focus {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline-offset: 1px;
 }
 
 .hint {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--text-muted);
 }
 
 .errorText {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   color: var(--color-danger);
 }
 
@@ -152,16 +157,19 @@
 .cancelBtn,
 .clearBtn {
   padding: 0.5rem 0.9rem;
-  border-radius: 4px;
-  font-size: 0.9rem;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-md);
   cursor: pointer;
+  min-height: var(--control-height);
 }
 
 .searchBtn {
   flex: 1;
-  border: 1px solid var(--accent);
-  background: var(--accent);
+  border: 1px solid var(--status-danger);
+  background: var(--status-danger);
   color: #ffffff;
+  min-height: var(--primary-control-height);
+  font-size: var(--font-size-lg);
 }
 
 .cancelBtn {
@@ -185,7 +193,7 @@
 .progressBox {
   padding: 0.6rem 0.7rem;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-sunk);
   display: flex;
   flex-direction: column;
@@ -194,7 +202,7 @@
 
 .progressText {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -204,9 +212,9 @@
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
   border-left: 3px solid var(--color-warn);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--text-primary);
 }
@@ -214,9 +222,9 @@
 .emptyBox {
   padding: 0.7rem;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   line-height: 1.6;
   color: var(--text-primary);
 }
@@ -233,7 +241,7 @@
 
 .loadingTag {
   margin-left: 0.4rem;
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -243,9 +251,9 @@
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -253,7 +261,7 @@
 
 .resultMeta {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -269,7 +277,7 @@
 
 .resultItem {
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-panel);
   overflow: hidden;
 }
@@ -284,14 +292,17 @@
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
+  transition: translate var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
 }
 
 .resultBtn:hover {
   background: var(--surface-muted);
+  translate: 0 -2px;
+  box-shadow: var(--shadow-md);
 }
 
 .resultBtn.isSelected {
-  background: var(--surface-sunk);
+  background: var(--surface-selected);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
@@ -304,7 +315,7 @@
   border-radius: 50%;
   background: var(--color-danger);
   color: #ffffff;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -317,26 +328,26 @@
 }
 
 .resultPlace {
-  font-size: 0.88rem;
+  font-size: var(--font-size-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .resultAddress {
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
 .resultReason {
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .resultNote {
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
 }
 
@@ -350,10 +361,10 @@
 .copyBtn {
   padding: 0.3rem 0.55rem;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-panel);
   color: var(--text-primary);
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
@@ -361,9 +372,9 @@
 .sale591Link {
   padding: 0.3rem 0.55rem;
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--surface-panel);
   color: var(--accent);
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   text-decoration: none;
 }

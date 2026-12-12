@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { GUIDE_STEPS } from './guideTour';
-import type { GuideState, GuideStepId } from './guideTour';
+import { GUIDE_STEPS } from './guideTourLogic';
+import type { GuideState, GuideStepId } from './guideTourLogic';
 import styles from './GuideTour.module.css';
 
 export type GuideTourProps = {
@@ -13,7 +13,7 @@ export type GuideTourProps = {
 
 /**
  * 問號引導提示卡（2026-12-11）：只在使用者點問號後出現，
- * 每步等使用者實際操作完成才推進（推進邏輯在 guideTour.ts，
+ * 每步等使用者實際操作完成才推進（推進邏輯在 guideTourLogic.ts，
  * 由 TaipeiMap 餵訊號）。卡片固定在畫面下方中央避開左右面板，手機版貼頂欄下方
  * 兩側但不全屏遮擋，地圖與面板仍可操作。
  */

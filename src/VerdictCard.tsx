@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import styles from './VerdictCard.module.css';
+import { ScoreNumber } from './motion/ScoreNumber';
+import { usePanelEntrance } from './motion/usePanelEntrance';
 import {
   buildFactorReason,
   buildHazardContributingReasons,
@@ -9,8 +11,8 @@ import {
   resolveScoreView,
 } from './livabilityScore';
 import type { BuildingLivabilityScore, LivabilityFactorKey, LivabilityWeights } from './livabilityScore';
-import { buildVerdictSummary, selectVerdictFactors } from './verdictCard';
-import type { VerdictFactor } from './verdictCard';
+import { buildVerdictSummary, selectVerdictFactors } from './verdictCardLogic';
+import type { VerdictFactor } from './verdictCardLogic';
 import type { BuildingPointProperties } from './buildingPointsTypes';
 
 /**
@@ -99,6 +101,7 @@ export type VerdictCardProps = {
 };
 
 export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, cityId, showNationalScore = false, onClose, children }: VerdictCardProps) {
+  const panelRef = usePanelEntrance(building.id);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const score: BuildingLivabilityScore | null = building.livability ?? null;
   const weights = weightsProp ?? score?.weights;
@@ -133,7 +136,7 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
   }
 
   return (
-    <section className={styles.verdictCard} aria-label={`${building.address} 結論`}>
+    <section ref={panelRef} className={styles.verdictCard} aria-label={`${building.address} 結論`}>
       <header className={styles.verdictHeader}>
         <h2 className={styles.verdictAddress}>{building.address}</h2>
         <button type="button" className={styles.verdictClose} aria-label="關閉結論卡" onClick={onClose}>
@@ -144,7 +147,7 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
       {adjusted && total !== null ? (
         <>
           <div className={styles.verdictTotalRow}>
-            <strong className={styles.verdictTotal} data-testid="verdict-total">{total}</strong>
+            <ScoreNumber className={styles.verdictTotal} data-testid="verdict-total" value={total} selection={building.id} />
             <div className={styles.verdictTotalMeta}>
               <span className={styles.verdictTotalLabel}>
                 環境參考分數（{view?.primaryKind === 'local' ? '縣市分數' : '全國分數'}
@@ -196,7 +199,11 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
       >
         {detailsOpen ? '收合完整明細' : '查看完整明細'}
       </button>
-      {detailsOpen && <div className={styles.verdictDetails}>{children}</div>}
+      {detailsOpen && (
+        <div className={`${styles.verdictDetails} disclosure-enter`}>
+          <div>{children}</div>
+        </div>
+      )}
     </section>
   );
 }

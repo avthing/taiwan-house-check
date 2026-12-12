@@ -16,6 +16,8 @@
   border-radius: var(--radius-lg);
   color: var(--text-primary);
   font-family: var(--font-ui);
+  animation: dialog-enter 200ms var(--ease-out);
+  box-shadow: var(--shadow-lg);
 }
 
 .progress {
@@ -45,19 +47,20 @@
   margin-left: 0.35rem;
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
 }
 
 .title {
   margin: 0 0 0.35rem;
-  font-size: 0.95rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
+  color: var(--accent);
 }
 
 .hint {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   line-height: 1.6;
   color: var(--text-muted);
 }
@@ -71,10 +74,11 @@
 
 .skipBtn,
 .primaryBtn {
+  min-height: var(--control-height);
   padding: 0.4rem 0.85rem;
   border-radius: var(--radius-md);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
 }
@@ -91,6 +95,7 @@
 }
 
 .primaryBtn {
+  min-height: var(--primary-control-height);
   border: 1px solid var(--accent);
   background: var(--accent);
   color: #ffffff;
@@ -98,7 +103,8 @@
 
 .skipBtn:focus-visible,
 .primaryBtn:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -106,7 +112,7 @@
   .card {
     left: 0.75rem;
     right: 0.75rem;
-    top: 3.75rem;
+    top: calc(var(--topbar-height) + var(--space-2));
     bottom: auto;
     transform: none;
     width: auto;
