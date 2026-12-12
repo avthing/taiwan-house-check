@@ -1,0 +1,91 @@
+:global(body) {
+  margin: 0;
+}
+
+.page {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-body);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-base);
+  min-block-size: 100dvh;
+}
+
+.header,
+.main {
+  box-sizing: border-box;
+  margin-inline: auto;
+  max-inline-size: 48rem;
+  padding-inline: var(--space-4);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  min-block-size: var(--topbar-height);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--border-subtle);
+  font-weight: 700;
+}
+
+.main {
+  padding-block: var(--space-8);
+}
+
+.main h1 {
+  color: var(--color-brand);
+  font-size: var(--font-size-score);
+  line-height: var(--line-height-tight);
+  margin: 0 0 var(--space-3);
+}
+
+.main h2 {
+  font-size: var(--font-size-xl);
+  margin: 0 0 var(--space-2);
+}
+
+.main section {
+  margin-block-start: var(--space-8);
+}
+
+.main p,
+.main ul {
+  margin: 0;
+}
+
+.main p + p,
+.main ul + p,
+.choice label + p {
+  margin-block-start: var(--space-2);
+}
+
+.main ul {
+  padding-inline-start: var(--space-6);
+}
+
+.choice {
+  padding: var(--space-4);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.page a {
+  color: var(--color-brand);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+
+.page a:hover {
+  color: var(--accent);
+}
+
+.page a:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 var(--space-1) var(--focus-ring);
+}

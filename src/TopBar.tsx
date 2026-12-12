@@ -91,6 +91,9 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, o
       <a className={styles.introLink} href="/sources">
         資料來源
       </a>
+      <a className={`${styles.introLink} ${styles.privacyLink}`} href="/privacy">
+        隱私
+      </a>
       <button
         type="button"
         className={styles.guideBtn}

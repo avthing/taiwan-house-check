@@ -150,6 +150,16 @@
   text-decoration: none;
 }
 
+.privacyLink {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .privacyLink {
+    display: inline-flex;
+  }
+}
+
 .introLink:hover {
   background: var(--surface-muted);
   color: var(--accent);

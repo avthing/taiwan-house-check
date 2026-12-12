@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
+import { ConsentSwitch } from './consent/ConsentControls';
 import styles from './SettingsPanel.module.css';
 import { ScoringGuide } from './ScoringGuide';
 import { DEFAULT_LIVABILITY_WEIGHTS } from './livabilityScore';
@@ -147,6 +148,14 @@ export function SettingsPanel({
                 回復預設權重
               </button>
             )}
+          </div>
+        </section>
+
+        <section className={styles.settingsSection} aria-label="隱私設定">
+          <h3 className={styles.settingsSectionTitle}>隱私設定</h3>
+          <div className={`${styles.settingsToggleRow} ${styles.privacyRow}`}>
+            <ConsentSwitch className={styles.settingsToggleInput} />
+            <a href="/privacy">隱私聲明</a>
           </div>
         </section>
 

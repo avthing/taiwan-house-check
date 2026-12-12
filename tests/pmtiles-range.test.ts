@@ -116,7 +116,7 @@ describe('Workers 靜態資產直出與邏輯 PMTiles Range（3.2）', () => {
       binding: 'ASSETS',
       // 頁面路由（/、/map、/intro）2026-12-11 Barry 拍板預設介紹頁後加入，
       // /sources 於 2026-12-12 新增。其餘靜態檔案仍由 assets 直出。
-      run_worker_first: ['/api/*', '/data/*/*.pmtiles', '/', '/map', '/map/', '/intro', '/intro/', '/sources', '/sources/'],
+      run_worker_first: ['/api/*', '/data/*/*.pmtiles', '/', '/map', '/map/', '/intro', '/intro/', '/sources', '/sources/', '/privacy', '/privacy/'],
     });
   });
 

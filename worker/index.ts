@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import release from '../release.json';
+import { handleAnalytics } from './analytics';
+import type { AnalyticsEnv } from './analytics';
 import { evaluateFreeQuota, readFreeQuotaEvidence } from './free-quota';
 import { handleFeedback } from './feedback';
 import type { FeedbackEnv } from './feedback';
@@ -21,7 +23,7 @@ export type Bindings = {
   FREE_QUOTA_EVIDENCE?: string;
   WMS_FETCH?: UpstreamFetcher;
   WMS_CACHE?: WmsCacheStore | null;
-} & FeedbackEnv;
+} & FeedbackEnv & AnalyticsEnv;
 
 /**
  * 地圖 URL codec 參數（與 src/store/urlCodec.ts 的 encode/decode 清單一致）。
@@ -77,13 +79,14 @@ export function createWorker(reference: unknown) {
 
   // 回饋表單：Turnstile 驗證後開 GitHub issue（見 worker/feedback.ts）。
   app.post('/api/feedback', (c) => handleFeedback(c.req.raw, c.env));
+  app.post('/api/e', (c) => handleAnalytics(c.req.raw, c.env));
 
   // 頁面路由（Barry 2026-12-11 23:15 拍板 A）：根目錄預設介紹頁，
   // 帶地圖參數的舊連結直達地圖（不轉址、參數原樣保留）；
   // /map 為地圖乾淨路徑，/intro 為介紹頁乾淨路徑。
   // HTML 一律向 ASSETS 取既有建置檔（地圖取 '/' 的 index、介紹取 intro.html），
   // 不經 free-quota 檢核（那是圖資閘門，頁面本身照常提供）。
-  async function servePage(c: Context<{ Bindings: Bindings }>, assetPath: '/' | '/intro.html' | '/sources.html') {
+  async function servePage(c: Context<{ Bindings: Bindings }>, assetPath: '/' | '/intro.html' | '/sources.html' | '/privacy.html') {
     const assets = c.env?.ASSETS;
     if (!assets) return c.notFound();
     return assets.fetch(new Request(`https://assets.local${assetPath}`, { method: c.req.method }));
@@ -94,6 +97,7 @@ export function createWorker(reference: unknown) {
   app.on(['GET', 'HEAD'], ['/map', '/map/'], (c) => servePage(c, '/'));
   app.on(['GET', 'HEAD'], ['/intro', '/intro/'], (c) => servePage(c, '/intro.html'));
   app.on(['GET', 'HEAD'], ['/sources', '/sources/'], (c) => servePage(c, '/sources.html'));
+  app.on(['GET', 'HEAD'], ['/privacy', '/privacy/'], (c) => servePage(c, '/privacy.html'));
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');

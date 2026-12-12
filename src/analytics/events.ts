@@ -1,0 +1,51 @@
+import type { BuildingCategory } from '../buildingPointsTypes';
+
+export type AnalyticsPage = 'intro' | 'map' | 'sources' | 'privacy';
+export type LayerErrorKind = 'load' | 'timeout' | 'http';
+
+export type ExploreFilterEvent = {
+  surface: 'explore';
+  totalMin?: string;
+  totalMax?: string;
+  unitMin?: string;
+  unitMax?: string;
+  score?: string;
+  post921Only?: boolean;
+  hasManagementOnly?: boolean;
+  priceBasis?: 'total' | 'unit';
+  priceMin?: string;
+  priceMax?: string;
+  categories?: string;
+  nimbyHidden?: string;
+};
+
+export type FinderFilterEvent = {
+  surface: 'finder' | 'quick';
+  cities?: string;
+  totalMax?: string;
+  unitMax?: string;
+  mrt?: string;
+  bus?: string;
+  facilityDistance?: string;
+  facilities?: string;
+  excludeNimby?: boolean;
+  excludeHazard?: boolean;
+  includeTempleNimby?: boolean;
+};
+
+export type FilterEvent = ExploreFilterEvent | FinderFilterEvent;
+
+export type AnalyticsEvents = {
+  page_view: { page: AnalyticsPage };
+  city_change: { city: string };
+  mode_change: { mode: 'novice' | 'expert' };
+  filter_apply: FilterEvent;
+  building_open: { city: string; district: string; category: BuildingCategory };
+  location_score_open: { city: string };
+  layer_toggle: { layerId: string; on: boolean };
+  source_view: Record<string, never>;
+  feedback_submit: { ok: boolean };
+  layer_error: { layerId: string; kind: LayerErrorKind };
+  map_error: { kind: 'init' | 'manifest' };
+};
+export const VISITOR_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

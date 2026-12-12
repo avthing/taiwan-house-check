@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
+import { track } from './analytics/track';
 import styles from './FeedbackPanel.module.css';
 
 /**
@@ -204,7 +205,9 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
       });
       setIssueUrl(result.issueUrl);
       setStatus('success');
+      track('feedback_submit', { ok: true });
     } catch (err) {
+      track('feedback_submit', { ok: false });
       setStatus('error');
       setErrorMessage(err instanceof Error ? err.message : '送出失敗，請等一下再試一次。');
       // Turnstile token 只能用一次，失敗後 reset 讓使用者重新驗證再送。
