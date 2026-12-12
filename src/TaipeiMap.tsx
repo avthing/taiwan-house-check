@@ -105,7 +105,7 @@ import { installUrlSync } from './store/urlSync';
 import { PricePointsStore } from './pricePointsData';
 import { buildNimbyMapFilter, visibleNimbySubcategories } from './nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
-import { SearchFilterPanel } from './SearchFilterPanel';
+import { SearchBuildingAgeControls, SearchFilterPanel } from './SearchFilterPanel';
 import {
   applyBuildingSearchFilter,
   createDefaultSearchFilter,
@@ -793,6 +793,7 @@ export function TaipeiMap() {
       filteredFeatures: searched.filteredFeatures,
       matchedBuildingCount: searched.matchedBuildingCount,
       matchedTransactionCount: searched.matchedTransactionCount,
+      excludedUnknownAgeCount: searched.excludedUnknownAgeCount,
       recomputeMs,
     };
   }, [allLoadedFeatures, priceFilter, searchFilter, includeTempleNimby]);
@@ -2063,7 +2064,7 @@ export function TaipeiMap() {
           onOpenChange={handleWorkspaceOpenChange}
           mode={mode}
           quickSlot={
-            mode === 'novice' ? (
+            (showFullFinder) => (
               <FinderQuick
                 criteria={finderCriteria}
                 onCriteriaChange={(next) => {
@@ -2080,12 +2081,9 @@ export function TaipeiMap() {
                 onCancel={handleFinderCancel}
                 onClear={handleFinderClear}
                 onSelectResult={handleFinderSelectResult}
-                onOpenFullFinder={() => {
-                  handleNoviceAdvancedChange(true);
-                  setWorkspaceTab('finder');
-                }}
+                onOpenFullFinder={showFullFinder}
               />
-            ) : undefined
+            )
           }
           advancedOpen={noviceAdvancedOpen}
           onAdvancedOpenChange={handleNoviceAdvancedChange}
@@ -2100,6 +2098,7 @@ export function TaipeiMap() {
               onFilterChange={handleSearchFilterChange}
               onClearAll={handleClearAllFilters}
               clearDisabled={!searchFilterActive && !filterActive}
+              customAgeRange={mode === 'expert'}
             />
           )}
           layersSlot={(
@@ -2117,12 +2116,18 @@ export function TaipeiMap() {
               districtPriceTiers={districtPriceTiers}
               buildingPriceTiers={buildingPriceTiers}
               pricePointsFilterSlot={(
-                <PriceFilterControls
-                  filter={priceFilter}
-                  categoryCounts={globalFilterSummary.categoryBuildingCounts}
-                  loadingAllDistricts={loadingAllDistricts}
-                  onChange={handlePriceFilterChange}
-                />
+                <>
+                  <PriceFilterControls
+                    filter={priceFilter}
+                    categoryCounts={globalFilterSummary.categoryBuildingCounts}
+                    loadingAllDistricts={loadingAllDistricts}
+                    onChange={handlePriceFilterChange}
+                  />
+                  <details>
+                    <summary>屋齡與完工時間</summary>
+                    <SearchBuildingAgeControls filter={searchFilter} onChange={handleSearchFilterChange} customRange={mode === 'expert'} />
+                  </details>
+                </>
               )}
               nimbyFilter={nimbyDisplayFilter}
               onNimbyFilterChange={handleNimbyDisplayFilterChange}
@@ -2157,6 +2162,7 @@ export function TaipeiMap() {
               onCancel={handleFinderCancel}
               onClear={handleFinderClear}
               onSelectResult={handleFinderSelectResult}
+              customAgeRange={mode === 'expert'}
             />
           )}
         />
@@ -2202,10 +2208,14 @@ export function TaipeiMap() {
 
         <ActiveFilterBar
           filter={priceFilter}
+          searchFilter={searchFilter}
+          excludedUnknownAgeCount={globalFilterSummary.excludedUnknownAgeCount}
           matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
           matchedTransactionCount={globalFilterSummary.matchedTransactionCount}
           loadingAllDistricts={loadingAllDistricts}
           onChange={handlePriceFilterChange}
+          onSearchFilterChange={handleSearchFilterChange}
+          onClearAll={handleClearAllFilters}
         />
 
         {hoveredWebglTooltip && (

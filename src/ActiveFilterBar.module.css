@@ -44,6 +44,8 @@
   color: var(--accent);
   font-size: var(--font-size-sm);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
   cursor: pointer;
 }
 
@@ -83,4 +85,11 @@
   font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--text-warning);
+}
+
+.unknownAgeNotice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }

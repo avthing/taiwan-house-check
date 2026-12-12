@@ -20,6 +20,7 @@ import type {
   BuildingPointsIndex,
 } from './buildingPointsTypes';
 import type { LayerManifest } from './layerTypes';
+import { getBuildingAgeYears, readAgeSelection } from './buildingAgeFilter';
 import {
   FINDER_FACILITY_LIST,
   PoiGridIndex,
@@ -63,6 +64,8 @@ export type FinderSearchOutcome = {
   relaxedDescription: string;
   /** 參與比對的建物總數。 */
   searchedBuildings: number;
+  /** 符合其餘條件，因完工年月或屋齡不明而未列入的建物數。 */
+  excludedUnknownAgeCount: number;
   /** 搜尋到的城市數（不含跳過的基隆／無資料城市）。 */
   searchedCities: number;
   /** 基隆被勾選時提示無逐棟資料未納入；未勾選為 null。 */
@@ -207,6 +210,8 @@ export async function loadFinderCityBuildings(
                 lng: f.geometry.coordinates[0],
                 lat: f.geometry.coordinates[1],
                 address: f.properties.address,
+                builtYearMonth: f.properties.builtYearMonth,
+                ageYears: getBuildingAgeYears(f.properties),
                 latest: f.properties.latest,
                 latestAny: f.properties.latestAny ?? null,
                 livability: f.properties.livability,
@@ -419,6 +424,7 @@ export async function runFinderSearch(
     stage: final.stage,
     relaxedDescription: final.relaxedDescription,
     searchedBuildings: allBuildings.length,
+    excludedUnknownAgeCount: final.excludedUnknownAgeCount,
     searchedCities: progress.loadedCities,
     keelungNotice,
     poiWarnings,
@@ -511,7 +517,8 @@ function isFinderResultItem(value: unknown): value is FinderResultItemType {
   );
 }
 
-function isFinderCriteria(value: unknown): value is FinderCriteria {
+function isFinderCriteria(value: unknown): value is Omit<FinderCriteria, 'ageMin' | 'ageMax' | 'post921' | 'newSeismic' | 'ageRangeCustom'>
+  & { ageMin?: unknown; ageMax?: unknown; post921?: unknown; newSeismic?: unknown; ageRangeCustom?: unknown } {
   if (typeof value !== 'object' || value === null) return false;
   const c = value as Record<string, unknown>;
   return (
@@ -528,16 +535,19 @@ function isFinderCriteria(value: unknown): value is FinderCriteria {
   );
 }
 
-function isFinderSearchOutcome(value: unknown): value is FinderSearchOutcome {
+function isFinderSearchOutcome(value: unknown): value is Omit<FinderSearchOutcome, 'excludedUnknownAgeCount'>
+  & { excludedUnknownAgeCount?: number } {
   if (typeof value !== 'object' || value === null) return false;
   const o = value as Record<string, unknown>;
   return (
     Array.isArray(o.results) &&
-    o.results.length > 0 &&
+    (o.results.length > 0 || o.stage === -1) &&
     o.results.every((r) => isFinderResultItem(r)) &&
     typeof o.stage === 'number' &&
     typeof o.relaxedDescription === 'string' &&
     typeof o.searchedBuildings === 'number' &&
+    (o.excludedUnknownAgeCount === undefined || (typeof o.excludedUnknownAgeCount === 'number'
+      && Number.isSafeInteger(o.excludedUnknownAgeCount) && o.excludedUnknownAgeCount >= 0)) &&
     typeof o.searchedCities === 'number' &&
     (o.keelungNotice === null || typeof o.keelungNotice === 'string') &&
     isStringArray(o.poiWarnings)
@@ -552,7 +562,17 @@ export function readSavedFinderState(): FinderPersistedState | null {
     if (typeof parsed !== 'object' || parsed === null) return null;
     const { criteria, outcome } = parsed as Record<string, unknown>;
     if (!isFinderCriteria(criteria) || !isFinderSearchOutcome(outcome)) return null;
-    return { criteria, outcome };
+    const { ageRangeCustom, ...ageRange } = readAgeSelection(criteria);
+    return {
+      criteria: {
+        ...criteria,
+        ...ageRange,
+        ageRangeCustom,
+        post921: criteria.post921 === true,
+        newSeismic: criteria.newSeismic === true,
+      },
+      outcome: { ...outcome, excludedUnknownAgeCount: outcome.excludedUnknownAgeCount ?? 0 },
+    };
   } catch {
     return null;
   }

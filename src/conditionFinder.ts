@@ -31,6 +31,8 @@ import {
 import type { LivabilityMeasurements } from './livabilityScore';
 import { haversineMeters } from './focusMode';
 import type { LngLat } from './focusMode';
+import { DEFAULT_AGE_RANGE, matchBuildingAge, validateAgeRange } from './buildingAgeFilter';
+import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
 
 /** 條件找房可勾選的附近設施（逐項勾，勾了表示該設施須在設施距離內）。 */
 export type FinderFacilityId =
@@ -67,7 +69,7 @@ export const FINDER_FACILITY_MAP: Readonly<Record<FinderFacilityId, (typeof FIND
   >;
 
 /** 條件找房表單條件（空值＝不限）。 */
-export type FinderCriteria = {
+export type FinderCriteria = BuildingAgeCriteria & AgeSelection & {
   /** 勾選搜尋的縣市 id（cityConfig）；基隆無逐棟資料，搜尋時跳過並另行提示。 */
   cities: string[];
   /** 單價上限（萬／坪），null＝不限。 */
@@ -99,6 +101,9 @@ export function createDefaultFinderCriteria(): FinderCriteria {
     busMaxM: null,
     facilityDistanceM: 500,
     facilities: [],
+    ...DEFAULT_AGE_RANGE,
+    post921: false,
+    newSeismic: false,
     excludeNimby: false,
     excludeHazard: false,
     includeTempleNimby: false,
@@ -113,7 +118,7 @@ export function validateFinderCriteria(criteria: FinderCriteria): string | null 
   if (criteria.mrtMaxM !== null && !(criteria.mrtMaxM > 0)) return '捷運距離請輸入大於 0 的公尺數。';
   if (criteria.busMaxM !== null && !(criteria.busMaxM > 0)) return '公車距離請輸入大於 0 的公尺數。';
   if (!(criteria.facilityDistanceM > 0)) return '設施距離請輸入大於 0 的公尺數。';
-  return null;
+  return validateAgeRange(criteria);
 }
 
 /**
@@ -129,6 +134,9 @@ export type FinderBuilding = {
   lng: number;
   lat: number;
   address: string;
+  /** 舊的本機搜尋結果可能缺完工年月與屋齡。 */
+  builtYearMonth?: string | null;
+  ageYears?: number | null;
   /** 最近成交單價（萬／坪），latest 缺時取 latestAny；皆無為 null。 */
   unitPrice: number | null;
   /** 最近成交總價（萬），同上。 */
@@ -172,6 +180,8 @@ export function projectFinderBuilding(
     lng: number;
     lat: number;
     address: string;
+    builtYearMonth?: string | null;
+    ageYears?: number | null;
     latest: { unitPriceWan: number; totalPriceWan: number } | null;
     latestAny: { unitPriceWan: number; totalPriceWan: number } | null;
     livability:
@@ -224,6 +234,8 @@ export function projectFinderBuilding(
     lng: input.lng,
     lat: input.lat,
     address: input.address,
+    builtYearMonth: input.builtYearMonth ?? null,
+    ageYears: input.ageYears ?? null,
     unitPrice: priceSource?.unitPriceWan ?? null,
     totalPrice: priceSource?.totalPriceWan ?? null,
     priceIsSpecial: input.latest === null && input.latestAny !== null,
@@ -320,6 +332,14 @@ export function matchesFinderCriteria(
   criteria: FinderCriteria,
   poiIndexes: FinderPoiIndexes,
 ): boolean {
+  return matchFinderBuilding(b, criteria, poiIndexes) === 'match';
+}
+
+function matchFinderBuilding(b: FinderBuilding, criteria: FinderCriteria, poiIndexes: FinderPoiIndexes) {
+  return matchesOtherFinderCriteria(b, criteria, poiIndexes) ? matchBuildingAge(b, criteria) : 'miss';
+}
+
+function matchesOtherFinderCriteria(b: FinderBuilding, criteria: FinderCriteria, poiIndexes: FinderPoiIndexes): boolean {
   if (!b.hasLivability || b.score === null) return false;
   if (criteria.unitPriceMax !== null) {
     if (b.unitPrice === null || b.unitPrice > criteria.unitPriceMax) return false;
@@ -379,13 +399,25 @@ export function topFinderBuildings(
   poiIndexes: FinderPoiIndexes,
   limit = 10,
 ): FinderBuilding[] {
+  return filterFinderBuildings(buildings, criteria, poiIndexes, limit).results;
+}
+
+function filterFinderBuildings(
+  buildings: readonly FinderBuilding[],
+  criteria: FinderCriteria,
+  poiIndexes: FinderPoiIndexes,
+  limit: number,
+) {
   const matched: FinderBuilding[] = [];
+  let excludedUnknownAgeCount = 0;
   for (const b of buildings) {
-    if (matchesFinderCriteria(b, criteria, poiIndexes)) matched.push(b);
+    const match = matchFinderBuilding(b, criteria, poiIndexes);
+    if (match === 'match') matched.push(b);
+    else if (match === 'unknown') excludedUnknownAgeCount += 1;
   }
   const sortKind = criteria.cities.length > 1 ? 'national' : 'local';
   matched.sort((a, b) => compareFinderBuildings(a, b, sortKind));
-  return matched.slice(0, limit);
+  return { results: matched.slice(0, limit), excludedUnknownAgeCount };
 }
 
 export type FinderRelaxStage = {
@@ -455,12 +487,14 @@ export function searchWithRelaxation(
   criteria: FinderCriteria,
   poiIndexes: FinderPoiIndexes,
   limit = 10,
-): { stage: number; results: FinderBuilding[]; relaxedDescription: string; criteria: FinderCriteria } {
+): { stage: number; results: FinderBuilding[]; relaxedDescription: string; criteria: FinderCriteria; excludedUnknownAgeCount: number } {
+  let excludedUnknownAgeCount = 0;
   for (const { stage, criteria: stageCriteria, relaxedDescription } of relaxFinderCriteria(criteria)) {
-    const results = topFinderBuildings(buildings, stageCriteria, poiIndexes, limit);
-    if (results.length > 0) return { stage, results, relaxedDescription, criteria: stageCriteria };
+    const filtered = filterFinderBuildings(buildings, stageCriteria, poiIndexes, limit);
+    excludedUnknownAgeCount = filtered.excludedUnknownAgeCount;
+    if (filtered.results.length > 0) return { stage, ...filtered, relaxedDescription, criteria: stageCriteria };
   }
-  return { stage: -1, results: [], relaxedDescription: '', criteria };
+  return { stage: -1, results: [], relaxedDescription: '', criteria, excludedUnknownAgeCount };
 }
 
 /** 選取理由（一句話）：總分、交通、單價、命中的設施、災害扣分明細。 */

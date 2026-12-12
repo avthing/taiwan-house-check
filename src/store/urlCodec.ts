@@ -18,8 +18,9 @@ import { ALL_BUILDING_CATEGORIES, createDefaultPriceFilter, validatePriceRange }
 import type { PriceFilterBasis, PriceFilterState } from '../priceFilter';
 import { createDefaultNimbyDisplayFilter, NIMBY_SUBCATEGORIES } from '../nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from '../nimbyDisplayFilter';
-import { createDefaultSearchFilter, validateSearchFilter } from '../searchFilter';
+import { validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
+import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
 
 export const URL_CODEC_VERSION = 1;
@@ -190,18 +191,17 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   }
 
   const sf = state.searchFilter;
-  const defaultSf = createDefaultSearchFilter();
-  if (sf.unitMin !== defaultSf.unitMin || sf.unitMax !== defaultSf.unitMax
-    || sf.totalMin !== defaultSf.totalMin || sf.totalMax !== defaultSf.totalMax
-    || sf.minScore !== defaultSf.minScore || sf.post921Only || sf.hasManagementOnly) {
-    if (sf.unitMin !== null) push('sfUnitMin', String(sf.unitMin));
-    if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
-    if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
-    if (sf.totalMax !== null) push('sfTotalMax', String(sf.totalMax));
-    if (sf.minScore !== null) push('sfScore', String(sf.minScore));
-    if (sf.post921Only) push('sf921', '1');
-    if (sf.hasManagementOnly) push('sfMgmt', '1');
-  }
+  if (sf.unitMin !== null) push('sfUnitMin', String(sf.unitMin));
+  if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
+  if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
+  if (sf.totalMax !== null) push('sfTotalMax', String(sf.totalMax));
+  if (sf.minScore !== null) push('sfScore', String(sf.minScore));
+  if (sf.post921Only) push('sf921', '1');
+  if (sf.hasManagementOnly) push('sfMgmt', '1');
+  if (sf.ageMin != null) push('sfAgeMin', String(sf.ageMin));
+  if (sf.ageMax != null) push('sfAgeMax', String(sf.ageMax));
+  if (sf.ageRangeCustom) push('sfAgeCustom', '1');
+  if (sf.newSeismic) push('sfSeis', '1');
 
   // 嫌惡顯示：只在與預設（只看計分項目）不同時編碼；hidden 為空（全部顯示）
   // 時編為空值 nimby=，解碼端視為明確的「全部顯示」，避免分享連結退回預設。
@@ -305,7 +305,8 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   }
 
   const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
-    || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt');
+    || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt')
+    || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis');
   if (hasSf) {
     const { values: sfNums, invalid: sfInvalid } = parseGroupNumbers(
       params,
@@ -323,7 +324,13 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
         totalMin: sfNums.sfTotalMin,
         totalMax: sfNums.sfTotalMax,
         minScore: sfScore.sfScore,
+        ...readAgeSelection({
+          ageMin: parseFiniteNumber(params.get('sfAgeMin'), 0, MAX_AGE_BOUND),
+          ageMax: parseFiniteNumber(params.get('sfAgeMax'), 0, MAX_AGE_BOUND),
+          ageRangeCustom: params.get('sfAgeCustom') === '1',
+        }),
         post921Only: params.get('sf921') === '1',
+        newSeismic: params.get('sfSeis') === '1',
         hasManagementOnly: params.get('sfMgmt') === '1',
       };
       if (validateSearchFilter(filter) === null) out.searchFilter = filter;

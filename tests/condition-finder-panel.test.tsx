@@ -8,6 +8,7 @@ import { ConditionFinderPanel } from '../src/ConditionFinderPanel';
 import { createDefaultFinderCriteria } from '../src/conditionFinder';
 import type { FinderCriteria, FinderResultItem } from '../src/conditionFinder';
 import type { FinderSearchOutcome } from '../src/conditionFinderData';
+import { FINDER_STATE_STORAGE_KEY, readSavedFinderState, saveFinderState } from '../src/conditionFinderData';
 import { CITY_CONFIGS } from '../src/cityConfig';
 
 function setInputValue(input: HTMLInputElement, value: string) {
@@ -59,6 +60,7 @@ function makeOutcome(overrides: Partial<FinderSearchOutcome> = {}): FinderSearch
     stage: 0,
     relaxedDescription: '',
     searchedBuildings: 100,
+    excludedUnknownAgeCount: 0,
     searchedCities: 2,
     keelungNotice: null,
     poiWarnings: [],
@@ -81,6 +83,7 @@ describe('ConditionFinderPanel', () => {
       root.unmount();
     });
     container.remove();
+    window.localStorage.removeItem(FINDER_STATE_STORAGE_KEY);
     vi.restoreAllMocks();
   });
 
@@ -119,11 +122,36 @@ describe('ConditionFinderPanel', () => {
     return btn as HTMLButtonElement;
   }
 
+  it('條件找房 v2 舊狀態載入時補預設並保留舊結果，新條件可再次儲存及還原', () => {
+    const legacyResult = makeResult(1, 'legacy', '大安區', 'taipei', '臺北市', 90);
+    const { ageMin, ageMax, post921, newSeismic, ...oldCriteria } = createDefaultFinderCriteria();
+    const { excludedUnknownAgeCount, ...oldOutcome } = makeOutcome({ results: [legacyResult] });
+    window.localStorage.setItem(FINDER_STATE_STORAGE_KEY, JSON.stringify({
+      criteria: { ...oldCriteria, cities: ['taipei'], unitPriceMax: 80 }, outcome: oldOutcome,
+    }));
+    const restored = readSavedFinderState();
+    expect(restored?.criteria).toMatchObject({ ageMin, ageMax, post921, newSeismic, unitPriceMax: 80 });
+    expect(restored?.outcome).toMatchObject({ results: [legacyResult], excludedUnknownAgeCount });
+    renderPanel({ criteria: restored!.criteria, results: restored!.outcome.results });
+    expect(container.textContent).toContain('屋齡不明');
+
+    const updated = {
+      criteria: { ...restored!.criteria, ageMax: 5, ageRangeCustom: true, post921: true, newSeismic: true },
+      outcome: { ...restored!.outcome, excludedUnknownAgeCount: 1 },
+    };
+    saveFinderState(updated);
+    expect(readSavedFinderState()).toEqual(updated);
+
+    const emptySearch = { ...updated, outcome: { ...updated.outcome, stage: -1, results: [] } };
+    saveFinderState(emptySearch);
+    expect(readSavedFinderState()).toEqual(emptySearch);
+  });
+
   it('表單呈現九市多選、預算、交通、設施與嫌惡排除，基隆標註無逐棟資料', () => {
     renderPanel();
     const checkboxes = container.querySelectorAll('input[type="checkbox"]');
-    // 9 市＋7 設施＋1 嫌惡排除＋1 災害排除
-    expect(checkboxes.length).toBe(18);
+    // 9 市＋7 設施＋2 排除條件＋2 個完工時間條件
+    expect(checkboxes.length).toBe(20);
     expect(container.textContent).toContain('無逐棟資料');
     expect(container.textContent).toContain('建物只是定位用的錨點，非待售物件');
     expect(container.textContent).toContain('排除災害高風險區（天災合計扣 8 分以上）');

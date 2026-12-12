@@ -77,13 +77,15 @@ function renderQuick(overrides: Partial<{
 }
 
 describe('FinderQuick', () => {
-  it('顯示三個核心問題與找地點按鈕', () => {
+  it('顯示四組快捷條件與找地點按鈕，屋齡只提供快選', () => {
     renderQuick();
     expect(container.textContent).toContain('找房快捷');
     expect(container.textContent).toContain('預算多少？');
     expect(container.textContent).toContain('交通要多近？');
     expect(container.textContent).toContain('附近要有什麼？');
-    expect(container.querySelector('button')?.textContent).toContain('找地點');
+    expect(container.textContent).toContain('屋齡想要幾年？');
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent === '找地點')).toBe(true);
+    expect(container.querySelector('[aria-label="屋齡範圍（年）"]')).toBeNull();
   });
 
   it('縣市未勾時搜尋預設搜全部九市，並同步回 criteria', () => {

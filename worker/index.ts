@@ -35,6 +35,7 @@ export const MAP_URL_PARAMS: readonly string[] = [
   'v', 'city', 'mode', 'c', 'layers', 'fill', 'pm', 'op', 'sc',
   'pfBasis', 'pfMin', 'pfMax', 'pfCats',
   'sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfScore', 'sf921', 'sfMgmt',
+  'sfAgeMin', 'sfAgeMax', 'sfAgeCustom', 'sfSeis',
   'nimby', 'temple', 'national',
 ];
 

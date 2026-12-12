@@ -40,6 +40,10 @@
   gap: 0.9rem;
 }
 
+:global([data-novice-advanced]) .searchFilterPaneBody {
+  overflow-y: visible;
+}
+
 .searchFilterFieldset {
   border: 0;
   margin: 0;
@@ -162,6 +166,12 @@
   padding: 0.7rem 0.85rem;
   border-top: 1px solid var(--line);
   background: var(--surface-muted);
+}
+
+:global([data-novice-advanced]) .searchFilterPaneFooter {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
 }
 
 .searchFilterCount {

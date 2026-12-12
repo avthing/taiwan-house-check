@@ -172,4 +172,14 @@ describe('搜尋與篩選面板篩選邏輯', () => {
     expect(loaded.post921Only).toBe(true);
     expect(isSearchFilterActive(loaded)).toBe(true);
   });
+
+  it('探索舊存檔保留 921 條件，補上屋齡與耐震預設，並可儲存新條件', () => {
+    let raw = JSON.stringify({ post921Only: true, minScore: 60 });
+    const storage = { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value; } };
+    const restored = loadSearchFilterFromStorage(storage);
+    expect(restored).toEqual({ ...createDefaultSearchFilter(), minScore: 60, post921Only: true });
+    const updated = { ...restored, ageMax: 5, ageRangeCustom: true, newSeismic: true };
+    saveSearchFilterToStorage(updated, storage);
+    expect(loadSearchFilterFromStorage(storage)).toEqual(updated);
+  });
 });
