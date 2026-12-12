@@ -311,6 +311,7 @@ export function IntroPage() {
                 OpenStreetMap（轉運站與生活機能點位，ODbL）、TDX 運輸資料。
                 每個圖層的說明裡都有用途、覆蓋範圍與限制。
               </p>
+              <a className={styles.sourcesLink} href="/sources">看完整來源</a>
             </article>
             <article className={styles.card} data-reveal>
               <h3 className={styles.cardTitle}>已知限制</h3>
@@ -341,6 +342,7 @@ export function IntroPage() {
 
       <footer className={styles.footer}>
         <span>台灣買房環境查詢地圖</span>
+        <a className={styles.sourcesLink} href="/sources">資料來源</a>
         <span className={styles.footerNote}>
           環境參考分數不含價格資訊；發現資料有誤，地圖頁有回饋按鈕。
         </span>

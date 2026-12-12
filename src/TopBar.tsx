@@ -88,6 +88,9 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, o
       >
         介紹
       </a>
+      <a className={styles.introLink} href="/sources">
+        資料來源
+      </a>
       <button
         type="button"
         className={styles.guideBtn}
