@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import styles from './SettingsPanel.module.css';
 import { ScoringGuide } from './ScoringGuide';
 import { DEFAULT_LIVABILITY_WEIGHTS } from './livabilityScore';
@@ -44,17 +45,9 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
+  useEscapeLayer(escapePriority.settings, open, onClose);
   useEffect(() => {
-    if (!open) return;
-    closeBtnRef.current?.focus();
-    function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
-        ev.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    if (open) closeBtnRef.current?.focus();
   }, [open, onClose]);
 
   if (!open) return null;

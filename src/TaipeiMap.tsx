@@ -7,6 +7,7 @@ import shellStyles from './AppShell.module.css';
 import { ActiveFilterBar } from './ActiveFilterBar';
 import { AddressSearch } from './AddressSearch';
 import type { SearchCandidate } from './addressNormalize';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import { getBuildingSpriteId, registerBuildingIconsOnMap } from './buildingIconSprites';
 import { applyBuildingMarkerTierStyle, createBuildingPricePillElement, updateBuildingMarkerLabel, updateBuildingMarkerTooltipScore } from './BuildingMarker';
 import { BuildingPriceDetail } from './BuildingPriceDetail';
@@ -314,6 +315,7 @@ export function TaipeiMap() {
   const [locationModeArmed, setLocationModeArmed] = useState(false);
   /** 目前位置評分點（null＝未評分）。 */
   const [locationPoint, setLocationPoint] = useState<LocationScorePoint | null>(null);
+  const hasLocationPoint = locationPoint !== null;
   const [locationDistrict, setLocationDistrict] = useState<string | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationScoreStatus>('loading');
   const [locationScore, setLocationScore] = useState<BuildingLivabilityScore | null>(null);
@@ -1009,10 +1011,10 @@ export function TaipeiMap() {
       pricePointsStore.setBuilding(f.properties.id, f.properties);
     }
 
-    // 專注模式：建物圖層只保留被選中的那一棟（即使被價格篩選排除也要顯示），
-    // 其他圖層（POI 等）完全不受影響。
+    // 專注模式：選建物只留該棟（即使被價格篩選排除），位置評分則隱藏實價點。
     const focusId = focusBuildingIdRef.current;
-    let effectiveFeatures = filteredFeatures;
+    const hidePricePoints = hasLocationPoint && !focusId;
+    let effectiveFeatures = hidePricePoints ? [] : filteredFeatures;
     if (focusId) {
       const focusFeature = filteredFeatures.find((f) => f.properties.id === focusId)
         ?? rawInIntersecting.find((f) => f.properties.id === focusId);
@@ -1144,7 +1146,7 @@ export function TaipeiMap() {
         } else {
           (instance.getSource('src-price-points-cluster') as GeoJSONSource).setData(clusterGeoJson);
         }
-        setClustersVisibility(true);
+        setClustersVisibility(!hidePricePoints);
       }
 
       const renderedClusters = typeof instance.queryRenderedFeatures === 'function' && instance.getLayer('overlay-price-points-clusters')
@@ -1272,7 +1274,7 @@ export function TaipeiMap() {
       } else {
         (instance.getSource('src-price-points-icons') as GeoJSONSource).setData(iconGeoJson);
       }
-      setIconsVisibility(true);
+      setIconsVisibility(!hidePricePoints);
       // 專注模式：被選建物改以放大高亮圖示呈現（沿用 hover 高亮圖層的 1.32 倍圖示）
       if (focusId && typeof instance.setFilter === 'function' && instance.getLayer('overlay-price-points-icon-hover')) {
         instance.setFilter('overlay-price-points-icon-hover', ['==', ['get', 'buildingId'], focusId]);
@@ -1374,7 +1376,7 @@ export function TaipeiMap() {
       loadedBytes,
       filterRecomputeMs,
     });
-  }, [clearBuildingMarkers, ensureDistrictPointsLoaded]);
+  }, [clearBuildingMarkers, ensureDistrictPointsLoaded, hasLocationPoint]);
 
   const syncPricePointsViewportRef = useRef(syncPricePointsViewport);
   syncPricePointsViewportRef.current = syncPricePointsViewport;
@@ -1766,15 +1768,8 @@ export function TaipeiMap() {
     }
   }, [selectedBuilding]);
 
-  // 位置評分模式啟用但尚未選點時，Esc 直接退出模式（有評分點時由面板自己的 Esc 處理）。
-  useEffect(() => {
-    if (!locationModeArmed || locationPoint) return;
-    function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') setLocationModeArmed(false);
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [locationModeArmed, locationPoint]);
+  // 尚未選點時由模式本身接管，選點後同一層交給位置評分面板。
+  useEscapeLayer(escapePriority.inspector, locationModeArmed && !locationPoint, () => setLocationModeArmed(false));
 
   // 位置評分主流程：涵蓋檢查（行政區界）→ 組裝該城市量測資料（快取）→ 即時量測評分 → 圈內設施統計。
   useEffect(() => {

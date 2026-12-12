@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import type { PoiRadiusSummary } from './focusMode';
 import type { BuildingLivabilityScore, LivabilityWeights } from './livabilityScore';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
@@ -48,17 +49,7 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = usePanelEntrance(point ? `${point.lng},${point.lat}` : undefined);
 
-  useEffect(() => {
-    if (!point) return;
-    function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
-        ev.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [point, onClose]);
+  useEscapeLayer(escapePriority.inspector, Boolean(point), onClose);
 
   useEffect(() => {
     if (point) {

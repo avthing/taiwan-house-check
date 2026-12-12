@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import styles from './VerdictCard.module.css';
 import { ScoreNumber } from './motion/ScoreNumber';
 import { usePanelEntrance } from './motion/usePanelEntrance';
@@ -103,6 +104,7 @@ export type VerdictCardProps = {
 export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, cityId, showNationalScore = false, onClose, children }: VerdictCardProps) {
   const panelRef = usePanelEntrance(building.id);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  useEscapeLayer(escapePriority.inspector, true, onClose);
   const score: BuildingLivabilityScore | null = building.livability ?? null;
   const weights = weightsProp ?? score?.weights;
   const view = useMemo(

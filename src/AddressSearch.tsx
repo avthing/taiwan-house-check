@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import styles from './AddressSearch.module.css';
 import {
   deriveDistrictsFromRoads,
@@ -41,6 +42,17 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const suppressNextSearchRef = useRef(false);
+
+  useEscapeLayer(
+    escapePriority.addressSearch,
+    open || Boolean(query),
+    () => {
+      setOpen(false);
+      // 保留搜尋框聚焦時原有的清除行為，由同一層級控制清除時機。
+      if (document.activeElement === inputRef.current) setQuery('');
+    },
+    () => open || document.activeElement === inputRef.current,
+  );
 
   // 載入當版 roads.json（只從同源靜態資產讀取，不呼叫任何外部服務）
   useEffect(() => {
@@ -182,10 +194,6 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Escape') {
-      setOpen(false);
-      return;
-    }
     if (!open || candidates.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
