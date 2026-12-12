@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import styles from './VerdictCard.module.css';
+import poiStyles from './PoiRadiusChart.module.css';
 import { ScoreNumber } from './motion/ScoreNumber';
 import { usePanelEntrance } from './motion/usePanelEntrance';
 import {
@@ -138,7 +139,7 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
   }
 
   return (
-    <section ref={panelRef} className={styles.verdictCard} aria-label={`${building.address} 結論`}>
+    <section ref={panelRef} className={`${styles.verdictCard} ${poiStyles.verdictScroll}`} aria-label={`${building.address} 結論`}>
       <header className={styles.verdictHeader}>
         <h2 className={styles.verdictAddress}>{building.address}</h2>
         <button type="button" className={styles.verdictClose} aria-label="關閉結論卡" onClick={onClose}>
@@ -203,7 +204,7 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
       </button>
       {detailsOpen && (
         <div className={`${styles.verdictDetails} disclosure-enter`}>
-          <div>{children}</div>
+          <div style={{ minWidth: 0 }}>{children}</div>
         </div>
       )}
     </section>
