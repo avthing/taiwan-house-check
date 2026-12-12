@@ -18,6 +18,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         intro: resolve(__dirname, 'intro.html'),
+        sources: resolve(__dirname, 'sources.html'),
       },
     },
   },

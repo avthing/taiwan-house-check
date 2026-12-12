@@ -83,7 +83,7 @@ export function createWorker(reference: unknown) {
   // /map 為地圖乾淨路徑，/intro 為介紹頁乾淨路徑。
   // HTML 一律向 ASSETS 取既有建置檔（地圖取 '/' 的 index、介紹取 intro.html），
   // 不經 free-quota 檢核（那是圖資閘門，頁面本身照常提供）。
-  async function servePage(c: Context<{ Bindings: Bindings }>, assetPath: '/' | '/intro.html') {
+  async function servePage(c: Context<{ Bindings: Bindings }>, assetPath: '/' | '/intro.html' | '/sources.html') {
     const assets = c.env?.ASSETS;
     if (!assets) return c.notFound();
     return assets.fetch(new Request(`https://assets.local${assetPath}`, { method: c.req.method }));
@@ -93,6 +93,7 @@ export function createWorker(reference: unknown) {
     servePage(c, hasMapUrlParams(new URL(c.req.url).searchParams) ? '/' : '/intro.html'));
   app.on(['GET', 'HEAD'], ['/map', '/map/'], (c) => servePage(c, '/'));
   app.on(['GET', 'HEAD'], ['/intro', '/intro/'], (c) => servePage(c, '/intro.html'));
+  app.on(['GET', 'HEAD'], ['/sources', '/sources/'], (c) => servePage(c, '/sources.html'));
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');
