@@ -1,0 +1,290 @@
+.verdictScroll {
+  overflow-y: auto;
+}
+
+/* 結論卡展開後可在既有檢視欄高度內捲動，手機沿用底部面板上限。 */
+:global(aside):has(> .verdictScroll) {
+  max-height: inherit;
+}
+
+.root {
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.disclosure > summary {
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-weight: 700;
+  list-style-position: inside;
+}
+
+.disclosure > summary:hover {
+  background: var(--surface-muted);
+}
+
+.disclosure > summary:active {
+  background: var(--surface-selected);
+}
+
+.disclosure > summary:focus-visible,
+.scale button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 var(--space-1) var(--focus-ring);
+}
+
+.disclosure[open] > summary {
+  margin-block-end: var(--space-3);
+}
+
+.chart {
+  --ring-color: var(--color-brand);
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* 風格 A 的全域 accent 是靛藍，需留意類就地使用既有陶紅色。 */
+.caution {
+  --accent: var(--status-danger);
+  --ring-color: var(--accent);
+}
+
+.chart h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-md);
+}
+
+.groupTitle,
+.note,
+.legend,
+.scale {
+  color: var(--text-muted);
+}
+
+.note,
+.positive {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.missing {
+  margin-block-start: var(--space-3);
+}
+
+.legend,
+.legend > span,
+.scale,
+.absent ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legend > span {
+  gap: var(--space-1);
+}
+
+.legend,
+.scale {
+  font-size: var(--font-size-sm);
+}
+
+.cautionSwatches {
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.swatch {
+  display: inline-block;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-sm);
+}
+
+.cautionSwatches .swatch {
+  width: var(--space-2);
+  border-radius: 0;
+}
+
+.scale button {
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: var(--surface-panel);
+  font: inherit;
+  cursor: pointer;
+}
+
+.scale button:hover,
+.scale button:active,
+.scale button[aria-pressed='true'] {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  background: var(--surface-selected);
+}
+
+.scale button[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.rows,
+.chips,
+.absent ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rows,
+.row {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.rows {
+  gap: var(--space-2);
+}
+
+.rowTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.rowName {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.counts {
+  flex-shrink: 0;
+  font: var(--font-size-sm) var(--font-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  inline-size: 0;
+  block-size: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bar {
+  display: flex;
+  height: var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunk);
+}
+
+.segment {
+  width: var(--segment-width);
+}
+
+.swatch[data-ring='0'],
+.segment[data-ring='0'] {
+  background: var(--ring-color);
+}
+
+.swatch[data-ring='1'],
+.segment[data-ring='1'] {
+  background: color-mix(in srgb, var(--ring-color) 60%, var(--surface-panel));
+}
+
+.swatch[data-ring='2'],
+.segment[data-ring='2'] {
+  background: color-mix(in srgb, var(--ring-color) 25%, var(--surface-panel));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .segment {
+    transition: width var(--duration-enter) var(--ease-out);
+  }
+
+  @starting-style {
+    .segment {
+      width: 0;
+    }
+  }
+}
+
+.lead,
+.absent,
+.cautionBlock {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+}
+
+.lead {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  background: var(--surface-selected);
+  font-size: var(--font-size-sm);
+}
+
+.lead strong {
+  color: var(--color-brand);
+  font-size: var(--font-size-body);
+}
+
+.chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.chips li {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.chips strong {
+  color: var(--color-brand);
+  font-family: var(--font-num);
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+}
+
+.absent li {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-panel);
+}
+
+.absent p {
+  margin-block-start: var(--space-2);
+}
+
+.cautionBlock {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-panel));
+}
+
+.caution h3 {
+  color: var(--accent);
+}
+
+.positive {
+  color: var(--status-good);
+}

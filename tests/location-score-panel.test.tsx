@@ -65,7 +65,7 @@ describe('位置環境評分面板（LocationScorePanel）', () => {
     expect(panel!.textContent).not.toContain('總價');
   });
 
-  it('最近設施表：新手模式不顯示，專家模式預設收合', async () => {
+  it('周邊設施：新手模式顯示速覽，專家模式預設收合', async () => {
     const score = buildLivabilityScore(sampleMeasurements(), {});
     const poiSummary = [
       { layerId: 'poi-schools', title: '學校', counts: [2, 5, 9] },
@@ -85,7 +85,10 @@ describe('位置環境評分面板（LocationScorePanel）', () => {
       );
     });
     expect(host.querySelector('[data-location-score-panel="true"]')).toBeTruthy();
-    expect(host.textContent).not.toContain('周邊設施（直線距離）');
+    const overview = host.querySelector('details');
+    expect(overview?.querySelector('summary')?.textContent).toBe('周邊設施新手速覽');
+    expect(overview?.textContent).toContain('2 類生活設施中，2 類 500 公尺內就有，0 類要走遠一點');
+    expect(overview?.querySelector('[role="img"]')).toBeNull();
 
     await act(async () => {
       root.render(
