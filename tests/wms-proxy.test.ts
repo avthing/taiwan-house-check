@@ -3,11 +3,13 @@ import { createWorker } from '../worker';
 import {
   GSMMA_ALLOWED_LAYERS,
   GSMMA_WMS_UPSTREAM,
+  WMS_BLANK_CACHE_TTL_SECONDS,
   WMS_CACHE_TTL_SECONDS,
   buildValidatedGsmmaUrl,
   proxyGsmmaWms,
 } from '../worker/wms-proxy';
 import type { WmsCacheStore } from '../worker/wms-proxy';
+import { blankPng, contentPng, makePng } from './fixtures/png';
 
 function validQuery(overrides: Record<string, string> = {}) {
   const params = new URLSearchParams({
@@ -141,5 +143,39 @@ describe('地調所 WMS 代理安全與座標轉換（3.2）', () => {
     expect(second.headers.get('X-Wms-Cache')).toBe('HIT');
     expect(new Uint8Array(await second.arrayBuffer())).toEqual(pngBytes);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('圖磚快取 TTL：全透明圖磚短快取，避免上游恢復後長時間吐空白圖', () => {
+  function memoryCache(): WmsCacheStore {
+    const store = new Map<string, Response>();
+    return {
+      async match(request) { return store.get(request.url)?.clone(); },
+      async put(request, response) { store.set(request.url, response.clone()); },
+    };
+  }
+  const png = (bytes: Uint8Array) => new Response(bytes as BodyInit, { status: 200, headers: { 'Content-Type': 'image/png' } });
+
+  it('全透明圖磚：寫入與命中都只有短 TTL（600 秒）', async () => {
+    const cache = memoryCache();
+    const fetcher = vi.fn(async () => png(blankPng()));
+    const first = await proxyGsmmaWms(validQuery(), fetcher, cache);
+    expect(first.headers.get('Cache-Control')).toBe(`public, max-age=${WMS_BLANK_CACHE_TTL_SECONDS}`);
+    const second = await proxyGsmmaWms(validQuery(), fetcher, cache);
+    expect(second.headers.get('X-Wms-Cache')).toBe('HIT');
+    expect(second.headers.get('Cache-Control')).toBe(`public, max-age=${WMS_BLANK_CACHE_TTL_SECONDS}`);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('有內容的小圖磚：維持 24 小時', async () => {
+    const res = await proxyGsmmaWms(validQuery(), vi.fn(async () => png(contentPng())), memoryCache());
+    expect(res.headers.get('Cache-Control')).toBe(`public, max-age=${WMS_CACHE_TTL_SECONDS}`);
+  });
+
+  it('超過 4KB 的圖磚不解碼，直接 24 小時', async () => {
+    const big = makePng(256, 256, (x, y) => [(x * 7) % 256, (y * 13) % 256, (x + y) % 256, 255]);
+    expect(big.length).toBeGreaterThan(4096);
+    const res = await proxyGsmmaWms(validQuery(), vi.fn(async () => png(big)), memoryCache());
+    expect(res.headers.get('Cache-Control')).toBe(`public, max-age=${WMS_CACHE_TTL_SECONDS}`);
   });
 });
