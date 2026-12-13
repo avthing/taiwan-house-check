@@ -14,6 +14,8 @@
 
 ## [未發布]
 
+## [0.7.1] - 2026-12-13
+
 ### 文件
 
 - 校正資料來源文件：臺北以外八市的淹水潛勢早已上線，文件原寫「尚未取得」；補上桃園捷運出入口數量，並如實註明臺南、桃園門牌資料集的 data.gov.tw 編號仍未查到（#44）。
@@ -152,7 +154,8 @@
 
 - 臺北底圖授權與裁切實測、地圖骨架驗收報告、資料來源調查。
 
-[未發布]: https://github.com/avthing/taiwan-house-check/compare/v0.7.0...develop
+[未發布]: https://github.com/avthing/taiwan-house-check/compare/v0.7.1...develop
+[0.7.1]: https://github.com/avthing/taiwan-house-check/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/avthing/taiwan-house-check/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/avthing/taiwan-house-check/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/avthing/taiwan-house-check/compare/v0.4.0...v0.5.0
