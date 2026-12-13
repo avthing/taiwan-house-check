@@ -4,8 +4,8 @@ import { createDefaultFinderCriteria } from '../src/conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
 import { createDefaultPriceFilter } from '../src/priceFilter';
 import { createDefaultSearchFilter } from '../src/searchFilter';
-import { distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
-import { createFilterReporter, exploreFilterKey, serializeExploreFilters, serializeFinderFilters } from '../src/analytics/filters';
+import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
+import { createFilterReporter, exploreFilterKey, finderFilterKey, serializeExploreFilters, serializeFinderFilters } from '../src/analytics/filters';
 
 const defaultExplore = () => ({
   priceFilter: createDefaultPriceFilter(),
@@ -36,6 +36,11 @@ describe('篩選分級', () => {
     '距離 %s → %s', (input, expected) => expect(distanceBand(input)).toBe(expected),
   );
 
+  it.each([[5, '<=5'], [5.1, '<=10'], [10, '<=10'], [20, '<=20'], [30, '<=30'], [30.1, '>30'],
+    [0, '<=5'], [-1, undefined], [NaN, undefined], [Infinity, undefined], [null, undefined]] as const)(
+    '屋齡 %s → %s', (input, expected) => expect(ageBand(input)).toBe(expected),
+  );
+
   it('評分以 10 分為一格且清單穩定排序', () => {
     expect(scoreBand(86)).toBe('80-90');
     expect(sortedList(['school', 'park', 'park', 'clinic'])).toBe('clinic,park,school');
@@ -45,7 +50,41 @@ describe('篩選分級', () => {
 describe('只序列化分級與白名單條件', () => {
   it('探查頁既有預設與找房預設不產生事件', () => {
     expect(serializeExploreFilters(defaultExplore())).toBeNull();
+    expect(serializeFinderFilters(defaultFinder(), 'finder')).toBeNull();
     expect(serializeFinderFilters(defaultFinder(), 'quick')).toBeNull();
+  });
+
+  it('探索傳送屋齡級距與新耐震條件，沿用 post921Only', () => {
+    const filters = defaultExplore();
+    Object.assign(filters.searchFilter, { ageMin: 5.1, ageMax: 30.1, post921Only: true, newSeismic: true });
+    expect(serializeExploreFilters(filters)).toStrictEqual({
+      surface: 'explore', ageMin: '<=10', ageMax: '>30', post921Only: true, newSeismic: true,
+    });
+  });
+
+  it.each(['finder', 'quick'] as const)('%s 傳送屋齡級距與 921 後完工、新耐震條件', (surface) => {
+    const criteria = { ...defaultFinder(), ageMin: 3.5, ageMax: 18.2, post921: true, newSeismic: true };
+    expect(serializeFinderFilters(criteria, surface)).toStrictEqual({
+      surface, ageMin: '<=5', ageMax: '<=20', post921: true, newSeismic: true,
+    });
+  });
+
+  it('略過預設與無效的屋齡條件，保留有效的零年屋齡', () => {
+    const explore = defaultExplore();
+    Object.assign(explore.searchFilter, { ageMin: -1, unitMax: 65 });
+    expect(serializeExploreFilters(explore)).toStrictEqual({ surface: 'explore', unitMax: '60-70' });
+    const finder = { ...defaultFinder(), ageMin: 0, ageMax: NaN };
+    expect(serializeFinderFilters(finder, 'finder')).toStrictEqual({ surface: 'finder', ageMin: '<=5' });
+    expect(serializeFinderFilters({ ...finder, ageMin: null }, 'finder')).toBeNull();
+  });
+
+  it.each(['ageMin', 'ageMax'] as const)('探索與找房的 %s 在同級距內改動也會改變比較鍵', (field) => {
+    const explore = defaultExplore();
+    const firstExplore = { ...explore, searchFilter: { ...explore.searchFilter, [field]: 6 } };
+    const nextExplore = { ...explore, searchFilter: { ...explore.searchFilter, [field]: 7 } };
+    expect(exploreFilterKey(firstExplore)).not.toBe(exploreFilterKey(nextExplore));
+    const finder = defaultFinder();
+    expect(finderFilterKey({ ...finder, [field]: 6 })).not.toBe(finderFilterKey({ ...finder, [field]: 7 }));
   });
 
   it('整合三種 store 條件、不上傳精確數值與其他資料', () => {

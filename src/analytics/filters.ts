@@ -3,7 +3,7 @@ import type { FinderCriteria } from '../conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../nimbyDisplayFilter';
 import { isCategoryFilterActive, isPriceRangeActive } from '../priceFilter';
 import type { MapStoreState } from '../store/mapStore';
-import { distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
+import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
 import type { ExploreFilterEvent, FinderFilterEvent, FilterEvent } from './events';
 
 export type ExploreFilters = Pick<MapStoreState, 'priceFilter' | 'searchFilter' | 'nimbyDisplayFilter'>;
@@ -13,13 +13,18 @@ const allCities = sortedList(CITY_CONFIGS.map(({ id }) => id));
 
 export function serializeExploreFilters({ priceFilter, searchFilter, nimbyDisplayFilter }: ExploreFilters): ExploreFilterEvent | null {
   const props: ExploreFilterEvent = { surface: 'explore' };
-  const { totalMin, totalMax, unitMin, unitMax, minScore, post921Only, hasManagementOnly } = searchFilter;
+  const { totalMin, totalMax, unitMin, unitMax, minScore, ageMin, ageMax, post921Only, newSeismic, hasManagementOnly } = searchFilter;
   if (totalMin !== null) props.totalMin = totalPriceBand(totalMin);
   if (totalMax !== null) props.totalMax = totalPriceBand(totalMax);
   if (unitMin !== null) props.unitMin = unitPriceBand(unitMin);
   if (unitMax !== null) props.unitMax = unitPriceBand(unitMax);
   if (minScore !== null) props.score = scoreBand(minScore);
+  const minAgeBand = ageBand(ageMin);
+  const maxAgeBand = ageBand(ageMax);
+  if (minAgeBand !== undefined) props.ageMin = minAgeBand;
+  if (maxAgeBand !== undefined) props.ageMax = maxAgeBand;
   if (post921Only) props.post921Only = post921Only;
+  if (newSeismic) props.newSeismic = newSeismic;
   if (hasManagementOnly) props.hasManagementOnly = hasManagementOnly;
 
   if (isPriceRangeActive(priceFilter)) {
@@ -44,6 +49,12 @@ export function serializeFinderFilters(
   if (cities !== allCities) props.cities = cities;
   if (criteria.totalPriceMax !== null) props.totalMax = totalPriceBand(criteria.totalPriceMax);
   if (criteria.unitPriceMax !== null) props.unitMax = unitPriceBand(criteria.unitPriceMax);
+  const minAgeBand = ageBand(criteria.ageMin);
+  const maxAgeBand = ageBand(criteria.ageMax);
+  if (minAgeBand !== undefined) props.ageMin = minAgeBand;
+  if (maxAgeBand !== undefined) props.ageMax = maxAgeBand;
+  if (criteria.post921) props.post921 = criteria.post921;
+  if (criteria.newSeismic) props.newSeismic = criteria.newSeismic;
   if (criteria.mrtMaxM !== null) props.mrt = distanceBand(criteria.mrtMaxM);
   if (criteria.busMaxM !== null) props.bus = distanceBand(criteria.busMaxM);
   if (criteria.facilityDistanceM !== 500 || criteria.facilities.length > 0) {
@@ -56,7 +67,7 @@ export function serializeFinderFilters(
   return Object.values(props).some((value, i) => i > 0 && value !== undefined) ? props : null;
 }
 
-// 這些比較鍵只留在瀏覽器的記憶體。不同的原始數值落在同一級距時，仍重新計時。
+// 比較鍵保留完整條件，只留在瀏覽器記憶體。屋齡等原始數值即使落在同一級距，仍重新計時。
 export function exploreFilterKey({ priceFilter, searchFilter, nimbyDisplayFilter }: ExploreFilters): string {
   const { basis, minPrice, maxPrice, categories } = priceFilter;
   return JSON.stringify([

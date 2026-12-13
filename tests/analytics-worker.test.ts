@@ -23,6 +23,10 @@ describe('POST /api/e', () => {
     { id, name: 'filter_apply', props: { surface: 'explore', totalMax: 1589 } },
     { id, name: 'filter_apply', props: { surface: 'explore', unitMax: '43-51' } },
     { id, name: 'filter_apply', props: { surface: 'explore', priceBasis: 'unit', priceMin: '1500-2000' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', address: '某個地址' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', post921: true } },
+    { id, name: 'filter_apply', props: { surface: 'finder', ageMax: '12' } },
+    { id, name: 'filter_apply', props: { surface: 'quick', newSeismic: 'true' } },
     { id, name: 'filter_apply', props: { surface: 'finder', facilities: 'school,park' } },
     { id, name: 'filter_apply', props: { surface: 'quick', facilities: 'place' } },
     { id, name: 'building_open', props: { city: 'taipei', district: '幸福區', category: 'other' } },
@@ -96,7 +100,7 @@ describe('POST /api/e', () => {
     expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
       indexes: [id],
       blobs: ['layer_toggle', '', '', '', '', 'local', 'TW', '', 'poi-parks', '', '', '', '', '', '', '', '', '', '', ''],
-      doubles: [0, 0, 0, -1, -1, -1, -1, -1, -1],
+      doubles: [0, 0, 0, -1, -1, -1, -1, -1, -1, -1],
     });
   });
 
@@ -115,7 +119,35 @@ describe('POST /api/e', () => {
     expect(writeDataPoint.mock.calls[1][0].blobs.slice(10)).toEqual(
       ['quick', '', '', '', '40-50', '<=500', '', '', 'park,school', '{"cities":"taichung,tainan"}'],
     );
+    expect(writeDataPoint.mock.calls[1][0].doubles[4]).toBe(-1);
     expect(writeDataPoint.mock.calls[1][0].doubles[7]).toBe(1);
+    expect(writeDataPoint.mock.calls[1][0].doubles[9]).toBe(-1);
+  });
+
+  it.each([
+    {
+      props: { surface: 'explore', score: '80-90', ageMin: '<=5', ageMax: '<=30', post921Only: true, newSeismic: false },
+      blob20: '{"score":"80-90","ageMin":"<=5","ageMax":"<=30"}', double5: 1, double10: 0,
+    },
+    {
+      props: { surface: 'finder', cities: 'taipei', ageMin: '<=10', ageMax: '>30', post921: true, newSeismic: true },
+      blob20: '{"cities":"taipei","ageMin":"<=10","ageMax":">30"}', double5: 1, double10: 1,
+    },
+    {
+      props: { surface: 'quick', ageMax: '<=20', post921: false },
+      blob20: '{"ageMax":"<=20"}', double5: 0, double10: -1,
+    },
+  ])('$props.surface 將屋齡、921 後完工及新耐震條件寫入指定位置', async ({ props, blob20, double5, double10 }) => {
+    const writeDataPoint = vi.fn();
+    const response = await post({ id, name: 'filter_apply', props }, { EVENTS: { writeDataPoint } });
+    expect(response.status).toBe(204);
+    expect(writeDataPoint).toHaveBeenCalledTimes(1);
+    const [{ blobs, doubles }] = writeDataPoint.mock.calls[0];
+    expect(blobs).toHaveLength(20);
+    expect(blobs[19]).toBe(blob20);
+    expect(doubles).toHaveLength(10);
+    expect(doubles[4]).toBe(double5);
+    expect(doubles[9]).toBe(double10);
   });
 
   it('沒有 binding 時仍成功回傳 204', async () => {
