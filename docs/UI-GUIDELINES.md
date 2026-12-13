@@ -25,7 +25,7 @@
 **【拍板】** 2026-12-11 選定。沿用 `/intro` 的靛藍＋陶紅＋暖紙白，圓角與陰影柔和、字級偏大。地圖頁與 `/intro` 必須看起來是同一個產品。
 
 - **一律用 token，不要新增寫死的數值。** token 集中在 `src/styles/tokens.css`，風格 A 的值在 `[data-theme="survey-a"]` 區塊（整個 App 外殼已套用）。
-- 色彩用語意 token：品牌 `--color-brand`、強調（陶紅）`--accent`、面板底 `--surface-panel`、選取底 `--surface-selected`、邊框 `--border-subtle`、次要字 `--text-muted`、焦點 `--focus-ring`、狀態 `--status-good`／`--status-warning`／`--status-danger`。
+- 色彩用語意 token：品牌 `--color-brand`、強調（靛藍）`--accent`、危險與需留意（陶紅）`--status-danger`、面板底 `--surface-panel`、選取底 `--surface-selected`、邊框 `--border-subtle`、次要字 `--text-muted`、焦點 `--focus-ring`、狀態 `--status-good`／`--status-warning`／`--status-danger`。
 - 字級用 `--font-size-*`：內文 16px、控制項與頁籤 14px、次要資訊 13px、面板標題 20px、摘要總分 44px。**頁面上任何文字不得小於 12px。** 數字一律等寬（`tabular-nums`，沿用 `--font-num`）。
 - 尺寸：頂欄高度用 `--topbar-height`，控制項用 `--control-height`，主要按鈕用 `--primary-control-height`。
 - 圓角用 `--radius-*`、陰影用 `--shadow-*`。**固定欄（左工作區、右檢視面板）保持平面，不加陰影**；浮動工具、hover 卡片與彈窗才用陰影。
@@ -109,7 +109,7 @@
 - **【拍板】新手用「新手速覽」、專家用「分段長條」，熱度表不上線。**
 - 數字是**累計值**（500m 內包含在 1000m 內）。分段長條以深、中、淺三段表示 0–500、500–1000、1000–1500 公尺。
 - 長條預設以各列自己的 1500m 數量為滿格（**至少 5 格**，避免 1～2 個看起來像很多），並提供切換為統一尺度；**數字永遠並列顯示**，不靠長度猜。
-- **「0」的語意依類別而定：** 沒有火車站是缺點，沒有嫌惡設施是好事。嫌惡設施與加油站歸「需留意」一組，用 `--accent` 色系；0 時顯示「500m 內沒有」的正向提示。
+- **「0」的語意依類別而定：** 沒有火車站是缺點，沒有嫌惡設施是好事。嫌惡設施與加油站歸「需留意」一組，用陶紅（`--status-danger`）色系；0 時顯示「500m 內沒有」的正向提示。
 - **不要自己發明好壞門檻。** 若要加「多／普通／少」評語，必須先用全市資料算出分位數並讓 Barry 確認。
 - 新手速覽只講 500 公尺內有什麼、**沒有什麼**（並補「擴大到 1500m 有哪些」）、與需要留意的項目。
 - 設計草稿在 repo 外的 `taiwan-house-check-ui-preview/poi-chart-preview.html`；若遺失，以本節為準。
