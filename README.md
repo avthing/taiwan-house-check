@@ -26,7 +26,7 @@
 | 自然災害扣分（上限 −20） | 依最嚴重淹水情境扣 8–16，並依深度加扣最多 4；**液化不計分**；未取得淹水資料的城市不計淹水扣分 |
 | 嫌惡設施扣分（上限 −15） | 標準組 ≤100 m −15、≤300 m −8、≤500 m −3；高壓電塔輕級距 ≤100 m −8、≤300 m −4、≤500 m −1；兩組相加後上限 −15。機場與矯正機關僅呈現、不計分 |
 
-沒有資料的面向不計分，其餘面向自動重新正規化，不以 0 分硬算。分數是參考值，不是買賣建議。完整規則與門檻校正過程見 [`src/livabilityScore.ts`](src/livabilityScore.ts) 與 [`docs/spectra/changes/livability-categories-score/design.md`](docs/spectra/changes/livability-categories-score/design.md)。
+沒有資料的面向不計分，其餘面向自動重新正規化，不以 0 分硬算。分數是參考值，不是買賣建議。完整規則與門檻校正過程見 [`src/livabilityScore.ts`](src/livabilityScore.ts) 。
 
 ## 九市資料覆蓋
 
@@ -155,7 +155,6 @@ React、TypeScript、Vite、MapLibre GL JS，後端為 Cloudflare Workers（Hono
 | [`DISCLAIMER.md`](DISCLAIMER.md) | 免責聲明與資料來源授權標示 |
 | [`docs/research/`](docs/research) | 底圖授權與大小實測、POI 盤點、事前資料調查（歷史） |
 | [`docs/dev-log/`](docs/dev-log) | 開發紀錄與接手指引（從 [`README.md`](docs/dev-log/README.md) 開始） |
-| [`docs/spectra/`](docs/spectra) | Spectra 規格與各 change 的 proposal、design、tasks |
 | [`docs/test-reports/`](docs/test-reports) | 驗收報告 |
 
 ## 授權

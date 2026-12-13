@@ -1283,7 +1283,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
           ...buildHazardManifestText(hazardLayers).excludedCategories,
         ],
         notes: livabilitySummary
-          ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與門檻沿用臺北市定稿版，見 docs/spectra/changes/livability-categories-score/design.md。`
+          ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與門檻沿用臺北市定稿版，見 src/livabilityScore.ts。`
           : null,
       },
       importedAt: livabilitySummary ? '2026-12-08T00:00:00+08:00' : null,
@@ -2919,7 +2919,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
             : []),
         ],
         notes: livabilitySummary
-          ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；近四季無成交建物的行政區分數為空值（不以 0 分呈現）；公式與門檻沿用臺北市定稿版，見 docs/spectra/changes/livability-categories-score/design.md。`
+          ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；近四季無成交建物的行政區分數為空值（不以 0 分呈現）；公式與門檻沿用臺北市定稿版，見 src/livabilityScore.ts。`
           : null,
       },
       importedAt: livabilitySummary ? importedAt : null,
@@ -3483,7 +3483,7 @@ async function main() {
           includedCategories: ['行政區逐棟參考分數平均（交通／生活機能／醫療／公園／自然災害扣分／嫌惡設施扣分）'],
           excludedCategories: buildHazardManifestText(hazardLayers).excludedCategories,
           notes: livabilitySummary
-            ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與校正紀錄見 docs/spectra/changes/livability-categories-score/design.md。`
+            ? `以近 4 季 ${livabilitySummary.buildingCount.toLocaleString('zh-TW')} 棟逐棟建物評分平均；公式與門檻見 src/livabilityScore.ts。`
             : null,
         },
         importedAt: livabilitySummary ? '2026-12-08T00:00:00+08:00' : null,

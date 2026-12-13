@@ -44,6 +44,5 @@ playwright-report/
 e2e/screenshots/
 e2e/*-snapshots/
 
-# Spectra 進行中的 change 與暫存 change 不公開（已確定的規格放 docs/spectra/specs/，仍會公開）
-docs/spectra/changes/
-docs/spectra/parked/
+# Spectra 規格與 change（預設位置 openspec/）只留本機，不公開
+openspec/
