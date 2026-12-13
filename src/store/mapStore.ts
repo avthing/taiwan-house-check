@@ -58,6 +58,11 @@ import {
   decodeUrlSearch,
 } from './urlCodec';
 import type { CameraState, DecodedUrlState } from './urlCodec';
+import {
+  addComparisonPlace, clearComparisonForCityChange, COMPARISON_INVALID_NOTICE,
+  comparisonSlotFor, EMPTY_COMPARISON, removeComparisonPlace, swapComparisonPlaces,
+} from '../placeComparison';
+import type { ComparisonPlace, ComparisonPlaces, ComparisonSlot } from '../placeComparison';
 
 export type { CameraState };
 
@@ -86,6 +91,16 @@ export type MapStoreState = {
   restoreSeq: number;
   setCity: (cityId: string) => void;
   setCamera: (camera: CameraState) => void;
+
+  // 座標進 URL，來源、標籤及面板狀態留在本機。
+  comparisonPlaces: ComparisonPlaces;
+  comparisonOpen: boolean;
+  comparisonNotice: string | null;
+  addComparison: (place: ComparisonPlace) => boolean;
+  removeComparison: (slot: ComparisonSlot) => void;
+  swapComparison: () => void;
+  setComparisonOpen: (open: boolean) => void;
+  discardInvalidComparison: (expected: ComparisonPlaces, slots: ComparisonSlot[]) => void;
 
   // ---- 模式（進 URL） ----
   /** 介面模式：novice 新手簡潔版、expert 專家完整版；預設新手。 */
@@ -143,6 +158,7 @@ function buildInitialState(search: string): Omit<MapStoreState,
   'setCity' | 'setCamera' | 'setMode' | 'toggleLayer' | 'setEnabledLayerIds' | 'setShowPriceFill'
   | 'setPriceDisplayMode' | 'setOpacity' | 'setScenario' | 'applyManifestLayerDefaults'
   | 'setPriceFilter' | 'setNimbyDisplayFilter' | 'setSearchFilter' | 'setIncludeTempleNimby' | 'setShowNationalScore'
+  | 'addComparison' | 'removeComparison' | 'swapComparison' | 'setComparisonOpen' | 'discardInvalidComparison'
   | 'setLivabilityWeights' | 'applyUrlState'> {
   const decoded = decodeUrlSearch(search);
   const cityId = decoded.cityId ?? DEFAULT_CITY_ID;
@@ -151,6 +167,9 @@ function buildInitialState(search: string): Omit<MapStoreState,
     cityId,
     camera,
     restoreSeq: decoded.camera !== undefined ? 1 : 0,
+    comparisonPlaces: decoded.comparisonPlaces ?? EMPTY_COMPARISON,
+    comparisonOpen: Boolean(decoded.comparisonPlaces?.A && decoded.comparisonPlaces.B),
+    comparisonNotice: decoded.invalidComparison ? COMPARISON_INVALID_NOTICE : null,
     mode: decoded.mode ?? loadModePreference() ?? DEFAULT_MODE,
     enabledLayerIds: decoded.enabledLayerIds !== undefined
       ? new Set(decoded.enabledLayerIds)
@@ -179,8 +198,39 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
 
     setCity: (cityId: string) => {
       if (!CITY_IDS.has(cityId) || cityId === get().cityId) return;
-      set({ cityId, camera: defaultCameraFor(cityId) });
+      set({ cityId, camera: defaultCameraFor(cityId), ...clearComparisonForCityChange(get().comparisonPlaces) });
     },
+
+    addComparison: (place) => {
+      const state = get();
+      const comparisonPlaces = addComparisonPlace(state.comparisonPlaces, place, state.cityId);
+      if (comparisonPlaces === state.comparisonPlaces) return false;
+      set({ comparisonPlaces, comparisonOpen: Boolean(comparisonPlaces.A && comparisonPlaces.B), comparisonNotice: null });
+      return true;
+    },
+
+    removeComparison: (slot) => set((state) => {
+      const comparisonPlaces = removeComparisonPlace(state.comparisonPlaces, slot);
+      return { comparisonPlaces, comparisonOpen: state.comparisonOpen && Boolean(comparisonPlaces.A || comparisonPlaces.B) };
+    }),
+
+    swapComparison: () => set((state) => ({
+      comparisonPlaces: swapComparisonPlaces(state.comparisonPlaces),
+    })),
+
+    setComparisonOpen: (open) => set((state) => ({
+      comparisonOpen: open && Boolean(state.comparisonPlaces.A && state.comparisonPlaces.B),
+    })),
+
+    discardInvalidComparison: (expected, slots) => set((state) => {
+      if (state.comparisonPlaces !== expected) return state;
+      const comparisonPlaces = slots.reduce(removeComparisonPlace, expected);
+      return {
+        comparisonPlaces,
+        comparisonOpen: state.comparisonOpen && Boolean(comparisonPlaces.A || comparisonPlaces.B),
+        comparisonNotice: COMPARISON_INVALID_NOTICE,
+      };
+    }),
 
     setCamera: (camera: CameraState) => {
       if (!isValidCamera(camera)) return;
@@ -319,6 +369,20 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
         bumpRestore = true;
       }
       const effectiveCity = patch.cityId ?? state.cityId;
+      if (patch.cityId !== undefined) Object.assign(patch, clearComparisonForCityChange(state.comparisonPlaces));
+      if (decoded.comparisonPlaces !== undefined || resetMissing) {
+        const decodedPlaces = decoded.comparisonPlaces ?? EMPTY_COMPARISON;
+        const retainLocalPlace = (place: ComparisonPlace | null) => {
+          if (!place || patch.cityId !== undefined) return place;
+          const slot = comparisonSlotFor(state.comparisonPlaces, place);
+          const local = slot && state.comparisonPlaces[slot];
+          return local ? { ...local, source: place.source ?? local.source } : place;
+        };
+        const places = { A: retainLocalPlace(decodedPlaces.A), B: retainLocalPlace(decodedPlaces.B) };
+        patch.comparisonPlaces = places;
+        patch.comparisonOpen = Boolean(places.A && places.B);
+        patch.comparisonNotice = decoded.invalidComparison ? COMPARISON_INVALID_NOTICE : patch.comparisonNotice ?? null;
+      }
       if (decoded.camera !== undefined) {
         if (isValidCamera(decoded.camera)) {
           patch.camera = decoded.camera;

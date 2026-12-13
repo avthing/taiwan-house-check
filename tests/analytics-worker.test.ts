@@ -34,11 +34,26 @@ describe('POST /api/e', () => {
     { id, name: 'layer_toggle', props: { layerId: 'poi-parks', on: 'true' } },
     { id, name: 'layer_error', props: { layerId: 'poi-parks', kind: 'load at foo' } },
     { id, name: 'feedback_submit', props: { ok: true, message: '一些內容' } },
+    { id, name: 'compare_add', props: { city: 'taipei', source: 'building', lng: 121.55, lat: 25.04 } },
+    { id, name: 'compare_add', props: { city: 'taipei', source: '某個地址' } },
+    { id, name: 'compare_open', props: { city: 'taipei', score: 73 } },
+    { id, name: 'compare_share', props: { city: 'taipei', address: '某個地址' } },
+    { id, name: 'compare_share', props: { city: 'taipei', places: ['地點 A', '地點 B'] } },
   ])('拒絕不合白名單的事件 %#，無寫入', async (body) => {
     const writeDataPoint = vi.fn();
     const response = await post(body, { EVENTS: { writeDataPoint } });
     expect(response.status).toBe(400);
     expect(writeDataPoint).not.toHaveBeenCalled();
+  });
+
+  it.each(['compare_add', 'compare_open', 'compare_share'])('接受 %s，資料欄只存縣市與允許的來源類別', async (name) => {
+    const writeDataPoint = vi.fn();
+    const source = name === 'compare_add' ? 'building' : '';
+    const props = source ? { city: 'taipei', source } : { city: 'taipei' };
+    expect((await post({ id, name, props }, { EVENTS: { writeDataPoint } })).status).toBe(204);
+    expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      blobs: [name, '', 'taipei', '', '', 'local', '', '', '', source, '', '', '', '', '', '', '', '', '', ''],
+    }));
   });
 
   it('只接受 JSON 並拒絕語法錯誤或超過 2 KiB 的資料', async () => {

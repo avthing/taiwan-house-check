@@ -14,6 +14,7 @@ type MapActivity = {
   cityId: string;
   selectedBuilding: BuildingPointProperties | null;
   locationOpen: boolean;
+  comparisonOpen?: boolean;
   layerLoadStates: LayerLoadStateMap;
   mapFailed: boolean;
   releaseUnavailable: boolean;
@@ -64,16 +65,17 @@ export function useMapAnalytics(activity: MapActivity) {
     };
   }, [filters]);
 
-  const { cityId, selectedBuilding, locationOpen, layerLoadStates, mapFailed, releaseUnavailable } = activity;
+  const { cityId, selectedBuilding, locationOpen, comparisonOpen, layerLoadStates, mapFailed, releaseUnavailable } = activity;
   const previous = useRef<MapActivity | null>(null);
   useEffect(() => {
     const last = previous.current;
-    previous.current = { cityId, selectedBuilding, locationOpen, layerLoadStates, mapFailed, releaseUnavailable };
+    previous.current = { cityId, selectedBuilding, locationOpen, comparisonOpen, layerLoadStates, mapFailed, releaseUnavailable };
     if (getConsent() !== 'granted') return;
     if (selectedBuilding && (selectedBuilding.id !== last?.selectedBuilding?.id || cityId !== last?.cityId)) {
       track('building_open', { city: cityId, district: selectedBuilding.district, category: selectedBuilding.buildingCategory ?? 'other' });
     }
     if (locationOpen && !last?.locationOpen) track('location_score_open', { city: cityId });
+    if (comparisonOpen && (!last?.comparisonOpen || cityId !== last.cityId)) track('compare_open', { city: cityId });
     if (mapFailed && !last?.mapFailed) track('map_error', { kind: 'init' });
     if (releaseUnavailable && !last?.releaseUnavailable) track('map_error', { kind: 'manifest' });
     if (layerLoadStates !== last?.layerLoadStates) {
@@ -83,7 +85,7 @@ export function useMapAnalytics(activity: MapActivity) {
         }
       }
     }
-  }, [cityId, selectedBuilding, locationOpen, layerLoadStates, mapFailed, releaseUnavailable]);
+  }, [cityId, selectedBuilding, locationOpen, comparisonOpen, layerLoadStates, mapFailed, releaseUnavailable]);
 
   return (surface: FinderFilterEvent['surface'], next: FinderCriteria, prev: FinderCriteria) => {
     if (getConsent() === 'granted' && finderFilterKey(next) !== finderFilterKey(prev)) {

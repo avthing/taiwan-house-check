@@ -9,7 +9,7 @@
  * - `v=1` 為 codec 版本；未來改版時 decode 依版本分流，未知版本整個忽略。
  * - decode 嚴格驗證：未知城市、越界數字、未知類別／子類別、不合法範圍
  *   一律丟棄該參數（或該組參數），絕不拋錯、不回退到奇怪狀態。
- * - 選取明細與搜尋輸入不進 URL（任務書第 4 節）。
+ * - 只有比較地點的座標進 URL，選取明細與搜尋輸入不進 URL。
  */
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
 import { DEFAULT_MODE } from '../modePreference';
@@ -22,6 +22,8 @@ import { validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
 import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
+import { COMPARISON_SLOTS, comparisonSlotFor, encodeComparisonCoordinates, isWithinCityBounds } from '../placeComparison';
+import type { ComparisonPlaces } from '../placeComparison';
 
 export const URL_CODEC_VERSION = 1;
 
@@ -37,6 +39,7 @@ export type CameraState = {
 /** 進 URL 的可分享狀態（選取明細與搜尋輸入不在內）。 */
 export type UrlShareState = {
   cityId: string;
+  comparisonPlaces?: ComparisonPlaces;
   camera: CameraState;
   /** 介面模式：novice 為預設值，編碼時省略；expert 才寫入 mode 參數。 */
   mode: UiMode;
@@ -65,6 +68,8 @@ export type UrlEncodeDefaults = {
  */
 export type DecodedUrlState = {
   cityId?: string;
+  comparisonPlaces?: ComparisonPlaces;
+  invalidComparison?: boolean;
   camera?: CameraState;
   mode?: UiMode;
   enabledLayerIds?: string[];
@@ -147,6 +152,11 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   };
 
   if (state.cityId !== DEFAULT_CITY_ID) push('city', encodeURIComponent(state.cityId));
+
+  for (const slot of COMPARISON_SLOTS) {
+    const place = state.comparisonPlaces?.[slot];
+    if (place) push(`cmp${slot}`, encodeComparisonCoordinates(place));
+  }
 
   // 模式：預設 novice 省略，只有 expert 寫入 mode 參數。
   if (state.mode !== DEFAULT_MODE) push('mode', state.mode);
@@ -231,6 +241,24 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
 
   const city = params.get('city');
   if (city !== null && CITY_IDS.has(city)) out.cityId = city;
+
+  if (params.has('cmpA') || params.has('cmpB')) {
+    const places: ComparisonPlaces = { A: null, B: null };
+    for (const slot of COMPARISON_SLOTS) {
+      const raw = params.get(`cmp${slot}`);
+      if (raw === null) continue;
+      if (/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(raw)) {
+        const [lng, lat] = raw.split(',').map(Number);
+        const place = { lng, lat };
+        if (isWithinCityBounds(place, out.cityId ?? DEFAULT_CITY_ID) && !comparisonSlotFor(places, place)) {
+          places[slot] = place;
+          continue;
+        }
+      }
+      out.invalidComparison = true;
+    }
+    out.comparisonPlaces = places;
+  }
 
   const modeRaw = params.get('mode');
   if (modeRaw === 'novice' || modeRaw === 'expert') out.mode = modeRaw;

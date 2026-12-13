@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import type { PoiRadiusSummary } from './focusMode';
 import type { BuildingLivabilityScore, LivabilityWeights } from './livabilityScore';
@@ -9,12 +10,14 @@ import styles from './BuildingDetail.module.css';
 import locStyles from './LocationScorePanel.module.css';
 import { unscoredFactorNotes } from './locationScore';
 import { usePanelEntrance } from './motion/usePanelEntrance';
+import type { ComparisonSource } from './placeComparison';
 
 export type LocationScorePoint = {
   lng: number;
   lat: number;
   /** 來源標籤（門牌搜尋帶入的地址；地圖點選為 null）。 */
   label: string | null;
+  source?: Exclude<ComparisonSource, 'building'>;
 };
 
 export type LocationScoreStatus = 'loading' | 'ready' | 'outside' | 'error';
@@ -37,6 +40,7 @@ export type LocationScorePanelProps = {
   poiSummary?: PoiRadiusSummary[] | null;
   /** 介面模式：新手不顯示「最近設施」表，專家預設收合；未傳時視為專家。 */
   mode?: UiMode;
+  comparisonAction?: ReactNode;
   onClose: () => void;
 };
 
@@ -45,7 +49,7 @@ export type LocationScorePanelProps = {
  * 與建物明細面板並列但不顯示任何價格或成交資訊，並明確標示無成交紀錄；
  * 關閉與 Esc 行為與專注模式一致（關閉即清除評分點與距離圈，不留半套狀態）。
  */
-export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', onClose }: LocationScorePanelProps) {
+export function LocationScorePanel({ point, district, status, score, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', comparisonAction, onClose }: LocationScorePanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = usePanelEntrance(point ? `${point.lng},${point.lat}` : undefined);
 
@@ -93,6 +97,7 @@ export function LocationScorePanel({ point, district, status, score, includeTemp
         </button>
       </header>
 
+      {comparisonAction}
       <div className={styles.buildingDetailBody}>
         <p className={locStyles.locationScoreNotice} data-testid="location-score-notice" role="note">
           僅環境評分，不含價格資訊。

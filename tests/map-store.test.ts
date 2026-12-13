@@ -25,6 +25,34 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+describe('桌機比較狀態', () => {
+  it('從網址還原兩點，城市變更後清空並提示，可再由歷史狀態還原', () => {
+    const search = '?cmpA=121.5450,25.0420&cmpB=121.5500,25.0420';
+    const store = createMapStore(search);
+    expect(store.getState().comparisonOpen).toBe(true);
+    store.getState().setCity('taichung');
+    expect(store.getState()).toMatchObject({
+      comparisonOpen: false, comparisonPlaces: { A: null, B: null }, comparisonNotice: '切換縣市，已清空比較地點。',
+    });
+    store.getState().applyUrlState({ cityId: 'taipei', comparisonPlaces: {
+      A: { lng: 121.545, lat: 25.042 }, B: { lng: 121.55, lat: 25.042 },
+    } }, { resetMissing: true });
+    expect(store.getState()).toMatchObject({ comparisonOpen: true, comparisonNotice: null });
+  });
+
+  it('略過非法值、保留有效點與提示，覆蓋相同座標時保留本機定位來源', () => {
+    const store = createMapStore('?cmpA=broken&cmpB=121.5500,25.0420');
+    const locate = { lng: 121.54501, lat: 25.042, source: 'locate' } as const;
+    expect(store.getState()).toMatchObject({
+      comparisonOpen: false, comparisonPlaces: { A: null, B: { lng: 121.55, lat: 25.042 } },
+      comparisonNotice: '已略過格式錯誤或不在目前縣市的比較地點。',
+    });
+    expect(store.getState().addComparison(locate)).toBe(true);
+    store.getState().applyUrlState({ comparisonPlaces: { A: { lng: 121.545, lat: 25.042 }, B: null } });
+    expect(store.getState().comparisonPlaces).toEqual({ A: locate, B: null });
+  });
+});
+
 describe('createMapStore 初始狀態', () => {
   it('無 URL 時以預設值建立（台北、預設視角、預設三圖層）', () => {
     const store = createMapStore('');
