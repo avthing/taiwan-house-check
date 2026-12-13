@@ -11,20 +11,23 @@
 - [我想改程式或文件](#我想改程式或文件)
 - [提交訊息格式](#提交訊息格式)
 - [送出 PR 前的檢查](#送出-pr-前的檢查)
+- [每個 PR 都要遵守的規則](#每個-pr-都要遵守的規則)
 - [PR 描述範本](#pr-描述範本)
 - [我想新增或更新資料](#我想新增或更新資料)
 - [我想改介面或動畫](#我想改介面或動畫)
 - [記錄開發過程](#記錄開發過程)
+- [版本與發版](#版本與發版)
 - [維護者：回饋功能的設定](#維護者回饋功能的設定)
 
 ## 一定要遵守的規則
 
-1. **不要手動部署。** 不要執行 `wrangler deploy`，也不要從 Cloudflare Dashboard 上傳。所有上線一律走 GitHub：PR 合併到 `main` 後由 Cloudflare 自動部署；回滾用 `git revert`。
+1. **不要手動部署。** 不要執行 `wrangler deploy`，也不要從 Cloudflare Dashboard 上傳。所有上線一律走 GitHub：功能先合併進 `develop`，在 develop 預覽站確認後，才由維護者合併到 `main`，`main` 合併後由 Cloudflare 自動部署；回滾用 `git revert`。
 2. **不要提交任何憑證。** 密碼、token、API key、`.env*`、`.dev.vars*` 都不能進 Git，也不要貼在 issue、PR、截圖或日誌裡。誤貼了請立刻告訴維護者，以便撤銷。
 3. **不要提交原始資料。** 下載的原始檔只放在被 Git 忽略的 `data/raw/`。公開輸出不可含交易編號、備註原文與完整地址，由 `scripts/public-output-gate.ts` 以欄位白名單把關。
 4. **資料來源只用政府開放資料與具開放授權的資料。** 不爬取任何第三方網站，也不使用民間資料 API。
 5. **誠實標示缺資料。** 沒有資料就標「無資料」或不計分，不要用其他資料、區中心點或 0 分冒充。
 6. **分數與圖資是參考值。** 文案不要寫成估價、鑑價或買賣建議。
+7. **PR 一律開向 `develop`。** 只有維護者的發版 PR（`develop` → `main`）才開向 `main`；`main` 只能經由 PR 並通過檢查後合併，禁止強推與刪除。
 
 ## 我想回報問題或提建議
 
@@ -47,16 +50,17 @@
 
 ### 2. 開分支
 
-從最新的 `main` 開分支，名稱用前綴加簡短英文描述：
+從最新的 `develop` 開分支，名稱用前綴加簡短英文描述：
 
 | 前綴 | 用途 | 範例 |
 | --- | --- | --- |
 | `feat/` | 新功能或功能調整 | `feat/feedback-button` |
 | `fix/` | 修 bug | `fix/finder-cross-city-blank` |
 | `chore/` | 資料、設定、維護 | `chore/release-json-dual-score` |
+| `docs/` | 只改文件 | `docs/refresh-readme` |
 
 ```bash
-git switch main
+git switch develop
 git pull --ff-only
 git switch -c feat/你的主題
 ```
@@ -78,9 +82,9 @@ git commit -m "[FIX] 修正地址搜尋比對不到里鄰的問題"
 git push -u origin feat/你的主題
 ```
 
-然後到 GitHub 開 PR，base 選 `main`。
+然後到 GitHub 開 PR，**base 選 `develop`**。合併後會自動產生 develop 預覽站（`https://develop-taiwan-house-check.avthing.workers.dev`），維護者在預覽站確認沒問題，才會發版到 `main`。
 
-**疊在別人的 PR 上做事（stacked PR）**：base 先選上游分支，並在描述寫明。上游 PR 合併後，請把你的分支 rebase 到 `main`、把 PR 的 base 改成 `main` 再合併。
+**疊在別人的 PR 上做事（stacked PR）**：base 先選上游分支，並在描述寫明。上游 PR 合併後，請把你的分支 rebase 到 `develop`、把 PR 的 base 改成 `develop` 再合併。
 
 ## 提交訊息格式
 
@@ -118,7 +122,22 @@ npm run check:assets
 - 動到資料、評分或公開輸出時，務必跑 `npm run check:public-output`。
 - PR 合併前，Cloudflare 會自動建一個**預覽站**（在 PR 的 Checks 裡可以找到連結）。請用預覽站實際操作一遍你改的功能。預覽站沒有 secrets，回饋按鈕送出回 503 是正常的。
 
+## 每個 PR 都要遵守的規則
+
+開 PR 時，[PR 模板](.github/pull_request_template.md) 會自動帶出下面這份檢查清單，請逐項確認再送出：
+
+1. **base 是 `develop`。** 開錯 base 請先改掉再請人審查。
+2. **提交訊息與 PR 標題格式一致**：`[標籤] 繁體中文描述`，標題寫使用者看得懂的話，不寫實作細節（寫「新增屋齡篩選」，不寫「重構 filter store」）。
+3. **改行為就補測試**，並附上 `npm run typecheck`、`npm test`、`npm run check:public-output`、`npm run check:assets` 的結果。
+4. **更新 `CHANGELOG.md`**：使用者看得到的變化，在「未發布」區塊對應的分類（新增、變更、修正、文件、資料、維護）加一行，結尾附 PR 編號。純內部重構或不影響使用者的維護可以不加，但要在 PR 摘要說明。
+5. **同步更新相關文件**：改了資料來源就更新 `docs/data-sources.md`，改了統計事件就更新 `docs/analytics-events.md`，改了風格或操作規則就更新 `docs/UI-GUIDELINES.md`，改了使用方式或指令就更新 README。文件說的要與程式碼和上線現況一致，查不到的寫「未查到」，不要推測。
+6. **不要改版本號、不要打 tag。** `package.json` 的 `version`、`vX.Y.Z` tag 與 GitHub Release 只在發版時由維護者處理（見〈[版本與發版](#版本與發版)〉）。
+7. **新增資料、動到評分或公開輸出時**，另外遵守〈[我想新增或更新資料](#我想新增或更新資料)〉與上面的「一定要遵守的規則」。
+8. **用 develop 預覽站實際操作一遍**你改的功能，再請人審查。
+
 ## PR 描述範本
+
+以下是模板的主要段落（完整檢查清單見 `.github/pull_request_template.md`）：
 
 ```markdown
 ## 摘要
@@ -169,6 +188,18 @@ npm run check:assets
 - 已知缺口與後續。
 
 專案的大型功能由維護者在本機使用 Spectra 管理規格（不公開）。外部貢獻者不需要安裝或使用它：先開 issue 討論，由維護者決定是否需要走規格流程。
+
+## 版本與發版
+
+版本號採 `0.MINOR.PATCH`（穩定後由維護者宣布 `1.0.0`）：新功能或明顯的功能調整加 MINOR，修 bug、文件、維護加 PATCH。詳細的使用者變化記錄在 [`CHANGELOG.md`](CHANGELOG.md)。
+
+發版由維護者（`avthing` 帳號）進行，貢獻者不需要處理：
+
+1. 在 develop 預覽站確認要發的內容沒問題。
+2. 開一個 `develop` → `main` 的 PR：把 `CHANGELOG.md` 的「未發布」改名為版本號與日期、`package.json` 的 `version` 改成同一個版本號。
+3. 合併用 **merge commit**（不要 squash），避免 `develop` 與 `main` 的歷史分歧。
+4. 合併後在 `main` 的合併 commit 打 tag `vX.Y.Z`，並建立 GitHub Release，內容貼上該版本的 changelog。`main` 合併會自動觸發部署，不需要手動部署。
+5. 資料包的 tag 是 `data-<城市>-<日期>`，與應用程式版本互相獨立，登記在 `release.json`，不要與 `vX.Y.Z` 混用。
 
 ## 維護者：回饋功能的設定
 
