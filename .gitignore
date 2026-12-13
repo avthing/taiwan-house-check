@@ -43,3 +43,7 @@ playwright-report/
 # Playwright 視覺基線傾印（本機證據，不進版本控制）
 e2e/screenshots/
 e2e/*-snapshots/
+
+# Spectra 進行中的 change 與暫存 change 不公開（已確定的規格放 docs/spectra/specs/，仍會公開）
+docs/spectra/changes/
+docs/spectra/parked/
