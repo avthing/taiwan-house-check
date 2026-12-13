@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import {
   AGE_TIER_MAP,
@@ -37,11 +38,12 @@ export type BuildingPriceDetailProps = {
   poiSummary?: PoiRadiusSummary[] | null;
   /** 介面模式：新手不顯示「最近設施」表，專家預設收合；未傳時視為專家。 */
   mode?: UiMode;
+  comparisonAction?: ReactNode;
   onClose: () => void;
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', comparisonAction, onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = usePanelEntrance(mode === 'expert' ? building?.id : undefined);
 
@@ -109,6 +111,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
           關閉
         </button>
       </header>
+      {comparisonAction}
 
       <div className={styles.buildingDetailBody}>
         <div className={styles.buildingDetailSummaryGrid} aria-label="建物基本與價格摘要">

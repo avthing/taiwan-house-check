@@ -14,6 +14,9 @@
 | `filter_apply` | `surface` 為 `explore`、`finder`、`quick`，其餘見下表 | 修改條件並停留 2 秒，回到全預設不送 |
 | `building_open` | `city`、`district`（該縣市的行政區名稱）、`category`（建物分類 ID） | 開啟一棟建物的檢視面板 |
 | `location_score_open` | `city` | 位置評分面板開啟 |
+| `compare_add` | `city`、`source`（`building` 建物、`point` 地圖點、`locate` 定位、`search` 搜尋） | 成功加入一個比較地點 |
+| `compare_open` | `city` | 開啟桌機比分表（含由連結還原） |
+| `compare_share` | `city` | 比較連結成功複製 |
 | `layer_toggle` | `layerId`（已知圖層 ID）、`on`（布林） | 圖層切換 |
 | `source_view` | 無 | 同意後瀏覽資料來源頁 |
 | `feedback_submit` | `ok`（布林） | 回饋表單完成或失敗 |
@@ -63,7 +66,7 @@
 | `blob7` | Cloudflare 提供的兩碼國家代碼 |
 | `blob8` | `category` |
 | `blob9` | `layerId` |
-| `blob10` | `kind` |
+| `blob10` | `kind`（錯誤類型）或 `source`（`compare_add` 的來源類別） |
 | `blob11` | `surface` |
 | `blob12`－`blob15` | 依序為 `totalMin`、`totalMax`、`unitMin`、`unitMax` |
 | `blob16`－`blob19` | 依序為 `mrt`、`bus`、`facilityDistance`、`facilities` |

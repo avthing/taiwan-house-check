@@ -7,6 +7,7 @@ import { NIMBY_SUBCATEGORIES } from '../src/nimbyDisplayFilter';
 import { AGE_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
 import { DISTRICTS_BY_CITY } from '../src/analytics/districts';
 import { VISITOR_ID_PATTERN } from '../src/analytics/events';
+import { COMPARISON_SOURCES } from '../src/placeComparison';
 
 export type AnalyticsEnv = { EVENTS?: AnalyticsEngineDataset };
 
@@ -91,6 +92,9 @@ const eventSchema = z.discriminatedUnion('name', [
     city, district: z.enum(districtNames), category: z.enum(categories),
   }).refine((props) => DISTRICTS_BY_CITY[props.city]?.includes(props.district))),
   event('location_score_open', z.strictObject({ city })),
+  event('compare_add', z.strictObject({ city, source: z.enum(COMPARISON_SOURCES) })),
+  event('compare_open', z.strictObject({ city })),
+  event('compare_share', z.strictObject({ city })),
   event('layer_toggle', z.strictObject({ layerId, on: z.boolean() })),
   event('source_view', z.strictObject({})),
   event('feedback_submit', z.strictObject({ ok: z.boolean() })),
@@ -133,7 +137,7 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
       typeof country === 'string' && /^[A-Z]{2}$/.test(country) ? country : '',
       'category' in props ? props.category : '',
       'layerId' in props ? props.layerId : '',
-      'kind' in props ? props.kind : '',
+      'kind' in props ? props.kind : 'source' in props ? props.source : '',
       explore?.surface ?? finder?.surface ?? '',
       explore?.totalMin ?? '',
       explore?.totalMax ?? finder?.totalMax ?? '',

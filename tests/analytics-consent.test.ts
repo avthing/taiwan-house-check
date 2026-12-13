@@ -22,6 +22,31 @@ afterEach(() => {
 });
 
 describe('匿名統計同意狀態', () => {
+  it('比較事件在未同意時不傳，授權後也只送來源及縣市', () => {
+    const trackComparison = () => {
+      track('compare_add', { city: 'taipei', source: 'building' });
+      track('compare_open', { city: 'taipei' });
+      track('compare_share', { city: 'taipei' });
+    };
+    trackComparison();
+    setConsent('denied');
+    trackComparison();
+    expect(fetchEvent).not.toHaveBeenCalled();
+    expect(sendBeacon).not.toHaveBeenCalled();
+    setConsent('granted');
+    history.replaceState(null, '', '/map?cmpA=121.5450,25.0420&cmpB=121.5500,25.0420');
+    try {
+      trackComparison();
+      expect(fetchEvent).toHaveBeenCalledTimes(3);
+      expect(sendBeacon).not.toHaveBeenCalled();
+      expect(fetchEvent.mock.calls.map((call) => JSON.parse((call as unknown as [string, RequestInit])[1].body as string).props))
+        .toEqual([{ city: 'taipei', source: 'building' }, { city: 'taipei' }, { city: 'taipei' }]);
+      expect(fetchEvent).toHaveBeenCalledWith('/api/e', expect.objectContaining({ referrerPolicy: 'origin' }));
+    } finally {
+      history.replaceState(null, '', '/');
+    }
+  });
+
   it('支援未選、同意、拒絕和瀏覽器隱私偏好', () => {
     expect(getConsent()).toBeNull();
     expect(localStorage.getItem(CONSENT_KEY)).toBeNull();

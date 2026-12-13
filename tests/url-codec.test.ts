@@ -27,6 +27,34 @@ function defaultState(): UrlShareState {
 
 const EMPTY_DEFAULTS = { defaultOpacities: {}, defaultScenarios: {} };
 
+describe('比較地點網址', () => {
+  it('四位小數往返，省略標籤、來源與分數', () => {
+    const state = defaultState();
+    state.comparisonPlaces = {
+      A: { lng: 121.54512, lat: 25.04203, label: '地點名稱', source: 'locate' },
+      B: { lng: 121.55209, lat: 25.04198, source: 'building' },
+    };
+    const query = encodeUrlState(state, EMPTY_DEFAULTS);
+    expect(query).toBe('v=1&cmpA=121.5451,25.0420&cmpB=121.5521,25.0420');
+    expect(decodeUrlSearch(query).comparisonPlaces).toEqual({
+      A: { lng: 121.5451, lat: 25.042 }, B: { lng: 121.5521, lat: 25.042 },
+    });
+  });
+
+  it.each(['121.54,', '121.54,25.04,2', '180.01,90', '121.54,1e2', '120.67,24.15'])('略過不合法座標 %s 並保留同縣市的另一點', (invalid) => {
+    const params = new URLSearchParams({ v: '1', cmpA: invalid, cmpB: '121.5460,25.0400' });
+    expect(decodeUrlSearch(params.toString())).toMatchObject({
+      invalidComparison: true, comparisonPlaces: { A: null, B: { lng: 121.546, lat: 25.04 } },
+    });
+  });
+
+  it('依網址的城市驗證，並略過相同精度的重複點', () => {
+    expect(decodeUrlSearch('?city=taichung&cmpA=120.67,24.15&cmpB=120.67001,24.15001')).toMatchObject({
+      invalidComparison: true, comparisonPlaces: { A: { lng: 120.67, lat: 24.15 }, B: null },
+    });
+  });
+});
+
 describe('encodeUrlState', () => {
   it('全部預設時編碼為空字串（裸路徑）', () => {
     expect(encodeUrlState(defaultState(), EMPTY_DEFAULTS)).toBe('');
