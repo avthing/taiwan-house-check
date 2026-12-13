@@ -1,7 +1,9 @@
 import type { BuildingCategory } from '../buildingPointsTypes';
+import type { AGE_BANDS } from './bands';
 
 export type AnalyticsPage = 'intro' | 'map' | 'sources' | 'privacy';
 export type LayerErrorKind = 'load' | 'timeout' | 'http';
+type AgeBand = (typeof AGE_BANDS)[number];
 
 export type ExploreFilterEvent = {
   surface: 'explore';
@@ -10,7 +12,10 @@ export type ExploreFilterEvent = {
   unitMin?: string;
   unitMax?: string;
   score?: string;
+  ageMin?: AgeBand;
+  ageMax?: AgeBand;
   post921Only?: boolean;
+  newSeismic?: boolean;
   hasManagementOnly?: boolean;
   priceBasis?: 'total' | 'unit';
   priceMin?: string;
@@ -24,6 +29,10 @@ export type FinderFilterEvent = {
   cities?: string;
   totalMax?: string;
   unitMax?: string;
+  ageMin?: AgeBand;
+  ageMax?: AgeBand;
+  post921?: boolean;
+  newSeismic?: boolean;
   mrt?: string;
   bus?: string;
   facilityDistance?: string;

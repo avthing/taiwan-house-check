@@ -4,7 +4,7 @@ import { BUILDING_CATEGORY_LIST } from '../src/buildingPointsTypes';
 import { CITY_CONFIGS } from '../src/cityConfig';
 import { FINDER_FACILITY_LIST } from '../src/conditionFinder';
 import { NIMBY_SUBCATEGORIES } from '../src/nimbyDisplayFilter';
-import { DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
+import { AGE_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
 import { DISTRICTS_BY_CITY } from '../src/analytics/districts';
 import { VISITOR_ID_PATTERN } from '../src/analytics/events';
 
@@ -40,7 +40,10 @@ const explore = z.strictObject({
   unitMin: z.enum(UNIT_PRICE_BANDS).optional(),
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
   score: z.enum(SCORE_BANDS).optional(),
+  ageMin: z.enum(AGE_BANDS).optional(),
+  ageMax: z.enum(AGE_BANDS).optional(),
   post921Only: z.boolean().optional(),
+  newSeismic: z.boolean().optional(),
   hasManagementOnly: z.boolean().optional(),
   priceBasis: z.enum(['total', 'unit']).optional(),
   priceMin: z.enum([...TOTAL_PRICE_BANDS, ...UNIT_PRICE_BANDS]).optional(),
@@ -60,6 +63,10 @@ const finder = z.strictObject({
   cities: allowedList(cityIds).optional(),
   totalMax: z.enum(TOTAL_PRICE_BANDS).optional(),
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
+  ageMin: z.enum(AGE_BANDS).optional(),
+  ageMax: z.enum(AGE_BANDS).optional(),
+  post921: z.boolean().optional(),
+  newSeismic: z.boolean().optional(),
   mrt: z.enum(DISTANCE_BANDS).optional(),
   bus: z.enum(DISTANCE_BANDS).optional(),
   facilityDistance: z.enum(DISTANCE_BANDS).optional(),
@@ -144,17 +151,20 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
         categories: explore?.categories,
         nimbyHidden: explore?.nimbyHidden,
         cities: finder?.cities,
+        ageMin: explore?.ageMin ?? finder?.ageMin,
+        ageMax: explore?.ageMax ?? finder?.ageMax,
       }) : '',
     ],
     doubles: [
       hour, weekday,
       booleanValue('on' in props ? props.on : undefined),
       booleanValue('ok' in props ? props.ok : undefined),
-      booleanValue(explore?.post921Only),
+      booleanValue(explore?.post921Only ?? finder?.post921),
       booleanValue(explore?.hasManagementOnly),
       booleanValue(finder?.excludeNimby),
       booleanValue(finder?.excludeHazard),
       booleanValue(finder?.includeTempleNimby),
+      booleanValue(explore?.newSeismic ?? finder?.newSeismic),
     ],
   };
 }
