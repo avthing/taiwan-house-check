@@ -52,7 +52,7 @@ Before asking anything, load vocabulary, then scout the codebase to resolve fact
 
 ### Step 0: Load shared vocabulary
 
-Read `docs/spectra/LANGUAGE.md` before anything else in this skill.
+Read `openspec/LANGUAGE.md` before anything else in this skill.
 
 - If the file exists, scan canonical terms and avoided synonyms. Use canonical terms in artifact captures; in replies, describe the concept in plain words and attach the canonical term when the reader needs it to find a file, command, or spec. If the topic/artifacts use an avoided synonym or missing concept, note vocabulary drift in the conclusion.
 - If the file does not exist, continue silently; a missing vocabulary file is not an error.
@@ -198,13 +198,13 @@ Where to capture:
 
 | Insight Type | Where to Capture |
 | --- | --- |
-| New requirement discovered | `docs/spectra/specs/<capability>/spec.md` |
-| Design decision made | `docs/spectra/changes/<name>/design.md` |
-| Scope changed | `docs/spectra/changes/<name>/proposal.md` |
-| New work identified | `docs/spectra/changes/<name>/tasks.md` |
-| Vocabulary drift | `docs/spectra/LANGUAGE.md` |
+| New requirement discovered | `openspec/specs/<capability>/spec.md` |
+| Design decision made | `openspec/changes/<name>/design.md` |
+| Scope changed | `openspec/changes/<name>/proposal.md` |
+| New work identified | `openspec/changes/<name>/tasks.md` |
+| Vocabulary drift | `openspec/LANGUAGE.md` |
 
-**Vocabulary drift** means a recurring concept is missing, ambiguous, or pulling away from Step 0 vocabulary. Name it in the conclusion and direct capture to `docs/spectra/LANGUAGE.md`. The conclusion summary SHALL preserve this contract — do not silently rewrite the term in artifacts without recording the drift.
+**Vocabulary drift** means a recurring concept is missing, ambiguous, or pulling away from Step 0 vocabulary. Name it in the conclusion and direct capture to `openspec/LANGUAGE.md`. The conclusion summary SHALL preserve this contract — do not silently rewrite the term in artifacts without recording the drift.
 
 Offer to capture, name the target file, and write only after the user agrees.
 

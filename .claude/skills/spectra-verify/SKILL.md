@@ -68,7 +68,7 @@ Run only the report core below. Return one consolidated report, then stop. Do no
    Use `spectra list --json` task totals (`totalTasks`, `completedTasks`) for progress; tasks.md checkboxes are per-task truth. Each incomplete task is CRITICAL: recommend completing it or marking done only with verified implementation evidence.
 
    **Spec Coverage**:
-   With delta specs in `docs/spectra/changes/<name>/specs/`, fetch `spectra instructions --skill verify-spec-coverage --agent claude` once and run its Spec Coverage checks. Without delta specs, skip the fetch.
+   With delta specs in `openspec/changes/<name>/specs/`, fetch `spectra instructions --skill verify-spec-coverage --agent claude` once and run its Spec Coverage checks. Without delta specs, skip the fetch.
 
 6. **Verify Correctness**
 
