@@ -171,7 +171,7 @@ describe('POST /api/e', () => {
 
   it.each([
     ['taiwan-house-check.avthing.workers.dev', 'prod'],
-    ['barstudio.dev', 'prod'],
+    ['taiwan-house-check.barstudio.dev', 'prod'],
     ['localhost', 'local'],
     ['127.0.0.1', 'local'],
     ['test-taiwan-house-check.avthing.workers.dev', 'preview'],

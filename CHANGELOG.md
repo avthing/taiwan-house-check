@@ -14,6 +14,12 @@
 
 ## [未發布]
 
+## [0.8.1] - 2026-12-18
+
+### 修正
+
+- 自訂網域改為 `taiwan-house-check.barstudio.dev`（0.8.0 誤綁到根網域 `barstudio.dev`），並保留 workers.dev 舊網址可用（0.8.0 部署後曾短暫失效）。
+
 ## [0.8.0] - 2026-12-18
 
 ### 新增
@@ -162,7 +168,8 @@
 
 - 臺北底圖授權與裁切實測、地圖骨架驗收報告、資料來源調查。
 
-[未發布]: https://github.com/avthing/taiwan-house-check/compare/v0.8.0...develop
+[未發布]: https://github.com/avthing/taiwan-house-check/compare/v0.8.1...develop
+[0.8.1]: https://github.com/avthing/taiwan-house-check/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/avthing/taiwan-house-check/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/avthing/taiwan-house-check/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/avthing/taiwan-house-check/compare/v0.6.0...v0.7.0

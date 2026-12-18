@@ -35,7 +35,7 @@ export type FeedbackType = keyof typeof FEEDBACK_TYPES;
 
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const GITHUB_ISSUES_URL = 'https://api.github.com/repos/avthing/taiwan-house-check/issues';
-const DEFAULT_HOSTNAMES = ['barstudio.dev', 'taiwan-house-check.avthing.workers.dev'];
+const DEFAULT_HOSTNAMES = ['taiwan-house-check.barstudio.dev', 'taiwan-house-check.avthing.workers.dev'];
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_MESSAGE_CHARS = 2000;
