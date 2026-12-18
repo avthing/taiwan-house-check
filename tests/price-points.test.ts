@@ -11,7 +11,9 @@ import {
   formatFloorLabel,
   isSpecialTransaction,
   lookupExactAddressCoord,
+  MAX_PLAUSIBLE_LAYOUT_COUNT,
   normalizeBuiltYearMonth,
+  parseBuildingLayout,
   parseChineseFloorNumber,
   parseElevatorFlag,
   parseTransactionAddressToHouseNumber,
@@ -316,5 +318,75 @@ describe('build-price-points（3.1 逐棟成交正規化與建置）', () => {
     expect(serialized).not.toContain('serial_number');
     expect(serialized).not.toContain('transaction_id');
     expect(b12.properties.id).toMatch(/^[a-f0-9]{16}$/);
+  });
+
+  it('CSV 沒有格局欄位時，每筆成交的 layout 為 null', () => {
+    const result = buildDistrictBuildingPoints({
+      csvList: [buildCsv([
+        ['大安區', '房地(土地+建物)', '臺北市大安區仁愛路四段12號八樓', '1150620', '八層', '十二層', '住宅大樓(11層含以上有電梯)', '住家用', '1000115', '99.17355', '15000000', '151250', '', '0', '', 'S1', '有'],
+      ])],
+      exactMap: makeExactMap([{ district: '大安區', roadNorm: '仁愛路4段', houseNumber: '12號', lng: 121.551, lat: 25.0375, canonicalAddress: '臺北市大安區仁愛路四段12號' }]),
+      startDate: '2025-10-01',
+      endDate: '2026-09-30',
+      periodLabel: '2025 Q4～2026 Q3',
+      releaseId: 'taipei-test',
+    });
+    const tx = result.districtFiles.get('daan')!.features[0].properties.transactions;
+    expect(tx).toHaveLength(1);
+    expect(tx[0].layout).toBeNull();
+  });
+});
+
+describe('build-price-points（建物現況格局）', () => {
+  it('parseBuildingLayout：正常、未填、缺值、異常值與開放式', () => {
+    expect(parseBuildingLayout('3', '2', '2')).toEqual({ rooms: 3, halls: 2, baths: 2 });
+    expect(parseBuildingLayout(' 4 ', '2', '1')).toEqual({ rooms: 4, halls: 2, baths: 1 });
+    // 三項全 0 代表原始資料未填，不是 0 房 0 廳 0 衛
+    expect(parseBuildingLayout('0', '0', '0')).toBeNull();
+    // 房為 0 但廳或衛不為 0（例如開放式）照原值保留
+    expect(parseBuildingLayout('0', '1', '1')).toEqual({ rooms: 0, halls: 1, baths: 1 });
+    expect(parseBuildingLayout('0', '0', '3')).toEqual({ rooms: 0, halls: 0, baths: 3 });
+    // 缺值、非整數、負數
+    expect(parseBuildingLayout('', '2', '2')).toBeNull();
+    expect(parseBuildingLayout('3', '', '2')).toBeNull();
+    expect(parseBuildingLayout('3', '2', '')).toBeNull();
+    expect(parseBuildingLayout('3.5', '2', '2')).toBeNull();
+    expect(parseBuildingLayout('-1', '2', '2')).toBeNull();
+    expect(parseBuildingLayout('三', '2', '2')).toBeNull();
+    // 登錄異常：任一項超過上限整筆不採用，上限本身（20）仍採用
+    expect(parseBuildingLayout('65', '2', '65')).toBeNull();
+    expect(parseBuildingLayout('3', '21', '2')).toBeNull();
+    expect(parseBuildingLayout('20', '2', '2')).toEqual({ rooms: 20, halls: 2, baths: 2 });
+    expect(MAX_PLAUSIBLE_LAYOUT_COUNT).toBe(20);
+  });
+
+  it('逐棟建置把房廳衛寫進每筆成交，未填者為 null，且輸出不含隔間或其他原始欄位', () => {
+    const header = ['鄉鎮市區', '交易標的', '土地位置建物門牌', '交易年月日', '移轉層次', '總樓層數', '建物型態', '主要用途', '建築完成年月', '建物移轉總面積平方公尺', '總價元', '單價元平方公尺', '車位類別', '車位移轉總面積平方公尺', '備註', '編號', '電梯', '建物現況格局-房', '建物現況格局-廳', '建物現況格局-衛', '建物現況格局-隔間'];
+    const row = (floor: string, date: string, room: string, hall: string, bath: string) => [
+      '大安區', '房地(土地+建物)', `臺北市大安區仁愛路四段12號${floor}樓`, date, `${floor}層`, '十二層', '住宅大樓(11層含以上有電梯)', '住家用', '1000115', '99.17355', '30000000', '302500', '', '0', '', `SERIAL-${floor}`, '有', room, hall, bath, '有',
+    ];
+    const csv = [header, ['district'], row('五', '1150115', '3', '2', '2'), row('六', '1150116', '0', '0', '0'), row('七', '1150117', '0', '1', '1'), row('八', '1150118', '65', '2', '65')]
+      .map((cols) => cols.join(','))
+      .join('\n');
+
+    const result = buildDistrictBuildingPoints({
+      csvList: [csv],
+      exactMap: makeExactMap([{ district: '大安區', roadNorm: '仁愛路4段', houseNumber: '12號', lng: 121.551, lat: 25.0375, canonicalAddress: '臺北市大安區仁愛路四段12號' }]),
+      startDate: '2025-10-01',
+      endDate: '2026-09-30',
+      periodLabel: '2025 Q4～2026 Q3',
+      releaseId: 'taipei-test',
+    });
+    const feature = result.districtFiles.get('daan')!.features[0];
+    // 同棟四筆，依交易日由新到舊：八、七、六、五
+    expect(feature.properties.transactions.map((t) => t.layout)).toEqual([
+      null,
+      { rooms: 0, halls: 1, baths: 1 },
+      null,
+      { rooms: 3, halls: 2, baths: 2 },
+    ]);
+    const serialized = JSON.stringify(feature);
+    expect(serialized).not.toContain('隔間');
+    expect(serialized).not.toContain('SERIAL');
   });
 });

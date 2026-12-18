@@ -264,6 +264,9 @@ export const NEWTAIPEI_DISTRICT_SLUG_MAP: Readonly<Record<string, string>> = {
 export type BuildingCategory = 'highrise' | 'midrise' | 'apartment' | 'townhouse' | 'other';
 export type AgeTier = 'under10' | '10to20' | '20to30' | 'over30' | 'unknown';
 
+/** 建物現況格局（房、廳、衛的數量）。 */
+export type BuildingLayout = { rooms: number; halls: number; baths: number };
+
 export type BuildingTransaction = {
   date: string;                     // YYYY-MM-DD
   floor: string;                    // 移轉層次（簡化可讀）
@@ -275,6 +278,7 @@ export type BuildingTransaction = {
   totalPriceWan: number;            // 總價（萬元）
   unitPriceWan: number;             // 單價（萬元／坪）
   areaPing: number | null;          // 建物移轉面積（坪）
+  layout: BuildingLayout | null;    // 建物現況格局；未填、缺欄或異常值為 null
   ageYears: number | null;          // 屋齡（年）
   hasParking: boolean;
   parkingType: string | null;
@@ -423,6 +427,28 @@ export function parseElevatorFlag(raw: string): boolean | null {
   if (s === '有') return true;
   if (s === '無') return false;
   return null;
+}
+
+/** 房、廳、衛任一項超過此值視為登錄異常（實測新北曾出現 65 房），整筆格局不採用。 */
+export const MAX_PLAUSIBLE_LAYOUT_COUNT = 20;
+
+/**
+ * 解析實價登錄「建物現況格局-房／廳／衛」。回 null 的情況：任一欄缺失或空白、不是非負整數、
+ * 任一項超過 MAX_PLAUSIBLE_LAYOUT_COUNT、或三項全為 0（原始資料中代表未填，不是 0 房 0 廳 0 衛）。
+ * 房為 0 但廳或衛不為 0 的筆數（例如開放式）照原值保留，由使用端決定如何歸類。
+ */
+export function parseBuildingLayout(room: string, hall: string, bath: string): BuildingLayout | null {
+  const counts: number[] = [];
+  for (const raw of [room, hall, bath]) {
+    const s = raw.trim();
+    if (!/^\d{1,3}$/.test(s)) return null;
+    const n = Number(s);
+    if (n > MAX_PLAUSIBLE_LAYOUT_COUNT) return null;
+    counts.push(n);
+  }
+  const [rooms, halls, baths] = counts;
+  if (rooms === 0 && halls === 0 && baths === 0) return null;
+  return { rooms, halls, baths };
 }
 
 /** 將建築完成年月正規化為民國 YYYMM（若僅有年則為 YYY，無效或空白回 null）。 */
@@ -901,6 +927,9 @@ export function buildDistrictBuildingPoints(options: {
     const idxSerial = header.indexOf('編號');
     const idxElevator = header.indexOf('電梯');
     const idxMgmtOrg = header.indexOf('有無管理組織');
+    const idxRoom = header.indexOf('建物現況格局-房');
+    const idxHall = header.indexOf('建物現況格局-廳');
+    const idxBath = header.indexOf('建物現況格局-衛');
 
     if (idxDist === -1 || idxTarget === -1 || idxAddr === -1 || idxMainUse === -1 || idxUnitSqm === -1) {
       throw new Error('實價登錄 CSV 缺少逐棟建置必要欄位。');
@@ -1014,6 +1043,9 @@ export function buildDistrictBuildingPoints(options: {
         totalPriceWan: Math.round((totalNtd / 10_000) * 100) / 100,
         unitPriceWan: Math.round((pricePerPing / 10_000) * 100) / 100,
         areaPing,
+        layout: idxRoom !== -1 && idxHall !== -1 && idxBath !== -1
+          ? parseBuildingLayout(row[idxRoom] ?? '', row[idxHall] ?? '', row[idxBath] ?? '')
+          : null,
         ageYears: builtYearMonth ? computeAgeYears(builtYearMonth, isoDate) : null,
         hasParking,
         parkingType: parkType,
