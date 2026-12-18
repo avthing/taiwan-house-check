@@ -14,6 +14,14 @@
 
 ## [未發布]
 
+## [0.8.0] - 2026-12-18
+
+### 新增
+
+- 綁定自訂網域 `barstudio.dev`（舊的 workers.dev 網址仍可使用），統計與意見回饋同步認得新網域。
+- 桌機可比較同一縣市的兩個地點，查看各面向分數與距離，並複製比分表連結分享（#49）。
+- 匿名使用統計的篩選事件補上屋齡、921 後完工與新耐震條件（屋齡只送級距，不送精確數值）（#48）。
+
 ## [0.7.1] - 2026-12-13
 
 ### 文件
@@ -154,7 +162,8 @@
 
 - 臺北底圖授權與裁切實測、地圖骨架驗收報告、資料來源調查。
 
-[未發布]: https://github.com/avthing/taiwan-house-check/compare/v0.7.1...develop
+[未發布]: https://github.com/avthing/taiwan-house-check/compare/v0.8.0...develop
+[0.8.0]: https://github.com/avthing/taiwan-house-check/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/avthing/taiwan-house-check/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/avthing/taiwan-house-check/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/avthing/taiwan-house-check/compare/v0.5.0...v0.6.0

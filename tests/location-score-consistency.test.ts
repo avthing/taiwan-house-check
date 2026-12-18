@@ -9,6 +9,9 @@ import {
 } from '../src/locationScore';
 import type { LayerEntry } from '../src/layerTypes';
 import type { BuildingLivabilityScore } from '../src/livabilityScore';
+import { computeLivabilityBreakdown, resolveScoreView } from '../src/livabilityScore';
+import { getCityConfig } from '../src/cityConfig';
+import { scoreComparisonPlace } from '../src/placeComparisonScore';
 
 /**
  * 一致性硬性驗證：同一座標若恰有逐棟建物，前端即時量測（src/locationScore＋locationMeasure）
@@ -138,6 +141,27 @@ const HAS_DIST_DATA = CITIES.every((c) =>
 );
 
 describe.skipIf(!HAS_DIST_DATA)('地址環境評分與逐棟預算分數一致性（真實 release 資料）', () => {
+  it('比分表與建物明細總分一致，臺北、新北、桃園各兩棟（共六棟）', async () => {
+    let checked = 0;
+    for (const city of CITIES) {
+      const { layers } = await readJson(`dist/data/${city.releaseId}/manifest.json`) as { layers: LayerEntry[] };
+      const collection = await collectLocationMeasureInput(layers, distFetchJson, getCityConfig(city.id).transitScoring);
+      const scorer = createLocationScorer(collection);
+      for (const building of await loadSampleBuildings(city.releaseId)) {
+        const [lng, lat] = building.coords;
+        const options = {
+          cityId: city.id, weights: { transit: 25, living: 25, medical: 20, park: 15 }, includeTemple: true,
+        };
+        const actual = scoreComparisonPlace({ lng, lat, source: 'building', buildingScore: building.livability }, scorer, options);
+        const detail = resolveScoreView(building.livability, options).primary;
+        expect(actual.score.score.toFixed(1), city.id).toBe(computeLivabilityBreakdown(detail.items, options.weights).total.toFixed(1));
+        expect(actual.differsFromDetail).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked).toBe(6);
+  }, 30_000);
+
   for (const city of CITIES) {
     it(`${city.id}：抽驗建物之即時評分與預算分數逐欄位一致`, async () => {
       const manifest = (await readJson(`dist/data/${city.releaseId}/manifest.json`)) as {

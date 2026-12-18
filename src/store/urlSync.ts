@@ -12,6 +12,7 @@
 import type { StoreApi } from 'zustand/vanilla';
 import type { MapStoreState } from './mapStore';
 import { decodeUrlSearch, encodeUrlState } from './urlCodec';
+import { COMPARISON_SLOTS } from '../placeComparison';
 
 function currentCityParam(): string | null {
   return new URLSearchParams(window.location.search).get('city');
@@ -27,21 +28,46 @@ export function installUrlSync(store: StoreApi<MapStoreState>): () => void {
       defaultScenarios: state.defaultScenarios,
     });
     const nextSearch = query ? `?${query}` : '';
-    if (nextSearch === window.location.search) return;
+    const locatedSlots = COMPARISON_SLOTS.filter((slot) => state.comparisonPlaces[slot]?.source === 'locate');
+    const historyState = locatedSlots.length ? { comparisonLocatedSlots: locatedSlots } : null;
+    if (nextSearch === window.location.search) {
+      const currentSlots = window.history.state?.comparisonLocatedSlots ?? [];
+      if (String(currentSlots) !== String(locatedSlots)) {
+        window.history.replaceState(historyState, '', window.location.href);
+      }
+      return;
+    }
     const nextUrl = nextSearch ? `${window.location.pathname}${nextSearch}` : window.location.pathname;
     const nextCity = new URLSearchParams(nextSearch).get('city');
     if (nextCity !== currentCityParam()) {
-      window.history.pushState(null, '', nextUrl);
+      window.history.pushState(historyState, '', nextUrl);
     } else {
-      window.history.replaceState(null, '', nextUrl);
+      window.history.replaceState(historyState, '', nextUrl);
     }
   };
 
-  const onPopState = () => {
+  // 定位來源只留在本分頁的歷史項目。重新整理或返回仍會提醒，分享的 URL 不攜帶來源。
+  const decodeCurrentEntry = () => {
     const decoded = decodeUrlSearch(window.location.search);
-    store.getState().applyUrlState(decoded, { resetMissing: true });
+    const places = decoded.comparisonPlaces;
+    const locatedSlots: unknown = window.history.state?.comparisonLocatedSlots;
+    if (places && Array.isArray(locatedSlots)) {
+      for (const slot of COMPARISON_SLOTS) {
+        const place = places[slot];
+        if (place && locatedSlots.includes(slot)) places[slot] = { ...place, source: 'locate' };
+      }
+    }
+    return decoded;
   };
 
+  const onPopState = () => {
+    store.getState().applyUrlState(decodeCurrentEntry(), { resetMissing: true });
+  };
+
+  if (window.history.state?.comparisonLocatedSlots) {
+    const { comparisonPlaces, invalidComparison } = decodeCurrentEntry();
+    if (comparisonPlaces) store.getState().applyUrlState({ comparisonPlaces, invalidComparison });
+  }
   const unsubscribe = store.subscribe(write);
   window.addEventListener('popstate', onPopState);
   write();

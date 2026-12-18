@@ -25,6 +25,11 @@ import { formatLivabilityTooltipSummary, resolveScoreView } from './livabilitySc
 import { SCORE_THRESHOLD_VERSION } from './scoreThresholds';
 import type { BuildingLivabilityScore } from './livabilityScore';
 import { Inspector } from './Inspector';
+import { AddToComparison, ComparisonPanel, ComparisonTray } from './PlaceComparisonPanel';
+import { COMPARISON_SLOTS, isWithinCityBounds, omitComparisonFromUrl } from './placeComparison';
+import type { ComparisonPlace } from './placeComparison';
+import { useComparisonBoundary, useComparisonMarkers, useComparisonScores, useDesktopComparison } from './usePlaceComparison';
+import { track } from './analytics/track';
 import { SettingsPanel } from './SettingsPanel';
 import { FeedbackPanel } from './FeedbackPanel';
 import type { FeedbackPageInfo } from './FeedbackPanel';
@@ -196,7 +201,7 @@ export function TaipeiMap() {
   /** 位置評分圖釘 Marker。 */
   const locationMarkerRef = useRef<Marker | null>(null);
   /** 位置評分器組裝快取（每城市只組裝一次；切換城市時失效）。 */
-  const locationScorerPromiseRef = useRef<{ cityId: string; promise: Promise<LocationScorer> } | null>(null);
+  const locationScorerPromiseRef = useRef<{ layers: LayerEntry[]; promise: Promise<LocationScorer> } | null>(null);
   /** 靜態 JSON 抓取快取（以完整 URL 為鍵，供涵蓋檢查與評分資料按需載入共用）。 */
   const jsonFetchCacheRef = useRef<Map<string, Promise<unknown>>>(new Map());
   const viewportLoadSeqRef = useRef(0);
@@ -853,6 +858,21 @@ export function TaipeiMap() {
     return pending;
   }, []);
 
+  const locationBoundaryUrl = manifestLayers.find((layer) => layer.id === 'district-boundary')?.dataUrl
+    ?? priceLayerDataUrl ?? undefined;
+  const getLocationScorer = useCallback(() => {
+    const cached = locationScorerPromiseRef.current;
+    if (cached?.layers === manifestLayers) return cached.promise;
+    const promise = collectLocationMeasureInput(manifestLayers, fetchJsonCached, getCityConfig(cityId).transitScoring)
+      .then(createLocationScorer);
+    const entry = { layers: manifestLayers, promise };
+    locationScorerPromiseRef.current = entry;
+    void promise.catch(() => {
+      if (locationScorerPromiseRef.current === entry) locationScorerPromiseRef.current = null;
+    });
+    return promise;
+  }, [cityId, manifestLayers, fetchJsonCached]);
+
   /** 計算指定中心點 500／1000／1500m 內的各 POI 類別累計數量（專注模式與位置評分共用）。 */
   const buildPoiSummary = useCallback(async (center: LngLat): Promise<PoiRadiusSummary[]> => {
     const poiLayers = manifestLayers.filter(
@@ -885,9 +905,9 @@ export function TaipeiMap() {
   }, [manifestLayers]);
 
   /** 進入位置評分：清除建物選取（兩種專注狀態互斥），設定評分點。 */
-  const enterLocationScore = useCallback((lng: number, lat: number, label: string | null) => {
+  const enterLocationScore = useCallback((lng: number, lat: number, label: string | null, source: LocationScorePoint['source'] = 'point') => {
     setSelectedBuilding(null);
-    setLocationPoint({ lng, lat, label });
+    setLocationPoint({ lng, lat, label, source });
   }, []);
   const enterLocationScoreRef = useRef(enterLocationScore);
   enterLocationScoreRef.current = enterLocationScore;
@@ -1771,9 +1791,6 @@ export function TaipeiMap() {
     }
   }, [selectedBuilding]);
 
-  // 尚未選點時由模式本身接管，選點後同一層交給位置評分面板。
-  useEscapeLayer(escapePriority.inspector, locationModeArmed && !locationPoint, () => setLocationModeArmed(false));
-
   // 位置評分主流程：涵蓋檢查（行政區界）→ 組裝該城市量測資料（快取）→ 即時量測評分 → 圈內設施統計。
   useEffect(() => {
     if (!locationPoint) return;
@@ -1782,31 +1799,19 @@ export function TaipeiMap() {
     setLocationScore(null);
     setLocationDistrict(null);
     setLocationPoiSummary(null);
-    const layersSnapshot = manifestLayers;
     const point: LngLat = [locationPoint.lng, locationPoint.lat];
     void (async () => {
       try {
-        const boundaryLayer = layersSnapshot.find((l) => l.id === 'district-boundary');
-        const boundaryUrl = boundaryLayer?.dataUrl ?? priceLayerDataUrl;
         let district: string | null = null;
-        if (boundaryUrl) {
-          const boundary = (await fetchJsonCached(boundaryUrl)) as BoundaryFeatureCollection;
+        if (locationBoundaryUrl) {
+          const boundary = (await fetchJsonCached(locationBoundaryUrl)) as BoundaryFeatureCollection;
           district = findDistrictAtPoint(boundary, point[0], point[1]);
           if (!district) {
             if (seq === locationSeqRef.current) setLocationStatus('outside');
             return;
           }
         }
-        let scorerEntry = locationScorerPromiseRef.current;
-        if (!scorerEntry || scorerEntry.cityId !== cityId) {
-          const promise = (async () => {
-            const collection = await collectLocationMeasureInput(layersSnapshot, fetchJsonCached, getCityConfig(cityId).transitScoring);
-            return createLocationScorer(collection);
-          })();
-          scorerEntry = { cityId, promise };
-          locationScorerPromiseRef.current = scorerEntry;
-        }
-        const scorer = await scorerEntry.promise;
+        const scorer = await getLocationScorer();
         if (seq !== locationSeqRef.current) return;
         const rawScore = scorer.scoreAt(point[0], point[1]);
         setLocationDistrict(district);
@@ -1821,7 +1826,7 @@ export function TaipeiMap() {
         if (seq === locationSeqRef.current) setLocationStatus('error');
       }
     })();
-  }, [locationPoint, cityId, manifestLayers, priceLayerDataUrl, fetchJsonCached, buildPoiSummary]);
+  }, [locationPoint, locationBoundaryUrl, fetchJsonCached, getLocationScorer, buildPoiSummary]);
 
   // 專注模式圈內設施統計：計算被選建物 500／1000／1500m 內的各類設施累計數量，顯示於明細面板。
   useEffect(() => {
@@ -1913,7 +1918,7 @@ export function TaipeiMap() {
         } else {
           searchMarkerRef.current?.remove();
           searchMarkerRef.current = null;
-          enterLocationScore(candidate.lng, candidate.lat, candidate.label);
+          enterLocationScore(candidate.lng, candidate.lat, candidate.label, 'search');
         }
       });
     }
@@ -2010,7 +2015,64 @@ export function TaipeiMap() {
         ? '本機底圖預覽。'
         : '目前未提供底圖。你仍可平移及縮放。';
 
-  const inspectorOpen = Boolean(selectedBuilding) || Boolean(locationPoint);
+  const comparisonDesktop = useDesktopComparison();
+  const comparisonPlaces = useMapStore((state) => state.comparisonPlaces);
+  const comparisonNotice = useMapStore((state) => state.comparisonNotice);
+  const comparisonOpen = useMapStore((state) => state.comparisonOpen);
+  const comparisonVisible = comparisonDesktop && comparisonOpen;
+  const buildingCoords = selectedBuilding && pricePointsStore.getBuildingCoords(selectedBuilding.id);
+  const comparisonCandidate: ComparisonPlace | null = selectedBuilding && buildingCoords
+    ? { lng: buildingCoords[0], lat: buildingCoords[1], label: selectedBuilding.address, source: 'building', buildingScore: selectedBuilding.livability }
+    : locationPoint && { ...locationPoint, source: locationPoint.source ?? 'point' };
+  const needsComparisonBoundary = comparisonDesktop && Boolean(comparisonCandidate || comparisonPlaces.A || comparisonPlaces.B);
+  const comparisonBoundary = useComparisonBoundary(
+    needsComparisonBoundary && !manifestLoading ? locationBoundaryUrl : undefined, fetchJsonCached,
+  );
+  const candidateCoverage = comparisonCandidate && (
+    !isWithinCityBounds(comparisonCandidate, cityId) ? 'outside'
+      : manifestLoading || comparisonBoundary === undefined ? 'loading'
+        : !comparisonBoundary ? 'unavailable'
+          : findDistrictAtPoint(comparisonBoundary, comparisonCandidate.lng, comparisonCandidate.lat)
+            ? 'inside' : 'outside'
+  );
+  const invalidSlots = useMemo(() => comparisonBoundary ? COMPARISON_SLOTS.filter((slot) => {
+    const place = comparisonPlaces[slot];
+    return place && !findDistrictAtPoint(comparisonBoundary, place.lng, place.lat);
+  }) : [], [comparisonBoundary, comparisonPlaces]);
+  const comparisonValidated = Boolean(comparisonBoundary) && invalidSlots.length === 0;
+  useEffect(() => {
+    if (invalidSlots.length) mapStore.getState().discardInvalidComparison(comparisonPlaces, invalidSlots);
+  }, [comparisonPlaces, invalidSlots]);
+  useComparisonMarkers(map, mapReadyTick, comparisonDesktop && comparisonValidated && mapLoaded, comparisonPlaces);
+  const comparisonScoreOptions = useMemo(() => ({
+    cityId, weights: livabilityWeights, includeTemple: includeTempleNimby,
+  }), [cityId, livabilityWeights, includeTempleNimby]);
+  const comparisonScores = useComparisonScores(
+    comparisonVisible && comparisonValidated, comparisonPlaces, getLocationScorer, comparisonScoreOptions,
+  );
+  const comparisonActions = {
+    places: comparisonPlaces,
+    onRemove: mapStore.getState().removeComparison,
+    onSwap: mapStore.getState().swapComparison,
+  };
+  function addComparisonCandidate() {
+    if (!comparisonCandidate?.source || candidateCoverage !== 'inside') return;
+    if (mapStore.getState().addComparison(comparisonCandidate)) {
+      track('compare_add', { city: cityId, source: comparisonCandidate.source });
+    }
+  }
+  const comparisonAction = comparisonDesktop && comparisonCandidate && candidateCoverage ? (
+    <AddToComparison
+      place={comparisonCandidate}
+      places={comparisonPlaces}
+      coverage={candidateCoverage}
+      onAdd={addComparisonCandidate}
+    />
+  ) : undefined;
+
+  // 尚未選點時由模式本身接管，選點後交給位置評分面板或比分表。
+  useEscapeLayer(escapePriority.inspector, locationModeArmed && !locationPoint && !comparisonVisible, () => setLocationModeArmed(false));
+  const inspectorOpen = comparisonVisible || Boolean(selectedBuilding) || Boolean(locationPoint);
   /** 檢視面板寬度（2026-12-10：左緣可拖曳 320～640px，預設 380px，記 localStorage）。 */
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => loadInspectorWidth());
 
@@ -2027,8 +2089,25 @@ export function TaipeiMap() {
   }
 
   const recordFinderFilters = useMapAnalytics({
-    cityId, selectedBuilding, locationOpen: Boolean(locationPoint), layerLoadStates, mapFailed, releaseUnavailable,
+    cityId, selectedBuilding, locationOpen: Boolean(locationPoint), comparisonOpen: comparisonVisible && comparisonValidated,
+    layerLoadStates, mapFailed, releaseUnavailable,
   });
+  const buildingDetail = (
+    <BuildingPriceDetail
+      building={selectedBuilding}
+      period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
+      priceFilter={priceFilter}
+      showScore={scoreModeEnabled}
+      includeTempleNimby={includeTempleNimby}
+      weights={livabilityWeights}
+      cityId={cityId}
+      showNationalScore={showNationalScore}
+      poiSummary={focusPoiSummary}
+      mode={mode}
+      comparisonAction={selectedBuilding && mode === 'expert' ? comparisonAction : undefined}
+      onClose={() => setSelectedBuilding(null)}
+    />
+  );
 
   return (
     <div
@@ -2180,6 +2259,10 @@ export function TaipeiMap() {
       >
         <div ref={container} className="map-canvas" />
 
+        {comparisonDesktop && !comparisonVisible && (
+          <ComparisonTray {...comparisonActions} notice={comparisonNotice} onOpen={() => mapStore.getState().setComparisonOpen(true)} />
+        )}
+
         {!workspaceOpen && (
           <button
             type="button"
@@ -2312,58 +2395,48 @@ export function TaipeiMap() {
           onWidthChange={handleInspectorWidthChange}
           onWidthCommit={handleInspectorWidthCommit}
         >
-          {mode === 'novice' && selectedBuilding ? (
-            <VerdictCard
-              building={selectedBuilding}
-              includeTempleNimby={includeTempleNimby}
-              weights={livabilityWeights}
+          {comparisonVisible ? (
+            <ComparisonPanel
+              {...comparisonActions}
               cityId={cityId}
-              showNationalScore={showNationalScore}
-              onClose={() => setSelectedBuilding(null)}
-            >
-              <BuildingPriceDetail
-                building={selectedBuilding}
-                period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
-                priceFilter={priceFilter}
-                showScore={scoreModeEnabled}
+              scores={comparisonScores}
+              loading={manifestLoading || comparisonBoundary === undefined || (comparisonValidated && comparisonScores === undefined)}
+              notice={comparisonNotice}
+              canShare={comparisonValidated}
+              onBack={() => mapStore.getState().setComparisonOpen(false)}
+            />
+          ) : (
+            <>
+              {mode === 'novice' && selectedBuilding ? (
+                <VerdictCard
+                  building={selectedBuilding}
+                  includeTempleNimby={includeTempleNimby}
+                  weights={livabilityWeights}
+                  cityId={cityId}
+                  showNationalScore={showNationalScore}
+                  comparisonAction={comparisonAction}
+                  onClose={() => setSelectedBuilding(null)}
+                >
+                  {buildingDetail}
+                </VerdictCard>
+              ) : buildingDetail}
+
+              <LocationScorePanel
+                point={locationPoint}
+                district={locationDistrict}
+                status={locationStatus}
+                score={locationScore}
                 includeTempleNimby={includeTempleNimby}
                 weights={livabilityWeights}
                 cityId={cityId}
                 showNationalScore={showNationalScore}
-                poiSummary={focusPoiSummary}
+                poiSummary={locationPoiSummary}
                 mode={mode}
-                onClose={() => setSelectedBuilding(null)}
+                comparisonAction={selectedBuilding ? undefined : comparisonAction}
+                onClose={closeLocationScore}
               />
-            </VerdictCard>
-          ) : (
-            <BuildingPriceDetail
-              building={selectedBuilding}
-              period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
-              priceFilter={priceFilter}
-              showScore={scoreModeEnabled}
-              includeTempleNimby={includeTempleNimby}
-              weights={livabilityWeights}
-              cityId={cityId}
-              showNationalScore={showNationalScore}
-              poiSummary={focusPoiSummary}
-              mode={mode}
-              onClose={() => setSelectedBuilding(null)}
-            />
+            </>
           )}
-
-          <LocationScorePanel
-            point={locationPoint}
-            district={locationDistrict}
-            status={locationStatus}
-            score={locationScore}
-            includeTempleNimby={includeTempleNimby}
-            weights={livabilityWeights}
-            cityId={cityId}
-            showNationalScore={showNationalScore}
-            poiSummary={locationPoiSummary}
-            mode={mode}
-            onClose={closeLocationScore}
-          />
         </Inspector>
       </div>
 
@@ -2382,7 +2455,7 @@ export function TaipeiMap() {
         open={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
         getPageInfo={(): FeedbackPageInfo => ({
-          url: window.location.href,
+          url: omitComparisonFromUrl(window.location.href),
           city: `${activeCity.name}（${cityId}）`,
           mode: mode === 'novice' ? '新手' : '專家',
           center: `${camera.lng.toFixed(5)}, ${camera.lat.toFixed(5)}, zoom ${camera.zoom.toFixed(1)}`,

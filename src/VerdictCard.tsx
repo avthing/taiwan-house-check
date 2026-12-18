@@ -100,9 +100,10 @@ export type VerdictCardProps = {
   onClose: () => void;
   /** 完整明細（成交明細＋分數面板），收在「查看完整明細」展開區。 */
   children?: ReactNode;
+  comparisonAction?: ReactNode;
 };
 
-export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, cityId, showNationalScore = false, onClose, children }: VerdictCardProps) {
+export function VerdictCard({ building, includeTempleNimby = false, weights: weightsProp, cityId, showNationalScore = false, onClose, children, comparisonAction }: VerdictCardProps) {
   const panelRef = usePanelEntrance(building.id);
   const [detailsOpen, setDetailsOpen] = useState(false);
   useEscapeLayer(escapePriority.inspector, true, onClose);
@@ -147,6 +148,7 @@ export function VerdictCard({ building, includeTempleNimby = false, weights: wei
         </button>
       </header>
 
+      {comparisonAction}
       {adjusted && total !== null ? (
         <>
           <div className={styles.verdictTotalRow}>

@@ -4,9 +4,10 @@ import { BUILDING_CATEGORY_LIST } from '../src/buildingPointsTypes';
 import { CITY_CONFIGS } from '../src/cityConfig';
 import { FINDER_FACILITY_LIST } from '../src/conditionFinder';
 import { NIMBY_SUBCATEGORIES } from '../src/nimbyDisplayFilter';
-import { DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
+import { AGE_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
 import { DISTRICTS_BY_CITY } from '../src/analytics/districts';
 import { VISITOR_ID_PATTERN } from '../src/analytics/events';
+import { COMPARISON_SOURCES } from '../src/placeComparison';
 
 export type AnalyticsEnv = { EVENTS?: AnalyticsEngineDataset };
 
@@ -40,7 +41,10 @@ const explore = z.strictObject({
   unitMin: z.enum(UNIT_PRICE_BANDS).optional(),
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
   score: z.enum(SCORE_BANDS).optional(),
+  ageMin: z.enum(AGE_BANDS).optional(),
+  ageMax: z.enum(AGE_BANDS).optional(),
   post921Only: z.boolean().optional(),
+  newSeismic: z.boolean().optional(),
   hasManagementOnly: z.boolean().optional(),
   priceBasis: z.enum(['total', 'unit']).optional(),
   priceMin: z.enum([...TOTAL_PRICE_BANDS, ...UNIT_PRICE_BANDS]).optional(),
@@ -60,6 +64,10 @@ const finder = z.strictObject({
   cities: allowedList(cityIds).optional(),
   totalMax: z.enum(TOTAL_PRICE_BANDS).optional(),
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
+  ageMin: z.enum(AGE_BANDS).optional(),
+  ageMax: z.enum(AGE_BANDS).optional(),
+  post921: z.boolean().optional(),
+  newSeismic: z.boolean().optional(),
   mrt: z.enum(DISTANCE_BANDS).optional(),
   bus: z.enum(DISTANCE_BANDS).optional(),
   facilityDistance: z.enum(DISTANCE_BANDS).optional(),
@@ -84,6 +92,9 @@ const eventSchema = z.discriminatedUnion('name', [
     city, district: z.enum(districtNames), category: z.enum(categories),
   }).refine((props) => DISTRICTS_BY_CITY[props.city]?.includes(props.district))),
   event('location_score_open', z.strictObject({ city })),
+  event('compare_add', z.strictObject({ city, source: z.enum(COMPARISON_SOURCES) })),
+  event('compare_open', z.strictObject({ city })),
+  event('compare_share', z.strictObject({ city })),
   event('layer_toggle', z.strictObject({ layerId, on: z.boolean() })),
   event('source_view', z.strictObject({})),
   event('feedback_submit', z.strictObject({ ok: z.boolean() })),
@@ -91,8 +102,10 @@ const eventSchema = z.discriminatedUnion('name', [
   event('map_error', z.strictObject({ kind: z.enum(['init', 'manifest']) })),
 ]);
 
+const PROD_HOSTNAMES = new Set(['barstudio.dev', 'taiwan-house-check.avthing.workers.dev']);
+
 export function getHostKind(hostname: string): 'prod' | 'local' | 'preview' {
-  if (hostname === 'taiwan-house-check.avthing.workers.dev') return 'prod';
+  if (PROD_HOSTNAMES.has(hostname)) return 'prod';
   if (hostname === 'localhost' || hostname === '127.0.0.1') return 'local';
   return 'preview';
 }
@@ -126,7 +139,7 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
       typeof country === 'string' && /^[A-Z]{2}$/.test(country) ? country : '',
       'category' in props ? props.category : '',
       'layerId' in props ? props.layerId : '',
-      'kind' in props ? props.kind : '',
+      'kind' in props ? props.kind : 'source' in props ? props.source : '',
       explore?.surface ?? finder?.surface ?? '',
       explore?.totalMin ?? '',
       explore?.totalMax ?? finder?.totalMax ?? '',
@@ -144,17 +157,20 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
         categories: explore?.categories,
         nimbyHidden: explore?.nimbyHidden,
         cities: finder?.cities,
+        ageMin: explore?.ageMin ?? finder?.ageMin,
+        ageMax: explore?.ageMax ?? finder?.ageMax,
       }) : '',
     ],
     doubles: [
       hour, weekday,
       booleanValue('on' in props ? props.on : undefined),
       booleanValue('ok' in props ? props.ok : undefined),
-      booleanValue(explore?.post921Only),
+      booleanValue(explore?.post921Only ?? finder?.post921),
       booleanValue(explore?.hasManagementOnly),
       booleanValue(finder?.excludeNimby),
       booleanValue(finder?.excludeHazard),
       booleanValue(finder?.includeTempleNimby),
+      booleanValue(explore?.newSeismic ?? finder?.newSeismic),
     ],
   };
 }
