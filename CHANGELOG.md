@@ -14,6 +14,10 @@
 
 ## [未發布]
 
+### 修正
+
+- 自訂網域改為 `taiwan-house-check.barstudio.dev`（0.8.0 誤綁到根網域 `barstudio.dev`），並保留 workers.dev 舊網址可用（0.8.0 部署後曾短暫失效）。
+
 ## [0.8.0] - 2026-12-18
 
 ### 新增

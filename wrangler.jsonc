@@ -3,7 +3,8 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-06",
   "observability": { "enabled": true },
-  "routes": [{ "pattern": "barstudio.dev", "custom_domain": true }],
+  "workers_dev": true,
+  "routes": [{ "pattern": "taiwan-house-check.barstudio.dev", "custom_domain": true }],
   "dev": { "ip": "127.0.0.1", "port": 8787 },
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "house_check_events" }],
   "assets": {

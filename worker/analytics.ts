@@ -102,7 +102,7 @@ const eventSchema = z.discriminatedUnion('name', [
   event('map_error', z.strictObject({ kind: z.enum(['init', 'manifest']) })),
 ]);
 
-const PROD_HOSTNAMES = new Set(['barstudio.dev', 'taiwan-house-check.avthing.workers.dev']);
+const PROD_HOSTNAMES = new Set(['taiwan-house-check.barstudio.dev', 'taiwan-house-check.avthing.workers.dev']);
 
 export function getHostKind(hostname: string): 'prod' | 'local' | 'preview' {
   if (PROD_HOSTNAMES.has(hostname)) return 'prod';
