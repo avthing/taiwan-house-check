@@ -6,10 +6,10 @@
 
 | | 網址 |
 | --- | --- |
-| 介紹頁（根網址預設） | <https://taiwan-house-check.avthing.workers.dev/> |
-| 地圖 | <https://taiwan-house-check.avthing.workers.dev/map> |
-| 資料來源宣告 | <https://taiwan-house-check.avthing.workers.dev/sources> |
-| 隱私聲明 | <https://taiwan-house-check.avthing.workers.dev/privacy> |
+| 介紹頁（根網址預設） | <https://barstudio.dev/> |
+| 地圖 | <https://barstudio.dev/map> |
+| 資料來源宣告 | <https://barstudio.dev/sources> |
+| 隱私聲明 | <https://barstudio.dev/privacy> |
 
 目前版本與每個版本的變化見 [`CHANGELOG.md`](CHANGELOG.md)。
 
@@ -27,7 +27,7 @@
 - **生活與嫌惡設施**：交通（捷運、公車、台鐵、轉運站、高鐵、YouBike）、醫療、超商超市市場、公園，以及加油站、變電所、高壓電塔、殯葬、焚化廠、機場等嫌惡設施，各子類別都有專屬圖示，可逐項勾選。
 - **建物專注模式**：點選建物後只保留該棟，畫出 500／1000／1500 公尺距離圈，並列出圈內各類設施數量。
 - **離線門牌搜尋**：搜尋在瀏覽器內完成，輸入的地址不會送到任何外部服務（限有門牌檔的城市）。
-- **資料來源與隱私**：[`/sources`](https://taiwan-house-check.avthing.workers.dev/sources) 逐項列出每個圖層的來源、授權與版本；[`/privacy`](https://taiwan-house-check.avthing.workers.dev/privacy) 說明匿名使用統計。統計採同意制：你同意前不會送出任何事件，事件不含座標、地址、搜尋文字或 IP，可隨時撤回。事件清單見 [`docs/analytics-events.md`](docs/analytics-events.md)。
+- **資料來源與隱私**：[`/sources`](https://barstudio.dev/sources) 逐項列出每個圖層的來源、授權與版本；[`/privacy`](https://barstudio.dev/privacy) 說明匿名使用統計。統計採同意制：你同意前不會送出任何事件，事件不含座標、地址、搜尋文字或 IP，可隨時撤回。事件清單見 [`docs/analytics-events.md`](docs/analytics-events.md)。
 - **介紹頁與互動引導**：介紹頁用捲動帶你認識產品；地圖頂欄的問號按鈕提供 3 步操作引導。
 - **回饋按鈕**：頂欄的「回饋」會經 Turnstile 驗證後，在本 repo 自動開一則 GitHub issue，並附上當下的頁面狀態（網址、城市、圖層等）。
 

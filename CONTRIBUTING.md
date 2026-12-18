@@ -219,7 +219,7 @@ npx wrangler secret list    # 只列名稱，不顯示值
 
 - 值只在互動提示中貼上，不要放在指令參數、檔案或對話裡。
 - `wrangler secret put` 只寫入設定，不是部署，不違反「不要手動部署」的規則。
-- Turnstile widget 的 Hostname Management 要加入正式站網域。
+- Turnstile widget 的 Hostname Management 要加入正式站網域（`barstudio.dev` 與 `taiwan-house-check.avthing.workers.dev`）。
 - PAT 要設到期日；到期後回饋會回 502，需換新 token 並重設 secret。
 - 建議在 repo 先建立 `feedback`、`bug`、`suggestion`、`other` 四個 label；沒建的話 issue 仍會開，只是不帶 label。
 

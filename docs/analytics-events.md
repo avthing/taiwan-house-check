@@ -62,7 +62,7 @@
 | `blob3` | `city` |
 | `blob4` | `district` |
 | `blob5` | `mode` |
-| `blob6` | `hostKind`，正式主機 `taiwan-house-check.avthing.workers.dev` 為 `prod`，`localhost` 與 `127.0.0.1` 為 `local`，其餘為 `preview` |
+| `blob6` | `hostKind`，正式主機 `barstudio.dev` 與 `taiwan-house-check.avthing.workers.dev` 為 `prod`，`localhost` 與 `127.0.0.1` 為 `local`，其餘為 `preview` |
 | `blob7` | Cloudflare 提供的兩碼國家代碼 |
 | `blob8` | `category` |
 | `blob9` | `layerId` |
