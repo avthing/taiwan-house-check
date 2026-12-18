@@ -7,9 +7,10 @@ export function webAnalyticsBeacon(publicSiteToken?: string): Plugin {
     name: 'web-analytics-beacon',
     transformIndexHtml() {
       const token = publicSiteToken?.trim();
-      // Vite 的 HTML 屬性序列化需要先處理引號，避免破壞 JSON 或標籤。
       if (!token) return [];
-      const config = JSON.stringify({ token }).replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+      // 屬性值直接給原始 JSON，由 Vite 負責 HTML 跳脫；先自行跳脫會被再跳脫一次，
+      // 瀏覽器還原後變成 &#34; 而不是引號，Cloudflare 腳本就解析不了 JSON。
+      const config = JSON.stringify({ token });
       return [{
         tag: 'script',
         attrs: {
