@@ -2,7 +2,8 @@ import styles from './ActiveFilterBar.module.css';
 import { BUILDING_CATEGORY_MAP } from './buildingPointsTypes';
 import { ALL_BUILDING_CATEGORIES, formatPriceRangeLabel, isCategoryFilterActive } from './priceFilter';
 import { formatUnknownAgeNotice, hasBuildingAgeCondition, readAgeSelection, SEISMIC_OPTIONS } from './buildingAgeFilter';
-import { createDefaultSearchFilter, searchFilterAgeCriteria } from './searchFilter';
+import { createDefaultSearchFilter, isSearchFilterActive, searchFilterAgeCriteria } from './searchFilter';
+import { EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
 import type { BuildingSearchFilterState } from './searchFilter';
 
 export type ActiveFilterBarProps = {
@@ -29,7 +30,7 @@ export function ActiveFilterBar({
   const unitLabel = formatPriceRangeLabel({ basis: 'unit', minPrice: filter.unitMin, maxPrice: filter.unitMax, categories: [] });
   const catActive = isCategoryFilterActive(filter);
   const ageActive = hasBuildingAgeCondition(searchFilterAgeCriteria(filter));
-  if (!totalLabel && !unitLabel && !catActive && !ageActive) return null;
+  if (!isSearchFilterActive(filter)) return null;
 
   const catLabels = filter.categories.map((c) => BUILDING_CATEGORY_MAP[c]?.shortLabel ?? c);
   const isEmpty = !loadingAllDistricts && matchedBuildingCount === 0;
@@ -57,6 +58,19 @@ export function ActiveFilterBar({
   if (ageMax != null) ageChip(`屋齡 ${ageMax} 年內`, () => removeBound('ageMax'));
   if (post921Only) ageChip(SEISMIC_OPTIONS[0].label, () => onChange({ ...filter, post921Only: false }));
   if (newSeismic) ageChip(SEISMIC_OPTIONS[1].label, () => onChange({ ...filter, newSeismic: false }));
+  const chip = (label: string, remove: () => void) => chips.push({ label, aria: `移除篩選：${label}`, remove });
+  if (filter.minScore !== null) chip(`環境評分 ≥ ${filter.minScore} 分`, () => onChange({ ...filter, minScore: null }));
+  if (filter.hasManagementOnly) chip('有管理組織', () => onChange({ ...filter, hasManagementOnly: false }));
+  if (filter.mrtMaxM !== null) chip(`捷運 ${filter.mrtMaxM} 公尺內`, () => onChange({ ...filter, mrtMaxM: null }));
+  if (filter.busMaxM !== null) chip(`公車 ${filter.busMaxM} 公尺內`, () => onChange({ ...filter, busMaxM: null }));
+  for (const facility of filter.facilities) {
+    chip(
+      `${EMBEDDED_FACILITY_LABELS[facility]} ${filter.facilityDistanceM} 公尺內`,
+      () => onChange({ ...filter, facilities: filter.facilities.filter((id) => id !== facility) }),
+    );
+  }
+  if (filter.excludeNimby) chip('避開嫌惡設施', () => onChange({ ...filter, excludeNimby: false }));
+  if (filter.excludeHazard) chip('避開災害高風險區', () => onChange({ ...filter, excludeHazard: false }));
 
   return (
     <div

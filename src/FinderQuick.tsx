@@ -29,7 +29,9 @@ import type { AgeRange, AgeSelection, BuildingAgeCriteria } from './buildingAgeF
  * 縣市未勾時快捷搜尋預設搜全部九市（基隆無逐棟資料，引擎會跳過並提示）。
  */
 
-const QUICK_FACILITIES: readonly FinderFacilityId[] = ['school', 'park', 'market', 'hospital'];
+// 學校、市場要查周邊資料，尚不支援即時篩選（條件已併入統一篩選），暫時從快捷拿掉；
+// 之後與藥局、超商一起以即時篩選的形式回來。
+const QUICK_FACILITIES: readonly FinderFacilityId[] = ['park', 'hospital'];
 const ALL_CITY_IDS = CITY_CONFIGS.map((city) => city.id);
 
 const MRT_OPTIONS: readonly { value: number | null; label: string }[] = [

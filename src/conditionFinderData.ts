@@ -173,7 +173,7 @@ export async function loadFinderCityBuildings(
   onDistrict?: (loadedDistricts: number, totalDistricts: number, loadedBuildings: number, loadedBytes: number) => void,
 ): Promise<{ status: FinderCityLoadStatus; buildings: FinderBuilding[] }> {
   const city = getCityConfig(cityId);
-  const cacheKey = `${cityId}:${city.releaseId}:${includeTempleNimby ? 'temple' : 'default'}:dual-score-v1`;
+  const cacheKey = `${cityId}:${city.releaseId}:${includeTempleNimby ? 'temple' : 'default'}:dual-score-v2`;
   const cached = cityBuildingsCache.get(cacheKey);
   if (cached) {
     const buildings = await cached;
@@ -214,6 +214,8 @@ export async function loadFinderCityBuildings(
                 ageYears: getBuildingAgeYears(f.properties),
                 latest: f.properties.latest,
                 latestAny: f.properties.latestAny ?? null,
+                buildingCategory: f.properties.buildingCategory,
+                hasManagementOrg: f.properties.hasManagementOrg,
                 livability: f.properties.livability,
               },
               includeTempleNimby,

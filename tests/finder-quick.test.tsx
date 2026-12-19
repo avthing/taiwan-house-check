@@ -106,13 +106,19 @@ describe('FinderQuick', () => {
 
   it('設施勾選會更新 criteria', () => {
     const handlers = renderQuick();
-    const schoolBox = container.querySelector('input[aria-label="附近要有學校"]') as HTMLInputElement;
+    const parkBox = container.querySelector('input[aria-label="附近要有公園"]') as HTMLInputElement;
     act(() => {
-      schoolBox.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      parkBox.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(handlers.onCriteriaChange).toHaveBeenCalledWith(
-      expect.objectContaining({ facilities: ['school'] }),
+      expect.objectContaining({ facilities: ['park'] }),
     );
+  });
+
+  it('周邊資料型設施（學校、市場）暫不在快捷內', () => {
+    renderQuick();
+    expect(container.querySelector('input[aria-label="附近要有學校"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="附近要有市場"]')).toBeNull();
   });
 
   it('結果清單點選會呼叫 onSelectResult', () => {

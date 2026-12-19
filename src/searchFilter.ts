@@ -4,10 +4,21 @@
  * - 環境評分：總分下限；以縣市分數為主（2026-12-11 雙分數拍板），
  *   跟隨設定頁寺廟開關；基隆或舊資料包 fallback 全國分數。
  * - 建物條件：屋齡、921 後完工、新耐震規範世代（推估）、有管理組織。
+ * - 環境條件（2b-1 併入條件找房）：捷運／公車距離、附近要有（公園、醫院、診所）、
+ *   避開嫌惡設施、避開災害高風險區；取自逐棟內嵌量測，與條件找房共用同一份判斷。
  * 篩選只影響逐棟成交點的顯示與筆數，不改任何評分計算；狀態存 localStorage。
  */
 import type { BuildingCategory, BuildingPointFeature, BuildingPointProperties, BuildingTransaction } from './buildingPointsTypes';
 import { primaryScoreTotal } from './livabilityScore';
+import {
+  DEFAULT_FACILITY_DISTANCE_M,
+  EMBEDDED_FACILITY_IDS,
+  embeddedFacilityDistanceM,
+  hasLivabilityConditions,
+  livabilityFactsFromMeasurements,
+  matchesLivabilityConditions,
+} from './livabilityConditions';
+import type { EmbeddedFacilityId } from './livabilityConditions';
 import { DEFAULT_AGE_RANGE, hasBuildingAgeCondition, matchBuildingAge, readAgeSelection, validateAgeRange } from './buildingAgeFilter';
 import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
 import {
@@ -32,6 +43,15 @@ export type BuildingSearchFilterState = AgeSelection & {
   hasManagementOnly: boolean;
   /** 要保留的房屋類型；全部類型＝不限，空陣列＝啟用但沒有符合的棟。 */
   categories: BuildingCategory[];
+  /** 捷運出入口距離上限（公尺），null＝不限。 */
+  mrtMaxM: number | null;
+  /** 公車站距離上限（公尺），null＝不限。 */
+  busMaxM: number | null;
+  /** 附近要有的設施（每一項都須在 facilityDistanceM 內）。 */
+  facilities: EmbeddedFacilityId[];
+  facilityDistanceM: number;
+  excludeNimby: boolean;
+  excludeHazard: boolean;
 };
 
 export const SEARCH_FILTER_STORAGE_KEY = 'taiwan-house-check.searchFilter';
@@ -48,6 +68,12 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
     newSeismic: false,
     hasManagementOnly: false,
     categories: [...ALL_BUILDING_CATEGORIES],
+    mrtMaxM: null,
+    busMaxM: null,
+    facilities: [],
+    facilityDistanceM: DEFAULT_FACILITY_DISTANCE_M,
+    excludeNimby: false,
+    excludeHazard: false,
   };
 }
 
@@ -55,7 +81,7 @@ export function isSearchFilterActive(filter: BuildingSearchFilterState): boolean
   return filter.unitMin !== null || filter.unitMax !== null
     || filter.totalMin !== null || filter.totalMax !== null
     || filter.minScore !== null || hasBuildingAgeCondition(searchFilterAgeCriteria(filter)) || filter.hasManagementOnly
-    || isCategoryFilterActive(filter);
+    || isCategoryFilterActive(filter) || hasLivabilityConditions(filter);
 }
 
 const intersectMin = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
@@ -93,6 +119,14 @@ export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSear
   return true;
 }
 
+function validateLivabilityConditions(filter: BuildingSearchFilterState): string | null {
+  const positive = (value: number | null) => value === null || (Number.isFinite(value) && value > 0);
+  if (!positive(filter.mrtMaxM)) return '捷運距離請輸入大於 0 的公尺數。';
+  if (!positive(filter.busMaxM)) return '公車距離請輸入大於 0 的公尺數。';
+  if (!Number.isFinite(filter.facilityDistanceM) || !(filter.facilityDistanceM > 0)) return '設施距離請輸入大於 0 的公尺數。';
+  return null;
+}
+
 /** 檢驗面板輸入合法性（任一範圍最小值不可大於最大值、不可為負；評分下限 0–100）。 */
 export function validateSearchFilter(filter: BuildingSearchFilterState): string | null {
   const checkRange = (min: number | null, max: number | null, label: string): string | null => {
@@ -104,6 +138,7 @@ export function validateSearchFilter(filter: BuildingSearchFilterState): string 
   return checkRange(filter.unitMin, filter.unitMax, '單價')
     ?? checkRange(filter.totalMin, filter.totalMax, '總價')
     ?? validateAgeRange(filter)
+    ?? validateLivabilityConditions(filter)
     ?? (filter.minScore !== null && (!Number.isFinite(filter.minScore) || filter.minScore < 0 || filter.minScore > 100)
       ? '評分下限須介於 0–100。'
       : null);
@@ -150,6 +185,7 @@ export function applyBuildingSearchFilter(
   const priceActive = hasPriceCondition(filter);
   const ageCriteria = searchFilterAgeCriteria(filter);
   const categoryActive = isCategoryFilterActive(filter);
+  const livabilityActive = hasLivabilityConditions(filter);
   const selectedCategories = new Set<BuildingCategory>(filter.categories);
   const out: BuildingPointFeature[] = [];
   let matchedTransactionCount = 0;
@@ -165,6 +201,13 @@ export function applyBuildingSearchFilter(
       if (score === null || score < filter.minScore) continue;
     }
     if (filter.hasManagementOnly && props.hasManagementOrg !== true) continue;
+    if (livabilityActive) {
+      // 沒有逐棟量測的棟無法驗證環境條件，視為不符合（與評分下限同口徑）。
+      const measurements = props.livability?.measurements;
+      if (!measurements) continue;
+      const facts = livabilityFactsFromMeasurements(measurements, options.includeTempleNimby);
+      if (!matchesLivabilityConditions(facts, filter, (facility) => embeddedFacilityDistanceM(facts, facility))) continue;
+    }
 
     const matchingTxs = priceActive ? props.transactions.filter((tx) => matchesSearchPrice(tx, filter)) : null;
     if (matchingTxs?.length === 0) continue;
@@ -232,6 +275,9 @@ export function loadSearchFilterFromStorage(
     const num = (v: unknown): number | null => (
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
     );
+    const positiveNum = (v: unknown): number | null => (
+      typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null
+    );
     const next: BuildingSearchFilterState = {
       unitMin: num(parsed.unitMin),
       unitMax: num(parsed.unitMax),
@@ -245,6 +291,14 @@ export function loadSearchFilterFromStorage(
       newSeismic: parsed.newSeismic === true,
       hasManagementOnly: parsed.hasManagementOnly === true,
       categories: [...ALL_BUILDING_CATEGORIES],
+      mrtMaxM: positiveNum(parsed.mrtMaxM),
+      busMaxM: positiveNum(parsed.busMaxM),
+      facilities: Array.isArray(parsed.facilities)
+        ? EMBEDDED_FACILITY_IDS.filter((id) => (parsed.facilities as unknown[]).includes(id))
+        : [],
+      facilityDistanceM: positiveNum(parsed.facilityDistanceM) ?? DEFAULT_FACILITY_DISTANCE_M,
+      excludeNimby: parsed.excludeNimby === true,
+      excludeHazard: parsed.excludeHazard === true,
     };
     if (validateSearchFilter(next) !== null) return fallback;
     if (Array.isArray(parsed.categories)) {

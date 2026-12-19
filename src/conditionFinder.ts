@@ -18,11 +18,10 @@
 import {
   computeScoreTotalFromMeasurements,
   formatHazardSummary,
-  nimbyGroupedDeduction,
-  nimbyGroupedDeductionWithTemple,
-  nimbyGroupDistances,
-  totalHazardDeduction,
 } from './livabilityScore';
+import { livabilityFactsFromMeasurements, matchesLivabilityConditions } from './livabilityConditions';
+import { isCategoryFilterActive } from './priceFilter';
+import type { BuildingCategory } from './buildingPointsTypes';
 import {
   NATIONAL_SCORE_THRESHOLDS,
   SCORE_THRESHOLD_VERSION,
@@ -76,6 +75,17 @@ export type FinderCriteria = BuildingAgeCriteria & AgeSelection & {
   unitPriceMax: number | null;
   /** 總價上限（萬），null＝不限。 */
   totalPriceMax: number | null;
+  /**
+   * 以下五項來自統一篩選狀態（2b-1）：推薦前 10 名與地圖即時篩選用同一組條件。
+   * 價格比對最近一筆成交（地圖則比對每筆交易）；缺省＝不限。
+   */
+  unitPriceMin?: number | null;
+  totalPriceMin?: number | null;
+  /** 環境評分總分下限（縣市分數為主，與地圖同口徑）。 */
+  minScore?: number | null;
+  /** 要保留的房屋類型；缺省或全選＝不限。 */
+  categories?: BuildingCategory[];
+  hasManagementOnly?: boolean;
   /** 捷運出入口距離上限（公尺），null＝不限。 */
   mrtMaxM: number | null;
   /** 公車站距離上限（公尺），null＝不限。 */
@@ -167,6 +177,10 @@ export type FinderBuilding = {
   /** 災害扣分精簡摘要（formatHazardSummary；無扣分且無液化無資料時為 null）。 */
   hazardSummary?: string | null;
   hasLivability: boolean;
+  /** 房屋類型（供統一篩選的類型條件；舊的本機搜尋結果缺此欄）。 */
+  buildingCategory?: BuildingCategory;
+  /** 實價登錄「有管理組織」（僅 true 才算有；舊的本機搜尋結果缺此欄）。 */
+  hasManagementOrg?: boolean;
 };
 
 /** 由逐棟量測投影為搜尋用輕量紀錄（不改公式，只取用既有數值）。 */
@@ -184,6 +198,8 @@ export function projectFinderBuilding(
     ageYears?: number | null;
     latest: { unitPriceWan: number; totalPriceWan: number } | null;
     latestAny: { unitPriceWan: number; totalPriceWan: number } | null;
+    buildingCategory?: BuildingCategory;
+    hasManagementOrg?: boolean | null;
     livability:
       | {
           score: number;
@@ -199,13 +215,9 @@ export function projectFinderBuilding(
   const priceSource = input.latest ?? input.latestAny;
   const m = input.livability?.measurements;
   const transitItem = input.livability?.items.find((i) => i.key === 'transit');
-  let nimbyDeduction = 0;
-  if (m) {
-    const groups = nimbyGroupDistances(m.nimby);
-    nimbyDeduction = includeTempleNimby
-      ? nimbyGroupedDeductionWithTemple(groups.standardDistanceM, groups.towerDistanceM, groups.templeDistanceM)
-      : nimbyGroupedDeduction(groups.standardDistanceM, groups.towerDistanceM);
-  }
+  // 嫌惡與天災扣分與地圖即時篩選共用同一份計算（livabilityConditions）。
+  const facts = m ? livabilityFactsFromMeasurements(m, includeTempleNimby) : null;
+  const nimbyDeduction = facts?.nimbyDeduction ?? 0;
   // 雙分數：全國與縣市皆由量測即時算（跟隨寺廟偏好）；舊資料包（門檻版本不符）
   // 縣市分數為 null，主顯示 fallback 全國分數。
   const scoreNational = m
@@ -223,7 +235,7 @@ export function projectFinderBuilding(
     })
     : null;
   // 天災合計扣分由量測分項重算（與評分公式同口徑，共用上限 −20；舊版量測缺新欄位時僅淹水計分）。
-  const hazardDeduction = m ? totalHazardDeduction(m.hazard) : 0;
+  const hazardDeduction = facts?.hazardDeduction ?? 0;
   const hazardSummary = m ? formatHazardSummary(m.hazard) : null;
   return {
     id: input.id,
@@ -255,6 +267,8 @@ export function projectFinderBuilding(
     hazardDeduction,
     hazardSummary,
     hasLivability: Boolean(input.livability),
+    buildingCategory: input.buildingCategory ?? 'other',
+    hasManagementOrg: input.hasManagementOrg === true,
   };
 }
 
@@ -341,33 +355,24 @@ function matchFinderBuilding(b: FinderBuilding, criteria: FinderCriteria, poiInd
 
 function matchesOtherFinderCriteria(b: FinderBuilding, criteria: FinderCriteria, poiIndexes: FinderPoiIndexes): boolean {
   if (!b.hasLivability || b.score === null) return false;
-  if (criteria.unitPriceMax !== null) {
-    if (b.unitPrice === null || b.unitPrice > criteria.unitPriceMax) return false;
+  const priceBounds = [
+    [b.unitPrice, criteria.unitPriceMin ?? null, criteria.unitPriceMax],
+    [b.totalPrice, criteria.totalPriceMin ?? null, criteria.totalPriceMax],
+  ] as const;
+  for (const [price, min, max] of priceBounds) {
+    if (min === null && max === null) continue;
+    if (price === null || (min !== null && price < min) || (max !== null && price > max)) return false;
   }
-  if (criteria.totalPriceMax !== null) {
-    if (b.totalPrice === null || b.totalPrice > criteria.totalPriceMax) return false;
-  }
-  const mrtSet = criteria.mrtMaxM !== null;
-  const busSet = criteria.busMaxM !== null;
-  if (mrtSet || busSet) {
-    const mrtOk = mrtSet && b.mrtDistanceM !== null && b.mrtDistanceM <= (criteria.mrtMaxM as number);
-    const busOk = busSet && b.busDistanceM !== null && b.busDistanceM <= (criteria.busMaxM as number);
-    if (!mrtOk && !busOk) return false;
-  }
-  for (const facility of criteria.facilities) {
+  if (criteria.minScore != null && b.score < criteria.minScore) return false;
+  if (criteria.categories && isCategoryFilterActive({ categories: criteria.categories })
+    && !criteria.categories.includes(b.buildingCategory ?? 'other')) return false;
+  if (criteria.hasManagementOnly && b.hasManagementOrg !== true) return false;
+  return matchesLivabilityConditions(b, criteria, (facility) => {
     const meta = FINDER_FACILITY_MAP[facility];
-    let distance: number | null;
-    if (meta.source === 'embedded') {
-      distance = embeddedFacilityDistance(b, facility);
-    } else {
-      const index = poiIndexes.get(b.cityId)?.get(facility);
-      distance = index ? index.nearestDistanceM([b.lng, b.lat], criteria.facilityDistanceM) : null;
-    }
-    if (distance === null || distance > criteria.facilityDistanceM) return false;
-  }
-  if (criteria.excludeNimby && b.nimbyDeduction > 0) return false;
-  if (criteria.excludeHazard && (b.hazardDeduction ?? 0) >= 8) return false;
-  return true;
+    if (meta.source === 'embedded') return embeddedFacilityDistance(b, facility);
+    const index = poiIndexes.get(b.cityId)?.get(facility);
+    return index ? index.nearestDistanceM([b.lng, b.lat], criteria.facilityDistanceM) : null;
+  });
 }
 
 /**
