@@ -5,7 +5,7 @@
  * - view：cityId、camera（城市集合、中心、縮放）→ 進 URL。
  * - layers：enabledLayerIds、showPriceFill、priceDisplayMode、opacities、
  *   selectedScenarios → 進 URL。
- * - filters：priceFilter、nimbyDisplayFilter、searchFilter、
+ * - filters：nimbyDisplayFilter、searchFilter（金額、房屋類型、評分、屋齡等棟層級條件只有這一份）、
  *   includeTempleNimby → 進 URL（分數門檻啟用時寺廟計分一併編碼）。
  * - interaction（選取明細、搜尋輸入、面板開合）：不進 store、不進 URL，
  *   仍由 TaipeiMap 元件狀態持有。
@@ -20,12 +20,6 @@ import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
 import { defaultOpacityFor } from '../layerDefaults';
 import type { LayerEntry } from '../layerTypes';
 import type { PriceDisplayMode } from '../buildingPointsTypes';
-import {
-  createDefaultPriceFilter,
-  loadPriceFilterFromStorage,
-  savePriceFilterToStorage,
-} from '../priceFilter';
-import type { PriceFilterState } from '../priceFilter';
 import {
   createDefaultNimbyDisplayFilter,
   loadNimbyDisplayFilterFromStorage,
@@ -130,7 +124,6 @@ export type MapStoreState = {
   applyManifestLayerDefaults: (layers: readonly LayerEntry[]) => void;
 
   // ---- filters（進 URL） ----
-  priceFilter: PriceFilterState;
   nimbyDisplayFilter: NimbyDisplayFilterState;
   searchFilter: BuildingSearchFilterState;
   includeTempleNimby: boolean;
@@ -138,7 +131,6 @@ export type MapStoreState = {
   showNationalScore: boolean;
   /** 環境參考分數四面向權重（使用者偏好，不進 URL；預設 30／25／15／10）。 */
   livabilityWeights: LivabilityWeights;
-  setPriceFilter: (next: PriceFilterState) => void;
   setNimbyDisplayFilter: (next: NimbyDisplayFilterState) => void;
   setSearchFilter: (next: BuildingSearchFilterState) => void;
   setIncludeTempleNimby: (next: boolean) => void;
@@ -157,7 +149,7 @@ function readInitialSearch(): string {
 function buildInitialState(search: string): Omit<MapStoreState,
   'setCity' | 'setCamera' | 'setMode' | 'toggleLayer' | 'setEnabledLayerIds' | 'setShowPriceFill'
   | 'setPriceDisplayMode' | 'setOpacity' | 'setScenario' | 'applyManifestLayerDefaults'
-  | 'setPriceFilter' | 'setNimbyDisplayFilter' | 'setSearchFilter' | 'setIncludeTempleNimby' | 'setShowNationalScore'
+  | 'setNimbyDisplayFilter' | 'setSearchFilter' | 'setIncludeTempleNimby' | 'setShowNationalScore'
   | 'addComparison' | 'removeComparison' | 'swapComparison' | 'setComparisonOpen' | 'discardInvalidComparison'
   | 'setLivabilityWeights' | 'applyUrlState'> {
   const decoded = decodeUrlSearch(search);
@@ -182,7 +174,6 @@ function buildInitialState(search: string): Omit<MapStoreState,
     defaultEnabledLayerIds: [...DEFAULT_ENABLED_LAYER_IDS],
     defaultOpacities: {},
     defaultScenarios: {},
-    priceFilter: decoded.priceFilter ?? loadPriceFilterFromStorage(),
     nimbyDisplayFilter: decoded.nimbyDisplayFilter ?? loadNimbyDisplayFilterFromStorage(),
     searchFilter: decoded.searchFilter ?? loadSearchFilterFromStorage(),
     includeTempleNimby: decoded.includeTempleNimby ?? loadIncludeTempleNimby(),
@@ -323,11 +314,6 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
       });
     },
 
-    setPriceFilter: (next: PriceFilterState) => {
-      set({ priceFilter: next });
-      savePriceFilterToStorage(next);
-    },
-
     setNimbyDisplayFilter: (next: NimbyDisplayFilterState) => {
       set({ nimbyDisplayFilter: next });
       saveNimbyDisplayFilterToStorage(next);
@@ -413,8 +399,6 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
       else if (resetMissing) patch.opacities = { ...state.defaultOpacities };
       if (decoded.selectedScenarios !== undefined) patch.selectedScenarios = decoded.selectedScenarios;
       else if (resetMissing) patch.selectedScenarios = { ...state.defaultScenarios };
-      if (decoded.priceFilter !== undefined) patch.priceFilter = decoded.priceFilter;
-      else if (resetMissing) patch.priceFilter = createDefaultPriceFilter();
       if (decoded.nimbyDisplayFilter !== undefined) patch.nimbyDisplayFilter = decoded.nimbyDisplayFilter;
       else if (resetMissing) patch.nimbyDisplayFilter = createDefaultNimbyDisplayFilter();
       if (decoded.searchFilter !== undefined) patch.searchFilter = decoded.searchFilter;

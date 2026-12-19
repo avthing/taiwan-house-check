@@ -35,7 +35,6 @@
 | 探索 `explore` | `ageMin`、`ageMax` | 屋齡下限、上限級距 |
 | 探索 `explore` | `post921Only`、`hasManagementOnly` | 布林 |
 | 探索 `explore` | `newSeismic` | 布林，勾選新耐震規範世代（推估） |
-| 探索 `explore` | `priceBasis`、`priceMin`、`priceMax` | `total` 或 `unit`，兩端各依對應格式分級 |
 | 探索 `explore` | `categories`、`nimbyHidden` | 已知建物分類 ID、已知嫌惡設施類別名稱 |
 | 找房 `finder`／`quick` | `cities` | 已知縣市 ID |
 | 找房 `finder`／`quick` | `totalMax`、`unitMax` | 總價、單價上限級距 |
@@ -49,7 +48,7 @@
 - 單價每 10 萬／坪一格，例如 `50-60`，100 萬／坪以上為 `100+`。分數下限同樣每 10 分一格。
 - 距離（公尺）為 `<=300`、`<=500`、`<=800`、`<=1000` 或 `>1000`，使用第一個符合的門檻。設施與其他枚舉清單先去重並排序，再以逗號串接。
 - 屋齡（年）的上下限都使用 `<=5`、`<=10`、`<=20`、`<=30`、`>30`，取第一個符合的門檻。無效、負數或非有限值一律省略。
-- 價格、距離、評分與屋齡只傳級距。未設定的屋齡與未勾選的 921 後完工、新耐震條件一律省略。探索序列化器讀取 `priceFilter`、`searchFilter`、`nimbyDisplayFilter`，找房與快捷從既有 `FinderCriteria` 表單狀態取值。
+- 價格、距離、評分與屋齡只傳級距。未設定的屋齡與未勾選的 921 後完工、新耐震條件一律省略。探索序列化器讀取 `searchFilter`（金額範圍、房屋類型、評分、屋齡等棟層級條件已合併為這一份）與 `nimbyDisplayFilter`，金額只以 `totalMin`／`totalMax`／`unitMin`／`unitMax` 送出，不再送 `priceBasis`／`priceMin`／`priceMax`（這三個欄位仍在 Worker 的白名單裡，舊版前端送來的事件照常收），找房與快捷從既有 `FinderCriteria` 表單狀態取值。
 
 ## Analytics Engine 寫入位置
 

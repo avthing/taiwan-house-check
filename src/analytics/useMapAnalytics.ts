@@ -53,8 +53,8 @@ export function useMapAnalytics(activity: MapActivity) {
           if (!next.enabledLayerIds.has(layerId)) track('layer_toggle', { layerId, on: false });
         }
       }
-      if ((next.priceFilter !== prev.priceFilter || next.searchFilter !== prev.searchFilter ||
-           next.nimbyDisplayFilter !== prev.nimbyDisplayFilter) && exploreFilterKey(next) !== exploreFilterKey(prev)) {
+      if ((next.searchFilter !== prev.searchFilter || next.nimbyDisplayFilter !== prev.nimbyDisplayFilter)
+          && exploreFilterKey(next) !== exploreFilterKey(prev)) {
         filters.schedule('explore', serializeExploreFilters(next));
       }
     });

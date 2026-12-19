@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createMapStore } from '../src/store/mapStore';
 import type { LayerEntry } from '../src/layerTypes';
 import { PRICE_FILTER_STORAGE_KEY } from '../src/priceFilter';
+import { SEARCH_FILTER_STORAGE_KEY } from '../src/searchFilter';
 import { MODE_STORAGE_KEY } from '../src/modePreference';
 
 function fakeLayer(overrides: Partial<LayerEntry> & { id: string }): LayerEntry {
@@ -82,9 +83,16 @@ describe('createMapStore 初始狀態', () => {
     );
     const store = createMapStore('?v=1&pfMin=3000&pfMax=5000');
     const s = store.getState();
-    expect(s.priceFilter.minPrice).toBe(3000);
-    expect(s.priceFilter.maxPrice).toBe(5000);
-    expect(s.priceFilter.categories).toHaveLength(5);
+    expect(s.searchFilter.totalMin).toBe(3000);
+    expect(s.searchFilter.totalMax).toBe(5000);
+    expect(s.searchFilter.categories).toHaveLength(5);
+    expect('priceFilter' in s).toBe(false);
+  });
+
+  it('新網址 sfCats 與 sf* 直接進同一份篩選', () => {
+    const s = createMapStore('?v=1&sfTotalMax=2500&sfCats=highrise,midrise').getState();
+    expect(s.searchFilter.totalMax).toBe(2500);
+    expect(s.searchFilter.categories).toEqual(['highrise', 'midrise']);
   });
 
   it('無 URL 篩選時沿用 localStorage', () => {
@@ -93,7 +101,17 @@ describe('createMapStore 初始狀態', () => {
       JSON.stringify({ basis: 'total', minPrice: 1000, maxPrice: 2000, categories: ['highrise'] }),
     );
     const store = createMapStore('');
-    expect(store.getState().priceFilter.minPrice).toBe(1000);
+    expect(store.getState().searchFilter.totalMin).toBe(1000);
+    expect(store.getState().searchFilter.categories).toEqual(['highrise']);
+  });
+
+  it('新舊 localStorage 並存：新鍵已有類型時不再讀舊鍵', () => {
+    window.localStorage.setItem(PRICE_FILTER_STORAGE_KEY, JSON.stringify({ basis: 'total', minPrice: 1000, maxPrice: 2000, categories: ['highrise'] }));
+    window.localStorage.setItem(SEARCH_FILTER_STORAGE_KEY, JSON.stringify({ unitMax: 80, categories: ['apartment'] }));
+    const s = createMapStore('').getState();
+    expect(s.searchFilter.unitMax).toBe(80);
+    expect(s.searchFilter.totalMin).toBeNull();
+    expect(s.searchFilter.categories).toEqual(['apartment']);
   });
 
   it('模式：無 URL、無紀錄時預設新手', () => {
@@ -251,11 +269,12 @@ describe('applyUrlState（popstate）', () => {
 });
 
 describe('篩選 setter 寫回 localStorage', () => {
-  it('setPriceFilter 同步寫入 storage', () => {
+  it('setSearchFilter 同步寫入 storage（含房屋類型），且不再寫舊的 priceFilter 鍵', () => {
     const store = createMapStore('');
-    store.getState().setPriceFilter({ basis: 'unit', minPrice: 55, maxPrice: 90, categories: ['highrise'] });
-    const raw = window.localStorage.getItem(PRICE_FILTER_STORAGE_KEY);
-    expect(JSON.parse(raw!).minPrice).toBe(55);
+    store.getState().setSearchFilter({ ...store.getState().searchFilter, unitMin: 55, unitMax: 90, categories: ['highrise'] });
+    const raw = window.localStorage.getItem(SEARCH_FILTER_STORAGE_KEY);
+    expect(JSON.parse(raw!)).toMatchObject({ unitMin: 55, unitMax: 90, categories: ['highrise'] });
+    expect(window.localStorage.getItem(PRICE_FILTER_STORAGE_KEY)).toBeNull();
   });
 
   it('setOpacity 拒絕越界值', () => {
