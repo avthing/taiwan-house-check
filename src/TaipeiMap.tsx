@@ -95,10 +95,13 @@ import {
 } from './poiIconSprites';
 import { PriceFilterControls } from './PriceFilterControls';
 import {
-  createDefaultPriceFilter,
-  filterBuildingFeatures,
-  isPriceFilterActive,
+  applyBuildingFilters,
+  isAnyBuildingFilterActive,
   recomputeFilteredDistrictCards,
+} from './buildingFilters';
+import {
+  createDefaultPriceFilter,
+  isPriceFilterActive,
 } from './priceFilter';
 import type { PriceFilterState } from './priceFilter';
 import { mountMapRuntime } from './mapRuntime';
@@ -112,7 +115,6 @@ import { buildNimbyMapFilter, visibleNimbySubcategories } from './nimbyDisplayFi
 import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
 import { SearchBuildingAgeControls, SearchFilterPanel } from './SearchFilterPanel';
 import {
-  applyBuildingSearchFilter,
   createDefaultSearchFilter,
   isSearchFilterActive,
 } from './searchFilter';
@@ -789,24 +791,18 @@ export function TaipeiMap() {
 
   const globalFilterSummary = useMemo(() => {
     const t0 = performance.now();
-    const res = filterBuildingFeatures(allLoadedFeatures, priceFilter);
-    // 搜尋面板篩選疊加於金額／類型篩選之上（AND）；房屋類型總棟數維持以篩選前母體計
-    const searched = applyBuildingSearchFilter(res.filteredFeatures, searchFilter, { includeTempleNimby });
+    // 與地圖視窗同步共用 applyBuildingFilters；cityId 兩處一致，評分下限才不會口徑不同
+    const res = applyBuildingFilters(allLoadedFeatures, { price: priceFilter, search: searchFilter }, { includeTempleNimby, cityId });
     const recomputeMs = Math.round((performance.now() - t0) * 100) / 100;
-    return {
-      ...res,
-      filteredFeatures: searched.filteredFeatures,
-      matchedBuildingCount: searched.matchedBuildingCount,
-      matchedTransactionCount: searched.matchedTransactionCount,
-      excludedUnknownAgeCount: searched.excludedUnknownAgeCount,
-      recomputeMs,
-    };
-  }, [allLoadedFeatures, priceFilter, searchFilter, includeTempleNimby]);
+    return { ...res, recomputeMs };
+  }, [allLoadedFeatures, priceFilter, searchFilter, includeTempleNimby, cityId]);
 
+  // 行政區卡片隨全部條件重算（金額、房屋類型、評分、屋齡、管理組織）
   const displayedDistrictCards = useMemo(() => {
-    if (!filterActive) return districtCards;
-    return recomputeFilteredDistrictCards(districtCards, allLoadedFeatures, priceFilter);
-  }, [filterActive, districtCards, allLoadedFeatures, priceFilter]);
+    const filters = { price: priceFilter, search: searchFilter };
+    if (!isAnyBuildingFilterActive(filters)) return districtCards;
+    return recomputeFilteredDistrictCards(districtCards, globalFilterSummary.filteredFeatures, filters);
+  }, [districtCards, globalFilterSummary, priceFilter, searchFilter]);
 
   // 依寺廟計分偏好切換行政區卡片顯示的分數欄位（建置端已預算雙分數，此處僅換顯示值）
   const effectiveDistrictCards = useMemo(() => {
@@ -1023,11 +1019,12 @@ export function TaipeiMap() {
 
     // 即時套用 4d 金額與房屋類型篩選並量測重算耗時；搜尋面板篩選疊加於其上（AND）
     const filterT0 = performance.now();
-    const priceFiltered = filterBuildingFeatures(rawInIntersecting, mapStore.getState().priceFilter).filteredFeatures;
-    const { filteredFeatures } = applyBuildingSearchFilter(priceFiltered, mapStore.getState().searchFilter, {
-      includeTempleNimby: mapStore.getState().includeTempleNimby,
-      cityId: mapStore.getState().cityId,
-    });
+    const storeState = mapStore.getState();
+    const { filteredFeatures } = applyBuildingFilters(
+      rawInIntersecting,
+      { price: storeState.priceFilter, search: storeState.searchFilter },
+      { includeTempleNimby: storeState.includeTempleNimby, cityId: storeState.cityId },
+    );
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
     for (const f of filteredFeatures) {

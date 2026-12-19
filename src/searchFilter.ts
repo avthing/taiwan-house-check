@@ -6,7 +6,7 @@
  * - 建物條件：屋齡、921 後完工、新耐震規範世代（推估）、有管理組織。
  * 篩選只影響逐棟成交點的顯示與筆數，不改任何評分計算；狀態存 localStorage。
  */
-import type { BuildingPointFeature, BuildingPointProperties } from './buildingPointsTypes';
+import type { BuildingPointFeature, BuildingPointProperties, BuildingTransaction } from './buildingPointsTypes';
 import { primaryScoreTotal } from './livabilityScore';
 import { DEFAULT_AGE_RANGE, hasBuildingAgeCondition, matchBuildingAge, readAgeSelection, validateAgeRange } from './buildingAgeFilter';
 import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
@@ -54,6 +54,15 @@ export function searchFilterAgeCriteria(filter: BuildingSearchFilterState): Buil
 export function hasPriceCondition(filter: BuildingSearchFilterState): boolean {
   return filter.unitMin !== null || filter.unitMax !== null
     || filter.totalMin !== null || filter.totalMax !== null;
+}
+
+/** 交易層級的單價＋總價上下限（含端點；null 為不限；兩組同時生效）。 */
+export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSearchFilterState): boolean {
+  if (filter.unitMin !== null && tx.unitPriceWan < filter.unitMin) return false;
+  if (filter.unitMax !== null && tx.unitPriceWan > filter.unitMax) return false;
+  if (filter.totalMin !== null && tx.totalPriceWan < filter.totalMin) return false;
+  if (filter.totalMax !== null && tx.totalPriceWan > filter.totalMax) return false;
+  return true;
 }
 
 /** 檢驗面板輸入合法性（任一範圍最小值不可大於最大值、不可為負；評分下限 0–100）。 */
@@ -125,13 +134,7 @@ export function applyBuildingSearchFilter(
     }
     if (filter.hasManagementOnly && props.hasManagementOrg !== true) continue;
 
-    const matchingTxs = priceActive ? props.transactions.filter((tx) => {
-      if (filter.unitMin !== null && tx.unitPriceWan < filter.unitMin) return false;
-      if (filter.unitMax !== null && tx.unitPriceWan > filter.unitMax) return false;
-      if (filter.totalMin !== null && tx.totalPriceWan < filter.totalMin) return false;
-      if (filter.totalMax !== null && tx.totalPriceWan > filter.totalMax) return false;
-      return true;
-    }) : null;
+    const matchingTxs = priceActive ? props.transactions.filter((tx) => matchesSearchPrice(tx, filter)) : null;
     if (matchingTxs?.length === 0) continue;
 
     const ageMatch = matchBuildingAge(props, ageCriteria);
