@@ -7,6 +7,9 @@ export type BuildingCategory = 'highrise' | 'midrise' | 'apartment' | 'townhouse
 export type AgeTier = 'under10' | '10to20' | '20to30' | 'over30' | 'unknown';
 export type BuildingTxInfoTag = '增建' | '陽台外推';
 
+/** 建物現況格局（房、廳、衛的數量）。 */
+export type BuildingLayout = { rooms: number; halls: number; baths: number };
+
 export type BuildingTransaction = {
   date: string;
   floor: string;
@@ -18,6 +21,11 @@ export type BuildingTransaction = {
   totalPriceWan: number;
   unitPriceWan: number;
   areaPing: number | null;
+  /**
+   * 實價登錄「建物現況格局」。null 代表未填、缺欄或異常值；舊版資料包沒有這個欄位（undefined）。
+   * 房為 0 但廳或衛不為 0 的筆數照原值保留（例如開放式），使用端自行歸類。
+   */
+  layout?: BuildingLayout | null;
   ageYears: number | null;
   hasParking: boolean;
   parkingType: string | null;
