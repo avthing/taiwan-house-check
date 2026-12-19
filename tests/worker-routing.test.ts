@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWorker, hasMapUrlParams, MAP_URL_PARAMS } from '../worker';
+import { createWorker, GUIDE_SLUGS, hasMapUrlParams, MAP_URL_PARAMS } from '../worker';
 
 /**
  * 頁面路由測試（2026-12-11 Barry 23:15 拍板 A）：
@@ -21,6 +21,12 @@ function mockAssets() {
       }
       if (url.pathname === '/intro.html') {
         return new Response(INTRO_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } });
+      }
+      if (url.pathname.startsWith('/guides/') && url.pathname.endsWith('.html')) {
+        return new Response(`<!doctype html><title>GUIDE</title>${url.pathname}`, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
       }
       return new Response(null, { status: 404 });
     }),
@@ -134,5 +140,108 @@ describe('頁面路由（預設介紹頁）', () => {
     }
     expect(hasMapUrlParams(new URLSearchParams(''))).toBe(false);
     expect(hasMapUrlParams(new URLSearchParams('utm_source=x&fbclid=y'))).toBe(false);
+  });
+});
+
+describe('主網域統一（*.workers.dev 301 轉址）', () => {
+  it('GET *.workers.dev 帶路徑與查詢參數 → 301 轉址至 barstudio.dev', async () => {
+    const { assets } = mockAssets();
+    const response = await app.request(
+      'https://taiwan-house-check.avthing.workers.dev/map?city=taipei&layers=soil-liquefaction',
+      {},
+      { ASSETS: assets },
+    );
+    expect(response.status).toBe(301);
+    expect(response.headers.get('location')).toBe(
+      'https://taiwan-house-check.barstudio.dev/map?city=taipei&layers=soil-liquefaction',
+    );
+  });
+
+  it('HEAD *.workers.dev → 301 轉址', async () => {
+    const { assets } = mockAssets();
+    const response = await app.request(
+      'https://taiwan-house-check.avthing.workers.dev/',
+      { method: 'HEAD' },
+      { ASSETS: assets },
+    );
+    expect(response.status).toBe(301);
+    expect(response.headers.get('location')).toBe('https://taiwan-house-check.barstudio.dev/');
+  });
+
+  it('正式網域與本機開發不轉址', async () => {
+    const { assets } = mockAssets();
+    for (const url of [
+      'https://taiwan-house-check.barstudio.dev/map',
+      'http://127.0.0.1:8787/map',
+      'http://localhost:5173/map',
+    ]) {
+      const response = await app.request(url, {}, { ASSETS: assets });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('location')).toBeNull();
+      expect(response.headers.get('x-robots-tag')).toBeNull();
+    }
+  });
+
+  it('develop 與分支預覽站（*.workers.dev）不轉址，並加上 X-Robots-Tag: noindex, nofollow', async () => {
+    const { assets } = mockAssets();
+    const response = await app.request(
+      'https://develop-taiwan-house-check.avthing.workers.dev/guides/',
+      {},
+      { ASSETS: assets },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('location')).toBeNull();
+    expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+  });
+
+  it('舊正式 workers.dev 上的 POST /api/e 不轉址', async () => {
+    const { assets } = mockAssets();
+    const response = await app.request(
+      'https://taiwan-house-check.avthing.workers.dev/api/e',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      },
+      { ASSETS: assets },
+    );
+    expect(response.status).not.toBe(301);
+    expect(response.headers.get('location')).toBeNull();
+  });
+});
+
+describe('/guides/* 主題懶人包路由', () => {
+  it('/guides 301 正規化至 /guides/（保留查詢參數），/guides/ 回傳 /guides/index.html（不受 free-quota 閘門影響）', async () => {
+    const { assets, requested } = mockAssets();
+    const redirectRes = await app.request('/guides?utm_source=test', {}, { ASSETS: assets });
+    expect(redirectRes.status).toBe(301);
+    expect(redirectRes.headers.get('location')).toBe('/guides/?utm_source=test');
+
+    const response = await app.request('/guides/', {}, { ASSETS: assets, FREE_QUOTA_EVIDENCE: '' });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('/guides/index.html');
+    expect(requested).toEqual(['/guides/index.html']);
+  });
+
+  it('所有合法 slug 回傳對應 HTML，帶尾斜線時 301 正規化至無尾斜線', async () => {
+    const { assets } = mockAssets();
+    for (const slug of GUIDE_SLUGS) {
+      const response = await app.request(`/guides/${slug}`, {}, { ASSETS: assets, FREE_QUOTA_EVIDENCE: '' });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(`/guides/${slug}.html`);
+
+      const trailingRes = await app.request(`/guides/${slug}/?utm_source=x`, {}, { ASSETS: assets });
+      expect(trailingRes.status).toBe(301);
+      expect(trailingRes.headers.get('location')).toBe(`/guides/${slug}?utm_source=x`);
+    }
+  });
+
+  it('未知 slug（含或不含尾斜線）回傳 404 且不回退首頁', async () => {
+    const { assets, requested } = mockAssets();
+    for (const path of ['/guides/non-existent-topic', '/guides/non-existent-topic/']) {
+      const response = await app.request(path, {}, { ASSETS: assets });
+      expect(response.status).toBe(404);
+    }
+    expect(requested).toEqual([]);
   });
 });

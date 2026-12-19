@@ -46,6 +46,7 @@ export default defineConfig(({ command, mode }) => ({
         intro: resolve(__dirname, 'intro.html'),
         sources: resolve(__dirname, 'sources.html'),
         privacy: resolve(__dirname, 'privacy.html'),
+        guides: resolve(__dirname, 'guides.html'),
       },
     },
   },

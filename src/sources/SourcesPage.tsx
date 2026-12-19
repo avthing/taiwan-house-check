@@ -19,12 +19,19 @@ function ExternalLink({ href, text, label = text, className }: {
   );
 }
 
-function PageLinks({ label, introText, showPrivacy }: { label: string; introText: string; showPrivacy?: boolean }) {
+function PageLinks({ label, introText, showPrivacy, showIntro }: {
+  label: string;
+  introText: string;
+  showPrivacy?: boolean;
+  showIntro?: boolean;
+}) {
   return (
     <nav className={styles.pageLinks} aria-label={label}>
-      <a href="/map" className={styles.mapLink}>回地圖</a>
-      <a href="/intro">{introText}</a>
+      <a href="/guides/">買房環境指南</a>
+      <a href="/sources">資料來源</a>
       {showPrivacy && <a href="/privacy">隱私聲明</a>}
+      {showIntro && <a href="/intro">{introText}</a>}
+      <a href="/map" className={styles.mapLink}>進入地圖</a>
     </nav>
   );
 }
@@ -34,8 +41,8 @@ export function SourcesPage() {
   return (
     <div className={styles.page} data-theme="survey-a">
       <header className={styles.header}>
-        <span>{siteName}</span>
-        <PageLinks label="頁首導覽" introText="看介紹" />
+        <a className={styles.brand} href="/">{siteName}</a>
+        <PageLinks label="頁首導覽" introText="看介紹" showPrivacy />
       </header>
 
       <main className={styles.main}>
@@ -127,7 +134,7 @@ export function SourcesPage() {
         <strong>{siteName}</strong>
         <p>本站程式碼採 <ExternalLink href="https://github.com/avthing/taiwan-house-check/blob/main/LICENSE" text="MIT 授權" />，資料依各來源的授權使用。</p>
         <p>發現資料有誤，請用地圖頁回饋按鈕。</p>
-        <PageLinks label="頁尾導覽" introText="回介紹" showPrivacy />
+        <PageLinks label="頁尾導覽" introText="回介紹" showPrivacy showIntro />
       </footer>
       <ConsentBanner />
     </div>

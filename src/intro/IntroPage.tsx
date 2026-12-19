@@ -184,10 +184,15 @@ export function IntroPage() {
       <div className={styles.paperGrid} aria-hidden="true" />
 
       <header className={styles.header}>
-        <span className={styles.brand}>台灣買房環境查詢地圖</span>
-        <a className={styles.headerCta} href="/map">
-          進入地圖
-        </a>
+        <a className={styles.brand} href="/">台灣買房環境查詢地圖</a>
+        <nav className={styles.headerNav} aria-label="主要導覽">
+          <a className={styles.headerLink} href="/guides/">買房環境指南</a>
+          <a className={styles.headerLink} href="/sources">資料來源</a>
+          <a className={styles.headerLink} href="/privacy">隱私聲明</a>
+          <a className={styles.headerCta} href="/map">
+            進入地圖
+          </a>
+        </nav>
       </header>
 
       <main className={styles.main}>
@@ -345,6 +350,7 @@ export function IntroPage() {
 
       <footer className={styles.footer}>
         <span>台灣買房環境查詢地圖</span>
+        <a className={styles.sourcesLink} href="/guides/">買房環境指南</a>
         <a className={styles.sourcesLink} href="/sources">資料來源</a>
         <a className={styles.sourcesLink} href="/privacy">隱私聲明</a>
         <span className={styles.footerNote}>

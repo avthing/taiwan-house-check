@@ -35,6 +35,9 @@ jobs:
       - name: Build application and sync public release assets
         run: npm run build
 
+      - name: Verify prerendered SEO outputs
+        run: npx vitest run tests/seo-guides.test.ts
+
       - name: Check public output gate
         run: npm run check:public-output
 

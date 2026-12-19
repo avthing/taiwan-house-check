@@ -21,7 +21,9 @@
       "/sources",
       "/sources/",
       "/privacy",
-      "/privacy/"
+      "/privacy/",
+      "/guides",
+      "/guides/*"
     ]
   },
   "previews": {}
