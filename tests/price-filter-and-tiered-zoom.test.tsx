@@ -17,16 +17,17 @@ import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
 import { DISTRICT_CARD_MAX_ZOOM } from '../src/districtCardConfig';
 import type { DistrictCardData } from '../src/districtCardConfig';
 import { PriceFilterControls } from '../src/PriceFilterControls';
+import { applyBuildingFilters, recomputeFilteredDistrictCards } from '../src/buildingFilters';
 import {
   createDefaultPriceFilter,
   filterBuildingFeatures,
   loadPriceFilterFromStorage,
   matchesPriceRange,
-  recomputeFilteredDistrictCards,
   savePriceFilterToStorage,
   validatePriceRange,
 } from '../src/priceFilter';
 import type { PriceFilterState } from '../src/priceFilter';
+import { createDefaultSearchFilter } from '../src/searchFilter';
 
 function makeBuilding(overrides: {
   id: string;
@@ -232,7 +233,9 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
       maxPrice: 3000,
       categories: ['apartment'],
     };
-    const filteredCards = recomputeFilteredDistrictCards(baseCards, [daanBldg], filter);
+    const filters = { price: filter, search: createDefaultSearchFilter() };
+    const { filteredFeatures } = applyBuildingFilters([daanBldg], filters, { includeTempleNimby: false });
+    const filteredCards = recomputeFilteredDistrictCards(baseCards, filteredFeatures, filters);
     expect(filteredCards[0].isFiltered).toBe(true);
     expect(filteredCards[0].avgPriceWanPerPing).toBe(90);
     expect(filteredCards[0].sampleCount).toBe(2);
@@ -245,7 +248,7 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
     expect(filteredCards[1].avgPriceWanPerPing).toBeNull();
 
     // 清除篩選還原官方數據
-    const restored = recomputeFilteredDistrictCards(baseCards, [daanBldg], createDefaultPriceFilter());
+    const restored = recomputeFilteredDistrictCards(baseCards, [daanBldg], { price: createDefaultPriceFilter(), search: createDefaultSearchFilter() });
     expect(restored[0].avgPriceWanPerPing).toBe(110);
     expect(restored[0].yoyChangePct).toBe(10);
   });

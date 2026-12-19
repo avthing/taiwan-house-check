@@ -6,8 +6,6 @@ import type {
   BuildingPointFeature,
   BuildingTransaction,
 } from './buildingPointsTypes';
-import { DISTRICT_CARD_MIN_SAMPLES } from './districtCardConfig';
-import type { DistrictCardData } from './districtCardConfig';
 
 export type PriceFilterBasis = 'total' | 'unit';
 
@@ -198,52 +196,6 @@ export function filterBuildingFeatures(
     matchedTransactionCount,
     categoryBuildingCounts,
   };
-}
-
-/** 篩選啟用時，改以符合篩選的交易於前端重算 12 行政區均價與樣本數（隱藏 YoY）。 */
-export function recomputeFilteredDistrictCards(
-  baseCards: readonly DistrictCardData[],
-  allFeatures: readonly BuildingPointFeature[],
-  filter: PriceFilterState,
-): DistrictCardData[] {
-  if (!isPriceFilterActive(filter)) {
-    return [...baseCards];
-  }
-
-  const selectedCats = new Set(filter.categories);
-  const rangeActive = isPriceRangeActive(filter);
-  const byDistrict = new Map<string, { sumUnitWan: number; count: number }>();
-
-  for (const f of allFeatures) {
-    const cat = f.properties.buildingCategory ?? 'other';
-    if (!selectedCats.has(cat)) continue;
-    const d = f.properties.district;
-    let bucket = byDistrict.get(d);
-    if (!bucket) {
-      bucket = { sumUnitWan: 0, count: 0 };
-      byDistrict.set(d, bucket);
-    }
-    for (const tx of f.properties.transactions) {
-      if (rangeActive && !matchesPriceRange(tx, filter)) continue;
-      bucket.sumUnitWan += tx.unitPriceWan;
-      bucket.count += 1;
-    }
-  }
-
-  return baseCards.map((card) => {
-    const bucket = byDistrict.get(card.district);
-    const count = bucket?.count ?? 0;
-    const avgWan = count > 0 ? Math.round((bucket!.sumUnitWan / count) * 100) / 100 : null;
-    return {
-      ...card,
-      avgPriceWanPerPing: avgWan,
-      avgPricePerPing: avgWan !== null ? Math.round(avgWan * 10_000) : null,
-      sampleCount: count,
-      lowSample: count > 0 && count < DISTRICT_CARD_MIN_SAMPLES,
-      yoyChangePct: null,
-      isFiltered: true,
-    };
-  });
 }
 
 /** 格式化金額篩選條件標籤文字（供浮動篩選列顯示）。 */
