@@ -6,10 +6,17 @@
  * - 建物條件：屋齡、921 後完工、新耐震規範世代（推估）、有管理組織。
  * 篩選只影響逐棟成交點的顯示與筆數，不改任何評分計算；狀態存 localStorage。
  */
-import type { BuildingPointFeature, BuildingPointProperties, BuildingTransaction } from './buildingPointsTypes';
+import type { BuildingCategory, BuildingPointFeature, BuildingPointProperties, BuildingTransaction } from './buildingPointsTypes';
 import { primaryScoreTotal } from './livabilityScore';
 import { DEFAULT_AGE_RANGE, hasBuildingAgeCondition, matchBuildingAge, readAgeSelection, validateAgeRange } from './buildingAgeFilter';
 import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
+import {
+  ALL_BUILDING_CATEGORIES,
+  isCategoryFilterActive,
+  isPriceRangeActive,
+  loadPriceFilterFromStorage,
+} from './priceFilter';
+import type { PriceFilterState } from './priceFilter';
 
 export { isPost921Built } from './buildingAgeFilter';
 
@@ -23,6 +30,8 @@ export type BuildingSearchFilterState = AgeSelection & {
   post921Only: boolean;
   newSeismic: boolean;
   hasManagementOnly: boolean;
+  /** 要保留的房屋類型；全部類型＝不限，空陣列＝啟用但沒有符合的棟。 */
+  categories: BuildingCategory[];
 };
 
 export const SEARCH_FILTER_STORAGE_KEY = 'taiwan-house-check.searchFilter';
@@ -38,13 +47,32 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
     post921Only: false,
     newSeismic: false,
     hasManagementOnly: false,
+    categories: [...ALL_BUILDING_CATEGORIES],
   };
 }
 
 export function isSearchFilterActive(filter: BuildingSearchFilterState): boolean {
   return filter.unitMin !== null || filter.unitMax !== null
     || filter.totalMin !== null || filter.totalMax !== null
-    || filter.minScore !== null || hasBuildingAgeCondition(searchFilterAgeCriteria(filter)) || filter.hasManagementOnly;
+    || filter.minScore !== null || hasBuildingAgeCondition(searchFilterAgeCriteria(filter)) || filter.hasManagementOnly
+    || isCategoryFilterActive(filter);
+}
+
+const intersectMin = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
+const intersectMax = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
+
+/**
+ * 把舊版獨立的「金額範圍＋房屋類型」併入搜尋篩選（舊網址 `pf*`、舊 localStorage 用）。
+ * 金額範圍轉成同一基準的單價或總價上下限，與既有上下限取交集（兩份原本就是 AND，語意不變）；
+ * 交集後最小值大於最大值時捨棄舊金額範圍、保留其他條件，不丟錯。房屋類型一律取舊值。
+ */
+export function mergeLegacyPriceFilter(search: BuildingSearchFilterState, price: PriceFilterState): BuildingSearchFilterState {
+  const withCategories = { ...search, categories: [...price.categories] };
+  if (!isPriceRangeActive(price)) return withCategories;
+  const merged = price.basis === 'total'
+    ? { ...withCategories, totalMin: intersectMin(search.totalMin, price.minPrice), totalMax: intersectMax(search.totalMax, price.maxPrice) }
+    : { ...withCategories, unitMin: intersectMin(search.unitMin, price.minPrice), unitMax: intersectMax(search.unitMax, price.maxPrice) };
+  return validateSearchFilter(merged) === null ? merged : withCategories;
 }
 
 export function searchFilterAgeCriteria(filter: BuildingSearchFilterState): BuildingAgeCriteria {
@@ -121,12 +149,16 @@ export function applyBuildingSearchFilter(
 
   const priceActive = hasPriceCondition(filter);
   const ageCriteria = searchFilterAgeCriteria(filter);
+  const categoryActive = isCategoryFilterActive(filter);
+  const selectedCategories = new Set<BuildingCategory>(filter.categories);
   const out: BuildingPointFeature[] = [];
   let matchedTransactionCount = 0;
   let excludedUnknownAgeCount = 0;
 
   for (const f of features) {
     const props = f.properties;
+
+    if (categoryActive && !selectedCategories.has(props.buildingCategory ?? 'other')) continue;
 
     if (filter.minScore !== null) {
       const score = displayedBuildingScore(props, options.includeTempleNimby, options.cityId);
@@ -184,7 +216,11 @@ export function applyBuildingSearchFilter(
   return { filteredFeatures: out, matchedBuildingCount: out.length, matchedTransactionCount, excludedUnknownAgeCount };
 }
 
-/** 自 localStorage 還原篩選狀態（格式無效或範圍不合法時安全退回預設值）。 */
+/**
+ * 自 localStorage 還原篩選狀態（格式無效或範圍不合法時安全退回預設值）。
+ * 新版狀態帶 `categories`；沒有時代表是合併前存的，一次性併入舊的獨立金額篩選
+ * （`taiwan-house-check.priceFilter`，只讀不寫、不刪）。
+ */
 export function loadSearchFilterFromStorage(
   storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined' ? window.localStorage : undefined,
 ): BuildingSearchFilterState {
@@ -192,8 +228,7 @@ export function loadSearchFilterFromStorage(
   if (!storage) return fallback;
   try {
     const raw = storage.getItem(SEARCH_FILTER_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<BuildingSearchFilterState>;
+    const parsed = (raw ? JSON.parse(raw) : {}) as Partial<BuildingSearchFilterState>;
     const num = (v: unknown): number | null => (
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
     );
@@ -209,9 +244,15 @@ export function loadSearchFilterFromStorage(
       post921Only: parsed.post921Only === true,
       newSeismic: parsed.newSeismic === true,
       hasManagementOnly: parsed.hasManagementOnly === true,
+      categories: [...ALL_BUILDING_CATEGORIES],
     };
     if (validateSearchFilter(next) !== null) return fallback;
-    return next;
+    if (Array.isArray(parsed.categories)) {
+      const valid = new Set<string>(ALL_BUILDING_CATEGORIES);
+      next.categories = ALL_BUILDING_CATEGORIES.filter((c) => valid.has(c) && (parsed.categories as unknown[]).includes(c));
+      return next;
+    }
+    return mergeLegacyPriceFilter(next, loadPriceFilterFromStorage(storage));
   } catch {
     return fallback;
   }

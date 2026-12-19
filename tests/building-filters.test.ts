@@ -1,23 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildingCategory, BuildingPointFeature } from '../src/buildingPointsTypes';
-import {
-  applyBuildingFilters,
-  isAnyBuildingFilterActive,
-  matchesTransactionFilters,
-  recomputeFilteredDistrictCards,
-} from '../src/buildingFilters';
-import type { BuildingFilters } from '../src/buildingFilters';
+import { applyBuildingFilters, recomputeFilteredDistrictCards } from '../src/buildingFilters';
 import type { DistrictCardData } from '../src/districtCardConfig';
 import { buildLivabilityScore, primaryScoreTotal } from '../src/livabilityScore';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
-import { applyBuildingSearchFilter, createDefaultSearchFilter } from '../src/searchFilter';
-import { createDefaultPriceFilter, filterBuildingFeatures } from '../src/priceFilter';
+import type { BuildingSearchFilterState } from '../src/searchFilter';
+import {
+  applyBuildingSearchFilter,
+  createDefaultSearchFilter,
+  isSearchFilterActive,
+  matchesSearchPrice,
+} from '../src/searchFilter';
 import { SCORE_THRESHOLD_VERSION } from '../src/scoreThresholds';
 
 const NO_TEMPLE = { includeTempleNimby: false };
 
-function noFilters(): BuildingFilters {
-  return { price: createDefaultPriceFilter(), search: createDefaultSearchFilter() };
+function noFilters(): BuildingSearchFilterState {
+  return createDefaultSearchFilter();
 }
 
 function measurements(): LivabilityMeasurements {
@@ -103,33 +102,31 @@ describe('applyBuildingFilters：單一篩選管線', () => {
     expect(res.matchedTransactionCount).toBe(3);
     expect(res.categoryBuildingCounts).toMatchObject({ highrise: 2, apartment: 1 });
     expect(res.excludedUnknownAgeCount).toBe(0);
-    expect(isAnyBuildingFilterActive(noFilters())).toBe(false);
+    expect(isSearchFilterActive(noFilters())).toBe(false);
   });
 
-  it('只有金額（相容）：與 filterBuildingFeatures 結果相同', () => {
-    const price = { ...createDefaultPriceFilter(), basis: 'total' as const, minPrice: null, maxPrice: 2000 };
-    const res = applyBuildingFilters(features, { ...noFilters(), price }, NO_TEMPLE);
-    const direct = filterBuildingFeatures(features, price);
-    expect(res.filteredFeatures).toEqual(direct.filteredFeatures);
-    expect(res.matchedBuildingCount).toBe(direct.matchedBuildingCount);
-    expect(res.matchedTransactionCount).toBe(direct.matchedTransactionCount);
-    expect(isAnyBuildingFilterActive({ ...noFilters(), price })).toBe(true);
+  it('只有金額（總價上限）：只留範圍內的棟與交易', () => {
+    const filter = { ...noFilters(), totalMax: 2000 };
+    const res = applyBuildingFilters(features, filter, NO_TEMPLE);
+    expect(res.filteredFeatures.map((f) => f.properties.id)).toEqual(['new-cheap', 'old-cheap']);
+    expect(res.matchedBuildingCount).toBe(2);
+    expect(res.matchedTransactionCount).toBe(2);
+    expect(isSearchFilterActive(filter)).toBe(true);
   });
 
   it('只有搜尋面板條件（屋齡）：與 applyBuildingSearchFilter 結果相同', () => {
     const search = { ...createDefaultSearchFilter(), ageMax: 15 };
-    const res = applyBuildingFilters(features, { ...noFilters(), search }, NO_TEMPLE);
+    const res = applyBuildingFilters(features, search, NO_TEMPLE);
     const direct = applyBuildingSearchFilter(features, search, NO_TEMPLE);
     expect(res.filteredFeatures).toEqual(direct.filteredFeatures);
     expect(res.excludedUnknownAgeCount).toBe(direct.excludedUnknownAgeCount);
     expect(res.filteredFeatures.map((f) => f.properties.id)).toEqual(['new-cheap', 'new-pricey']);
-    expect(isAnyBuildingFilterActive({ ...noFilters(), search })).toBe(true);
+    expect(isSearchFilterActive(search)).toBe(true);
   });
 
   it('金額＋屋齡＋房屋類型同時：取交集，房屋類型棟數仍以篩選前母體計', () => {
-    const price = { ...createDefaultPriceFilter(), maxPrice: 2000, categories: ['highrise' as const] };
-    const search = { ...createDefaultSearchFilter(), ageMax: 15 };
-    const res = applyBuildingFilters(features, { price, search }, NO_TEMPLE);
+    const search = { ...createDefaultSearchFilter(), totalMax: 2000, categories: ['highrise' as const], ageMax: 15 };
+    const res = applyBuildingFilters(features, search, NO_TEMPLE);
     expect(res.filteredFeatures.map((f) => f.properties.id)).toEqual(['new-cheap']);
     expect(res.matchedBuildingCount).toBe(1);
     expect(res.categoryBuildingCounts).toMatchObject({ highrise: 2, apartment: 1 });
@@ -144,9 +141,8 @@ describe('applyBuildingFilters：單一篩選管線', () => {
         { unit: 50, total: 3000 }, // 單價符合、總價超出
       ],
     });
-    const price = { ...createDefaultPriceFilter(), basis: 'total' as const, minPrice: null, maxPrice: 2000 };
-    const search = { ...createDefaultSearchFilter(), unitMax: 60 };
-    const res = applyBuildingFilters([mixed], { price, search }, NO_TEMPLE);
+    const search = { ...createDefaultSearchFilter(), totalMax: 2000, unitMax: 60 };
+    const res = applyBuildingFilters([mixed], search, NO_TEMPLE);
     expect(res.matchedBuildingCount).toBe(1);
     expect(res.matchedTransactionCount).toBe(1);
     expect(res.filteredFeatures[0].properties.count).toBe(1);
@@ -163,22 +159,31 @@ describe('applyBuildingFilters：單一篩選管線', () => {
     const scored = makeFeature({ id: 'scored', livability });
     const minScore = Math.floor((high + low) / 2) + 1; // 介於兩者之間，只有較高的口徑能通過
     const search = { ...createDefaultSearchFilter(), minScore };
-    const withCity = applyBuildingFilters([scored], { ...noFilters(), search }, { includeTempleNimby: false, cityId: 'newtaipei' });
-    const withoutCity = applyBuildingFilters([scored], { ...noFilters(), search }, NO_TEMPLE);
+    const withCity = applyBuildingFilters([scored], search, { includeTempleNimby: false, cityId: 'newtaipei' });
+    const withoutCity = applyBuildingFilters([scored], search, NO_TEMPLE);
     expect(withCity.matchedBuildingCount).toBe(local >= minScore ? 1 : 0);
     expect(withoutCity.matchedBuildingCount).toBe(national >= minScore ? 1 : 0);
     // 兩種口徑對同一棟、同一門檻得出不同結論，證明 TaipeiMap 兩處必須傳同樣的 cityId
     expect(withCity.matchedBuildingCount).not.toBe(withoutCity.matchedBuildingCount);
   });
 
-  it('matchesTransactionFilters：兩處金額皆含端點，null 為不限', () => {
+  it('房屋類型：只留選中類型；空陣列＝啟用但沒有符合的棟', () => {
+    const onlyApartment = applyBuildingFilters(features, { ...noFilters(), categories: ['apartment'] }, NO_TEMPLE);
+    expect(onlyApartment.filteredFeatures.map((f) => f.properties.id)).toEqual(['old-cheap']);
+    expect(onlyApartment.categoryBuildingCounts).toMatchObject({ highrise: 2, apartment: 1 });
+    const none = applyBuildingFilters(features, { ...noFilters(), categories: [] }, NO_TEMPLE);
+    expect(none.matchedBuildingCount).toBe(0);
+    expect(isSearchFilterActive({ ...noFilters(), categories: [] })).toBe(true);
+  });
+
+  it('matchesSearchPrice：單價與總價皆含端點，null 為不限', () => {
     const tx = makeFeature({ id: 't', txs: [{ unit: 60, total: 2000 }] }).properties.transactions[0];
     const base = noFilters();
-    expect(matchesTransactionFilters(tx, base)).toBe(true);
-    expect(matchesTransactionFilters(tx, { ...base, search: { ...base.search, unitMin: 60, unitMax: 60 } })).toBe(true);
-    expect(matchesTransactionFilters(tx, { ...base, search: { ...base.search, unitMax: 59 } })).toBe(false);
-    expect(matchesTransactionFilters(tx, { ...base, price: { ...base.price, basis: 'total', minPrice: 2000, maxPrice: 2000 } })).toBe(true);
-    expect(matchesTransactionFilters(tx, { ...base, price: { ...base.price, basis: 'total', minPrice: 2001, maxPrice: null } })).toBe(false);
+    expect(matchesSearchPrice(tx, base)).toBe(true);
+    expect(matchesSearchPrice(tx, { ...base, unitMin: 60, unitMax: 60 })).toBe(true);
+    expect(matchesSearchPrice(tx, { ...base, unitMax: 59 })).toBe(false);
+    expect(matchesSearchPrice(tx, { ...base, totalMin: 2000, totalMax: 2000 })).toBe(true);
+    expect(matchesSearchPrice(tx, { ...base, totalMin: 2001 })).toBe(false);
   });
 });
 
@@ -204,7 +209,7 @@ describe('recomputeFilteredDistrictCards：行政區卡片隨全部條件重算'
     makeFeature({ id: 'w-old', district: '萬華區', builtYearMonth: '07001', txs: [{ unit: 50, total: 1500 }] }),
   ];
 
-  function recompute(filters: BuildingFilters) {
+  function recompute(filters: BuildingSearchFilterState) {
     const { filteredFeatures } = applyBuildingFilters(features, filters, NO_TEMPLE);
     return recomputeFilteredDistrictCards(baseCards, filteredFeatures, filters);
   }
@@ -215,7 +220,7 @@ describe('recomputeFilteredDistrictCards：行政區卡片隨全部條件重算'
   });
 
   it('屋齡（棟層級）條件：卡片只算符合的棟，不符的行政區樣本為 0', () => {
-    const cards = recompute({ ...noFilters(), search: { ...createDefaultSearchFilter(), ageMax: 15 } });
+    const cards = recompute({ ...createDefaultSearchFilter(), ageMax: 15 });
     expect(cards[0].isFiltered).toBe(true);
     expect(cards[0].sampleCount).toBe(2);
     expect(cards[0].avgPriceWanPerPing).toBe(90);
@@ -226,16 +231,14 @@ describe('recomputeFilteredDistrictCards：行政區卡片隨全部條件重算'
   });
 
   it('金額條件：只算範圍內交易（與既有行為相同）', () => {
-    const price = { ...createDefaultPriceFilter(), basis: 'total' as const, minPrice: 2000, maxPrice: 3000 };
-    const cards = recompute({ ...noFilters(), price });
+    const cards = recompute({ ...noFilters(), totalMin: 2000, totalMax: 3000 });
     expect(cards[0].sampleCount).toBe(2);
     expect(cards[0].avgPriceWanPerPing).toBe(90);
     expect(cards[0].lowSample).toBe(true);
   });
 
   it('金額＋屋齡同時：兩者皆符合的交易才計入', () => {
-    const price = { ...createDefaultPriceFilter(), basis: 'total' as const, minPrice: null, maxPrice: 2400 };
-    const cards = recompute({ price, search: { ...createDefaultSearchFilter(), ageMax: 15 } });
+    const cards = recompute({ ...createDefaultSearchFilter(), totalMax: 2400, ageMax: 15 });
     expect(cards[0].sampleCount).toBe(1);
     expect(cards[0].avgPriceWanPerPing).toBe(80);
   });

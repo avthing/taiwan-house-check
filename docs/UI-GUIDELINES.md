@@ -83,7 +83,7 @@
 ### 5.5 URL 同步
 
 - **【拍板】選取明細與搜尋輸入不進 URL。** 預設值也不進 URL；解碼遇到不合法的值要丟棄，不可丟出錯誤。
-- **【現況】** 目前同步的參數（以 `src/store/urlCodec.ts` 為準）：`v`、`city`、`mode`、`c`（經度,緯度,縮放）、`layers`、`fill`、`pm`、`op`、`sc`、`pfBasis`／`pfMin`／`pfMax`／`pfCats`、`sfUnitMin`／`sfUnitMax`／`sfTotalMin`／`sfTotalMax`／`sfScore`／`sf921`／`sfMgmt`、`nimby`、`temple`、`national`。新增參數要同步更新 `urlCodec.ts` 與其測試。
+- **【現況】** 目前同步的參數（以 `src/store/urlCodec.ts` 為準）：`v`、`city`、`mode`、`c`（經度,緯度,縮放）、`layers`、`fill`、`pm`、`op`、`sc`、`sfUnitMin`／`sfUnitMax`／`sfTotalMin`／`sfTotalMax`／`sfCats`／`sfScore`／`sf921`／`sfMgmt`／`sfAgeMin`／`sfAgeMax`／`sfAgeCustom`／`sfSeis`、`nimby`、`temple`、`national`。金額與房屋類型已併入 `sf*`（`sfCats`）；舊分享連結的 `pfBasis`／`pfMin`／`pfMax`／`pfCats` 仍可解碼（轉成 `sf*`），但新連結不再輸出。新增參數要同步更新 `urlCodec.ts`、其測試與 `worker/index.ts` 的 `MAP_URL_PARAMS`。
 
 ### 5.6 搜尋地址
 

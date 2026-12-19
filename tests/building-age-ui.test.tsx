@@ -10,7 +10,6 @@ import { SearchFilterPanel } from '../src/SearchFilterPanel';
 import type { BuildingPointFeature } from '../src/buildingPointsTypes';
 import { createDefaultFinderCriteria, projectFinderBuilding, searchWithRelaxation } from '../src/conditionFinder';
 import type { FinderCriteria } from '../src/conditionFinder';
-import { createDefaultPriceFilter } from '../src/priceFilter';
 import { applyBuildingSearchFilter, createDefaultSearchFilter } from '../src/searchFilter';
 
 const samples = [
@@ -98,9 +97,9 @@ describe('三處屋齡篩選', () => {
             matchedBuildingCount={match.matchedBuildingCount} totalBuildingCount={features.length}
             onClearAll={() => changeFilter(createDefaultSearchFilter())} />
         </div>
-        <ActiveFilterBar filter={createDefaultPriceFilter()} searchFilter={filter} onSearchFilterChange={changeFilter}
+        <ActiveFilterBar filter={filter} onChange={changeFilter}
           matchedBuildingCount={match.matchedBuildingCount} matchedTransactionCount={match.matchedTransactionCount}
-          excludedUnknownAgeCount={match.excludedUnknownAgeCount} loadingAllDistricts={false} onChange={vi.fn()}
+          excludedUnknownAgeCount={match.excludedUnknownAgeCount} loadingAllDistricts={false}
           onClearAll={() => changeFilter(createDefaultSearchFilter())} />
         <FinderQuick {...finderProps} criteria={quick} onCriteriaChange={changeQuick} onSearch={onQuick} onOpenFullFinder={vi.fn()} />
         <div id="full"><ConditionFinderPanel {...finderProps} criteria={full} onCriteriaChange={changeFull} onSearch={onFull} /></div>

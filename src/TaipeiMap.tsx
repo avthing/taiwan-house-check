@@ -94,16 +94,9 @@ import {
   registerPoiIconsOnMap,
 } from './poiIconSprites';
 import { PriceFilterControls } from './PriceFilterControls';
-import {
-  applyBuildingFilters,
-  isAnyBuildingFilterActive,
-  recomputeFilteredDistrictCards,
-} from './buildingFilters';
-import {
-  createDefaultPriceFilter,
-  isPriceFilterActive,
-} from './priceFilter';
+import { applyBuildingFilters, recomputeFilteredDistrictCards } from './buildingFilters';
 import type { PriceFilterState } from './priceFilter';
+import { applyPriceFilterView, toPriceFilterView } from './priceFilterView';
 import { mountMapRuntime } from './mapRuntime';
 import { useMapAnalytics } from './analytics/useMapAnalytics';
 import { ConsentBanner } from './consent/ConsentControls';
@@ -298,7 +291,6 @@ export function TaipeiMap() {
   const showPriceFill = useMapStore((s) => s.showPriceFill);
   const priceDisplayMode = useMapStore((s) => s.priceDisplayMode);
   /** 篩選狀態（Phase 3：改由 store 持有，見 src/store/mapStore.ts；寫回 localStorage 由 store 負責）。 */
-  const priceFilter = useMapStore((s) => s.priceFilter);
   const nimbyDisplayFilter = useMapStore((s) => s.nimbyDisplayFilter);
   const searchFilter = useMapStore((s) => s.searchFilter);
   const [allDistrictsVersion, setAllDistrictsVersion] = useState(0);
@@ -730,14 +722,13 @@ export function TaipeiMap() {
   }, [pricePointsIndexUrl]);
 
   // 有篩選條件啟用，或工作區開啟需顯示全區統計（探索頁總棟數、圖層頁各房屋類型棟數）時，載入全部 12 區分檔
-  const filterActive = isPriceFilterActive(priceFilter);
   const searchFilterActive = isSearchFilterActive(searchFilter);
   useEffect(() => {
     if (!pricePointsIndex) return;
-    if (filterActive || searchFilterActive || (workspaceOpen && pricePointsEnabled)) {
+    if (searchFilterActive || (workspaceOpen && pricePointsEnabled)) {
       void ensureAllDistrictsLoaded();
     }
-  }, [pricePointsIndex, filterActive, searchFilterActive, workspaceOpen, pricePointsEnabled, ensureAllDistrictsLoaded]);
+  }, [pricePointsIndex, searchFilterActive, workspaceOpen, pricePointsEnabled, ensureAllDistrictsLoaded]);
 
   // 依據已載入資料計算目前城市（或已載入區）的篩選統計、各型態棟數與篩選後區均價卡片
   const allLoadedFeatures = useMemo(() => {
@@ -792,17 +783,16 @@ export function TaipeiMap() {
   const globalFilterSummary = useMemo(() => {
     const t0 = performance.now();
     // 與地圖視窗同步共用 applyBuildingFilters；cityId 兩處一致，評分下限才不會口徑不同
-    const res = applyBuildingFilters(allLoadedFeatures, { price: priceFilter, search: searchFilter }, { includeTempleNimby, cityId });
+    const res = applyBuildingFilters(allLoadedFeatures, searchFilter, { includeTempleNimby, cityId });
     const recomputeMs = Math.round((performance.now() - t0) * 100) / 100;
     return { ...res, recomputeMs };
-  }, [allLoadedFeatures, priceFilter, searchFilter, includeTempleNimby, cityId]);
+  }, [allLoadedFeatures, searchFilter, includeTempleNimby, cityId]);
 
   // 行政區卡片隨全部條件重算（金額、房屋類型、評分、屋齡、管理組織）
   const displayedDistrictCards = useMemo(() => {
-    const filters = { price: priceFilter, search: searchFilter };
-    if (!isAnyBuildingFilterActive(filters)) return districtCards;
-    return recomputeFilteredDistrictCards(districtCards, globalFilterSummary.filteredFeatures, filters);
-  }, [districtCards, globalFilterSummary, priceFilter, searchFilter]);
+    if (!searchFilterActive) return districtCards;
+    return recomputeFilteredDistrictCards(districtCards, globalFilterSummary.filteredFeatures, searchFilter);
+  }, [searchFilterActive, districtCards, globalFilterSummary, searchFilter]);
 
   // 依寺廟計分偏好切換行政區卡片顯示的分數欄位（建置端已預算雙分數，此處僅換顯示值）
   const effectiveDistrictCards = useMemo(() => {
@@ -820,10 +810,6 @@ export function TaipeiMap() {
     ));
   }, [displayedDistrictCards, includeTempleNimby]);
 
-  function handlePriceFilterChange(next: PriceFilterState) {
-    mapStore.getState().setPriceFilter(next);
-  }
-
   function handleNimbyDisplayFilterChange(next: NimbyDisplayFilterState) {
     mapStore.getState().setNimbyDisplayFilter(next);
   }
@@ -832,10 +818,14 @@ export function TaipeiMap() {
     mapStore.getState().setSearchFilter(next);
   }
 
-  /** 「清除全部篩選」：搜尋面板篩選與圖層面板金額／類型篩選一併回到預設。 */
+  /** 圖層面板的金額範圍與房屋類型元件（單一金額基準檢視）讀寫同一份篩選狀態。 */
+  function handlePriceFilterViewChange(next: PriceFilterState) {
+    handleSearchFilterChange(applyPriceFilterView(mapStore.getState().searchFilter, next));
+  }
+
+  /** 「清除全部篩選」：全部棟層級條件回到預設。 */
   function handleClearAllFilters() {
     handleSearchFilterChange(createDefaultSearchFilter());
-    handlePriceFilterChange(createDefaultPriceFilter());
   }
 
   /** 靜態 JSON 按需抓取（附 promise 快取；失敗時移出快取以便重試）。 */
@@ -1022,7 +1012,7 @@ export function TaipeiMap() {
     const storeState = mapStore.getState();
     const { filteredFeatures } = applyBuildingFilters(
       rawInIntersecting,
-      { price: storeState.priceFilter, search: storeState.searchFilter },
+      storeState.searchFilter,
       { includeTempleNimby: storeState.includeTempleNimby, cityId: storeState.cityId },
     );
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
@@ -1605,7 +1595,7 @@ export function TaipeiMap() {
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
     void syncPricePointsViewport();
-  }, [pricePointsEnabled, pricePointsIndex, priceFilter, searchFilter, includeTempleNimby, mapReadyTick, syncPricePointsViewport]);
+  }, [pricePointsEnabled, pricePointsIndex, searchFilter, includeTempleNimby, mapReadyTick, syncPricePointsViewport]);
 
   // 專注模式：選取建物時畫 500／1000／1500m 距離圈並把建物圖層篩到只剩該棟；
   // 取消選取（關閉面板或 Esc）時清掉圈圈並還原全部建物，狀態不留半套。
@@ -2093,7 +2083,7 @@ export function TaipeiMap() {
     <BuildingPriceDetail
       building={selectedBuilding}
       period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
-      priceFilter={priceFilter}
+      searchFilter={searchFilter}
       showScore={scoreModeEnabled}
       includeTempleNimby={includeTempleNimby}
       weights={livabilityWeights}
@@ -2173,7 +2163,7 @@ export function TaipeiMap() {
               loadingAllDistricts={loadingAllDistricts}
               onFilterChange={handleSearchFilterChange}
               onClearAll={handleClearAllFilters}
-              clearDisabled={!searchFilterActive && !filterActive}
+              clearDisabled={!searchFilterActive}
               customAgeRange={mode === 'expert'}
             />
           )}
@@ -2194,10 +2184,10 @@ export function TaipeiMap() {
               pricePointsFilterSlot={(
                 <>
                   <PriceFilterControls
-                    filter={priceFilter}
+                    filter={toPriceFilterView(searchFilter)}
                     categoryCounts={globalFilterSummary.categoryBuildingCounts}
                     loadingAllDistricts={loadingAllDistricts}
-                    onChange={handlePriceFilterChange}
+                    onChange={handlePriceFilterViewChange}
                   />
                   <details>
                     <summary>屋齡與完工時間</summary>
@@ -2287,14 +2277,12 @@ export function TaipeiMap() {
         )}
 
         <ActiveFilterBar
-          filter={priceFilter}
-          searchFilter={searchFilter}
+          filter={searchFilter}
           excludedUnknownAgeCount={globalFilterSummary.excludedUnknownAgeCount}
           matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
           matchedTransactionCount={globalFilterSummary.matchedTransactionCount}
           loadingAllDistricts={loadingAllDistricts}
-          onChange={handlePriceFilterChange}
-          onSearchFilterChange={handleSearchFilterChange}
+          onChange={handleSearchFilterChange}
           onClearAll={handleClearAllFilters}
         />
 

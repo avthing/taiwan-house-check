@@ -348,7 +348,7 @@ it.each([
 
   await act(async () => {
     const store = mapStore.getState();
-    store.setPriceFilter({ ...store.priceFilter, categories: ['midrise'] });
+    store.setSearchFilter({ ...store.searchFilter, categories: ['midrise'] });
   });
   await settle();
   expect(visibleBuildingIds()).toEqual([]);
