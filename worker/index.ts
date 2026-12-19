@@ -25,6 +25,20 @@ export type Bindings = {
   WMS_CACHE?: WmsCacheStore | null;
 } & FeedbackEnv & AnalyticsEnv;
 
+const CANONICAL_ORIGIN = 'https://taiwan-house-check.barstudio.dev';
+const LEGACY_WORKERS_DEV_HOST = 'taiwan-house-check.avthing.workers.dev';
+
+/** /guides/* 允許的靜態主題頁 slug 清單（與 src/guides/guidesData.ts 同步）。 */
+export const GUIDE_SLUGS: readonly string[] = [
+  'buying-checklist',
+  'soil-liquefaction',
+  'flood-potential',
+  'active-fault',
+  'nimby-facilities',
+  'earthquake-921',
+];
+const GUIDE_SLUG_SET = new Set<string>(GUIDE_SLUGS);
+
 /**
  * 地圖 URL codec 參數（與 src/store/urlCodec.ts 的 encode/decode 清單一致）。
  * 根目錄帶任一參數視為舊地圖分享連結，直達地圖且參數原樣保留；
@@ -77,6 +91,22 @@ export function createWorker(reference: unknown) {
 
   const app = new Hono<{ Bindings: Bindings }>();
 
+  // 主網域統一（seo-canonical-and-discovery）：只將正式舊 workers.dev 主機名 301 轉址至正式自訂網域，
+  // 保留原始 pathname 與 query string；develop 與分支預覽站（*.workers.dev）維持正常存取並加上
+  // X-Robots-Tag: noindex, nofollow 防止被搜尋引擎收錄。
+  app.use('*', async (c, next) => {
+    const url = new URL(c.req.url);
+    const hostname = url.hostname.toLowerCase();
+    const method = c.req.method;
+    if ((method === 'GET' || method === 'HEAD') && hostname === LEGACY_WORKERS_DEV_HOST) {
+      return c.redirect(`${CANONICAL_ORIGIN}${url.pathname}${url.search}`, 301);
+    }
+    await next();
+    if (hostname.endsWith('.workers.dev') && hostname !== LEGACY_WORKERS_DEV_HOST) {
+      c.header('X-Robots-Tag', 'noindex, nofollow');
+    }
+  });
+
   app.get('/api/health', (c) => c.json({ status: 'ok' }));
 
   // 回饋表單：Turnstile 驗證後開 GitHub issue（見 worker/feedback.ts）。
@@ -88,7 +118,10 @@ export function createWorker(reference: unknown) {
   // /map 為地圖乾淨路徑，/intro 為介紹頁乾淨路徑。
   // HTML 一律向 ASSETS 取既有建置檔（地圖取 '/' 的 index、介紹取 intro.html），
   // 不經 free-quota 檢核（那是圖資閘門，頁面本身照常提供）。
-  async function servePage(c: Context<{ Bindings: Bindings }>, assetPath: '/' | '/intro.html' | '/sources.html' | '/privacy.html') {
+  async function servePage(
+    c: Context<{ Bindings: Bindings }>,
+    assetPath: '/' | '/intro.html' | '/sources.html' | '/privacy.html' | `/guides/${string}.html`,
+  ) {
     const assets = c.env?.ASSETS;
     if (!assets) return c.notFound();
     return assets.fetch(new Request(`https://assets.local${assetPath}`, { method: c.req.method }));
@@ -100,6 +133,22 @@ export function createWorker(reference: unknown) {
   app.on(['GET', 'HEAD'], ['/intro', '/intro/'], (c) => servePage(c, '/intro.html'));
   app.on(['GET', 'HEAD'], ['/sources', '/sources/'], (c) => servePage(c, '/sources.html'));
   app.on(['GET', 'HEAD'], ['/privacy', '/privacy/'], (c) => servePage(c, '/privacy.html'));
+  app.on(['GET', 'HEAD'], '/guides', (c) => {
+    const search = new URL(c.req.url).search;
+    return c.redirect(`/guides/${search}`, 301);
+  });
+  app.on(['GET', 'HEAD'], '/guides/', (c) => servePage(c, '/guides/index.html'));
+  app.on(['GET', 'HEAD'], '/guides/:slug/', (c) => {
+    const slug = c.req.param('slug');
+    if (!GUIDE_SLUG_SET.has(slug)) return c.notFound();
+    const search = new URL(c.req.url).search;
+    return c.redirect(`/guides/${slug}${search}`, 301);
+  });
+  app.on(['GET', 'HEAD'], '/guides/:slug', (c) => {
+    const slug = c.req.param('slug');
+    if (!GUIDE_SLUG_SET.has(slug)) return c.notFound();
+    return servePage(c, `/guides/${slug}.html`);
+  });
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');

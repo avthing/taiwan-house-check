@@ -53,34 +53,48 @@
   border-radius: var(--radius-sm);
 }
 
+.page .brand {
+  color: var(--color-brand);
+  text-decoration: none;
+}
+
 .pageLinks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: 500;
 }
 
-.pageLinks a {
+.page .pageLinks a {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--control-height);
+  color: var(--text-muted);
+  text-decoration: none;
 }
 
-.pageLinks .mapLink {
+.page .pageLinks a:hover {
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
+.page .pageLinks .mapLink {
   min-block-size: var(--primary-control-height);
   padding-inline: var(--space-4);
   border-radius: var(--radius-md);
   background: var(--color-brand);
   color: var(--surface-panel);
+  font-weight: 500;
   text-decoration: none;
 }
 
-.pageLinks .mapLink:hover,
-.pageLinks .mapLink:active {
+.page .pageLinks .mapLink:hover,
+.page .pageLinks .mapLink:active {
   background: var(--status-danger);
   color: var(--surface-panel);
+  text-decoration: none;
 }
 
 .main {

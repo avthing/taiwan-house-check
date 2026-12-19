@@ -3,7 +3,7 @@ import { createServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { webAnalyticsBeacon } from '../vite.config';
 
-const PAGES = ['index', 'intro', 'sources', 'privacy'];
+const PAGES = ['index', 'intro', 'sources', 'privacy', 'guides'];
 
 /** 透過 Vite 實際序列化 HTML，取出信標的 data-cf-beacon 並還原成瀏覽器看到的屬性值。 */
 async function renderedBeaconAttrs(page: string, token?: string): Promise<string[]> {

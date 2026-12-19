@@ -8,13 +8,50 @@
       name="description"
       content="九個城市 48,893 棟建物逐棟環境評分：淹水、斷層、嫌惡設施扣分寫在明處。先找地點，再找房。"
     />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://taiwan-house-check.barstudio.dev/" />
     <!-- 根目錄預設本頁，分享預覽呈現介紹頁資訊 -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_TW" />
+    <meta property="og:site_name" content="台灣買房環境查詢地圖" />
     <meta property="og:title" content="台灣買房環境查詢地圖｜先找地點，再找房" />
     <meta
       property="og:description"
       content="九個城市 48,893 棟建物逐棟環境評分：淹水、斷層、嫌惡設施扣分寫在明處。先找地點，再找房。"
     />
+    <meta property="og:url" content="https://taiwan-house-check.barstudio.dev/" />
+    <meta property="og:image" content="https://taiwan-house-check.barstudio.dev/og-default.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="台灣買房環境查詢地圖｜先找地點，再找房" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="台灣買房環境查詢地圖｜先找地點，再找房" />
+    <meta
+      name="twitter:description"
+      content="九個城市 48,893 棟建物逐棟環境評分：淹水、斷層、嫌惡設施扣分寫在明處。先找地點，再找房。"
+    />
+    <meta name="twitter:image" content="https://taiwan-house-check.barstudio.dev/og-default.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "台灣買房環境查詢地圖",
+            "url": "https://taiwan-house-check.barstudio.dev/",
+            "inLanguage": "zh-Hant-TW"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "台灣買房環境查詢地圖",
+            "url": "https://taiwan-house-check.barstudio.dev/map",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Web",
+            "description": "九個城市 48,893 棟建物逐棟環境評分：淹水、土壤液化、活動斷層、嫌惡設施扣分寫在明處。"
+          }
+        ]
+      }
+    </script>
     <!-- A 測繪圖紙風字體：Noto Sans TC 中文、IBM Plex Mono 數字 -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -32,7 +69,15 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>請啟用 JavaScript 以瀏覽介紹頁，或直接前往地圖頁。</noscript>
+    <noscript>
+      <p>請啟用 JavaScript 以瀏覽介紹頁與互動地圖。</p>
+      <nav aria-label="站內導覽">
+        <a href="/map">進入地圖</a> ·
+        <a href="/guides/">買房環境指南</a> ·
+        <a href="/sources">資料來源</a> ·
+        <a href="/privacy">隱私聲明</a>
+      </nav>
+    </noscript>
     <script type="module" src="/src/intro/main.tsx"></script>
   </body>
 </html>
