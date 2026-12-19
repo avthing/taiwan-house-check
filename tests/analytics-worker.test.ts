@@ -56,6 +56,12 @@ describe('POST /api/e', () => {
     }));
   });
 
+  it.each(['intro', 'map', 'sources', 'privacy', 'guides'] as const)('接受 page_view（page=%s）並寫入 EVENTS', async (page) => {
+    const writeDataPoint = vi.fn();
+    expect((await post({ id, name: 'page_view', props: { page } }, { EVENTS: { writeDataPoint } })).status).toBe(204);
+    expect(writeDataPoint).toHaveBeenCalledTimes(1);
+  });
+
   it('只接受 JSON 並拒絕語法錯誤或超過 2 KiB 的資料', async () => {
     const writeDataPoint = vi.fn();
     const env = { EVENTS: { writeDataPoint } };

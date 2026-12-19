@@ -8,8 +8,13 @@ export function PrivacyPage() {
   return (
     <div className={styles.page} data-theme="survey-a">
       <header className={styles.header}>
-        <a href="/intro">台灣買房環境查詢地圖</a>
-        <a href="/map">回地圖</a>
+        <a href="/">台灣買房環境查詢地圖</a>
+        <nav className={styles.headerNav} aria-label="主要導覽">
+          <a href="/guides/">買房環境指南</a>
+          <a href="/sources">資料來源</a>
+          <a href="/privacy">隱私聲明</a>
+          <a className={styles.mapLink} href="/map">進入地圖</a>
+        </nav>
       </header>
 
       <main className={styles.main}>

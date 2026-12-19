@@ -1,5 +1,10 @@
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { PrivacyPage } from './PrivacyPage';
 import '../styles/tokens.css';
 
-createRoot(document.getElementById('root')!).render(<PrivacyPage />);
+const rootEl = document.getElementById('root')!;
+if (rootEl.hasChildNodes()) {
+  hydrateRoot(rootEl, <PrivacyPage />);
+} else {
+  createRoot(rootEl).render(<PrivacyPage />);
+}
