@@ -197,7 +197,7 @@ async function mockHazardData(page: Page) {
 async function openPage(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockHazardData(page);
-  // 本檔測專家模式檢視面板／圖層：以 ?mode=expert 進站（預設新手檢視面板為結論卡、圖層收進「進階」）。
+  // 本檔測專家模式檢視面板／圖層：以 ?mode=expert 進站（預設新手的檢視面板為結論卡）。
   await page.goto('/?mode=expert');
   await expect(page.locator('.map-frame canvas').first()).toBeVisible();
 }

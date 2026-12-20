@@ -379,10 +379,7 @@ export function FilterPanel({
     <div className={styles.pane} role="region" aria-label="篩選條件">
       <div className={styles.paneBody}>
         {!expert && (
-          <header className={styles.intro}>
-            <h2 className={styles.introTitle}>篩選條件</h2>
-            <p className={styles.hint}>選好你在意的條件，地圖立刻跟著篩；再按「推薦前 10 名」找出可買的地點，拿座標去 591 找房源。</p>
-          </header>
+          <p className={styles.hint}>選好你在意的條件，地圖立刻跟著篩；再按「推薦前 10 名」找出可買的地點，拿座標去 591 找房源。</p>
         )}
         {!pricePointsAvailable && (
           <p className={styles.unavailable} role="note">

@@ -112,7 +112,6 @@ import { FilterPanel } from './FilterPanel';
 import type { FinderStatus } from './FinderResults';
 import { finderCriteriaFromSearchFilter } from './finderFilterBridge';
 import { VerdictCard } from './VerdictCard';
-import { loadNoviceAdvancedOpen, saveNoviceAdvancedOpen } from './noviceAdvanced';
 import type { FinderCriteria, FinderResultItem } from './conditionFinder';
 import {
   clearSavedFinderState,
@@ -241,15 +240,6 @@ export function TaipeiMap() {
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(readInitialWorkspaceOpen);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('filters');
   /**
-   * 新手模式「進階」展開狀態（雙模式第二批，六題共識 Q5）：
-   * 預設收合，只看到找房快捷；展開後才顯示三個分頁；狀態記 localStorage。
-   */
-  const [noviceAdvancedOpen, setNoviceAdvancedOpen] = useState<boolean>(() => loadNoviceAdvancedOpen());
-  function handleNoviceAdvancedChange(next: boolean) {
-    setNoviceAdvancedOpen(next);
-    saveNoviceAdvancedOpen(next);
-  }
-  /**
    * 條件找房狀態（元件狀態，不進 store、不進 URL，符合 Phase 3「選取明細不進 URL」的決定）。
    * 但結果與條件會存 localStorage：重新整理後恢復（2026-12-10 跨縣市點擊 bug 後補，
    * Barry 實測回報重新整理後搜尋結果消失）；形狀不符的存檔視為無存檔。
@@ -370,7 +360,6 @@ export function TaipeiMap() {
     // 幫使用者把工作區切到該步要操作的分頁（只切換畫面，不代替操作）。
     if (stepId === 'layer') {
       handleWorkspaceOpenChange(true);
-      if (mode === 'novice') handleNoviceAdvancedChange(true);
       setWorkspaceTab('layers');
     } else if (stepId === 'finder') {
       handleWorkspaceOpenChange(true);
@@ -2135,9 +2124,6 @@ export function TaipeiMap() {
           tab={workspaceTab}
           onTabChange={setWorkspaceTab}
           onOpenChange={handleWorkspaceOpenChange}
-          mode={mode}
-          advancedOpen={noviceAdvancedOpen}
-          onAdvancedOpenChange={handleNoviceAdvancedChange}
           filtersSlot={(
             <FilterPanel
               mode={mode}

@@ -110,7 +110,7 @@ function escape() {
 describe('版面：新手與專家', () => {
   it('新手：常用條件在上，更多條件預設收合，按開才看到；專家一律展開', () => {
     render({ mode: 'novice' });
-    expect(host.querySelector('h2')?.textContent).toBe('篩選條件');
+    expect(host.textContent).toContain('地圖立刻跟著篩');
     expect(host.textContent).toContain('總價');
     expect(host.textContent).toContain('屋齡');
     expect(host.textContent).not.toContain('環境評分');
@@ -124,7 +124,7 @@ describe('版面：新手與專家', () => {
     expect(host.textContent).not.toContain('幾房');
 
     act(() => root.render(<FilterPanel {...makeProps({ mode: 'expert' })} />));
-    expect(host.querySelector('h2')).toBeNull();
+    expect(host.textContent).not.toContain('地圖立刻跟著篩');
     expect(host.textContent).toContain('環境評分');
     expect(host.querySelector('input[aria-label="總價下限滑桿"]')).not.toBeNull();
     expect(host.querySelector('input[aria-label="評分下限滑桿"]')).not.toBeNull();

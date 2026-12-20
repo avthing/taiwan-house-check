@@ -22,10 +22,6 @@
   gap: 0.9rem;
 }
 
-:global([data-novice-advanced]) .paneBody {
-  overflow-y: visible;
-}
-
 .fieldset {
   border: 0;
   margin: 0;
@@ -308,16 +304,4 @@
   background: var(--surface-warning);
   font-size: var(--font-size-sm);
   color: var(--text-warning);
-}
-
-.intro {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.introTitle {
-  margin: 0;
-  font-size: var(--font-size-xl);
-  color: var(--accent);
 }
