@@ -295,13 +295,3 @@
   opacity: 0.5;
   cursor: default;
 }
-
-.staleNote {
-  margin: 0;
-  padding: 0.45rem 0.55rem;
-  border: 1px solid var(--status-warning);
-  border-radius: var(--radius-md);
-  background: var(--surface-warning);
-  font-size: var(--font-size-sm);
-  color: var(--text-warning);
-}

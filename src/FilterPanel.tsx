@@ -13,7 +13,6 @@ import {
   matchesAgeRangePreset,
   validateAgeRange,
 } from './buildingAgeFilter';
-import { finderFilterKey } from './analytics/filters';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import { FinderResults } from './FinderResults';
 import type { FinderStatus } from './FinderResults';
@@ -49,7 +48,6 @@ export type FilterPanelProps = {
   /** 由篩選導出的推薦條件。 */
   criteria: FinderCriteria;
   /** 產生目前結果的那組條件（與 criteria 不同表示結果是舊條件算的）。 */
-  searchedCriteria: FinderCriteria | null;
   status: FinderStatus;
   progress: FinderLoadProgress | null;
   results: FinderResultItem[];
@@ -325,7 +323,6 @@ export function FilterPanel({
   finderCities,
   onFinderCitiesChange,
   criteria,
-  searchedCriteria,
   status,
   progress,
   results,
@@ -348,8 +345,6 @@ export function FilterPanel({
   const loading = status === 'loading';
   const disabled = !pricePointsAvailable;
   const showMore = expert || moreOpen;
-  const resultsStale = results.length > 0 && status === 'done'
-    && searchedCriteria !== null && finderFilterKey(searchedCriteria) !== finderFilterKey(criteria);
   const categoryActive = isCategoryFilterActive(filter);
 
   function patch(next: Partial<BuildingSearchFilterState>) {
@@ -500,11 +495,6 @@ export function FilterPanel({
           </div>
         </section>
 
-        {resultsStale && (
-          <p className={styles.staleNote} role="note">
-            上面的條件或搜尋範圍已改變，下方結果是依先前條件算的；按「推薦前 10 名」更新。
-          </p>
-        )}
         <FinderResults status={status} progress={progress} results={results} outcome={outcome} selectedRank={selectedRank} onSelectResult={onSelectResult} />
       </div>
 

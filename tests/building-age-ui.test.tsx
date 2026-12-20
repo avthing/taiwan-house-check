@@ -101,7 +101,7 @@ describe('屋齡篩選（版本 B 面板）', () => {
           <FilterPanel mode={mode} cityName="臺北市" pricePointsAvailable filter={filter} onFilterChange={changeFilter}
             onClearAll={() => changeFilter(createDefaultSearchFilter())} clearDisabled={false}
             matchedBuildingCount={match.matchedBuildingCount} totalBuildingCount={features.length}
-            finderCities={['taipei']} onFinderCitiesChange={vi.fn()} criteria={criteria} searchedCriteria={null}
+            finderCities={['taipei']} onFinderCitiesChange={vi.fn()} criteria={criteria}
             status="idle" progress={null} results={[]} outcome={null} error={null} selectedRank={null}
             onSearch={onSearch} onCancel={vi.fn()} onClearResults={vi.fn()} onSelectResult={vi.fn()} />
         </div>

@@ -39,7 +39,6 @@ function makeProps(over: Partial<FilterPanelProps> = {}): FilterPanelProps {
     finderCities,
     onFinderCitiesChange: vi.fn(),
     criteria: finderCriteriaFromSearchFilter(filter, finderCities, false),
-    searchedCriteria: null,
     status: 'idle',
     progress: null,
     results: [],
@@ -297,20 +296,6 @@ describe('搜尋範圍與推薦前 10 名', () => {
     click(buttonByText('取消搜尋'));
     expect(loading.onCancel).toHaveBeenCalled();
     expect([...host.querySelectorAll('button')].some((b) => b.textContent?.startsWith('推薦前 10 名'))).toBe(false);
-  });
-
-  it('條件已改變但結果還是舊的，顯示提醒；條件相同則不顯示', () => {
-    const searched = finderCriteriaFromSearchFilter(createDefaultSearchFilter(), ['taipei'], false);
-    const changed = { ...createDefaultSearchFilter(), totalMax: 2000 };
-    const item = {
-      rank: 1, reason: '', coordinates: '25.0,121.5', sale591Url: 'https://example.test', sale591DistrictLevel: true,
-      building: { id: 'b1', cityName: '臺北市', district: '大安區', address: '測試路1號', score: 80, priceIsSpecial: false },
-    } as never;
-    const base = { status: 'done' as const, results: [item] };
-    act(() => root.render(<FilterPanel {...makeProps({ ...base, searchedCriteria: searched, filter: changed })} />));
-    expect(host.textContent).toContain('下方結果是依先前條件算的');
-    act(() => root.render(<FilterPanel {...makeProps({ ...base, searchedCriteria: searched })} />));
-    expect(host.textContent).not.toContain('下方結果是依先前條件算的');
   });
 
   it('底欄顯示符合棟數，「清除全部篩選」呼叫回呼；沒有條件時停用', () => {

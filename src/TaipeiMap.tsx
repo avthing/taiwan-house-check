@@ -108,6 +108,7 @@ import {
   createDefaultSearchFilter,
   isSearchFilterActive,
 } from './searchFilter';
+import { finderFilterKey } from './analytics/filters';
 import { FilterPanel } from './FilterPanel';
 import type { FinderStatus } from './FinderResults';
 import { finderCriteriaFromSearchFilter } from './finderFilterBridge';
@@ -701,7 +702,22 @@ export function TaipeiMap() {
     setFinderOutcome(null);
     setFinderError(null);
     setFinderSelectedRank(null);
+    setFinderSearchedCriteria(null);
   }, []);
+
+  /**
+   * 條件或搜尋範圍一改，上一輪「推薦前 10 名」就不再對應目前的條件：清掉結果與地圖打點，
+   * 要使用者自己再按一次才會重新推薦（Barry 2026-12-20）。搜尋中改條件也一併中止。
+   * 這個 effect 只改找房的 React 狀態，不碰地圖實例、ref 或事件；地圖打點本來就跟著 finderResults 更新。
+   * 涵蓋所有改條件的路徑：面板、標籤列移除、清除全部、網址上一頁、設定頁寺廟計分。
+   */
+  useEffect(() => {
+    if (!finderSearchedCriteria) return;
+    // 舊版存檔可能少幾個欄位，先補上「全部不限」的預設值再比，避免版本更新後第一次載入就誤清。
+    const withDefaults = { ...finderCriteriaFromSearchFilter(createDefaultSearchFilter(), [], false), ...finderSearchedCriteria };
+    if (finderFilterKey(withDefaults) === finderFilterKey(finderCriteria)) return;
+    handleFinderClear();
+  }, [finderSearchedCriteria, finderCriteria, handleFinderClear]);
   /** 確保目前城市全部行政區逐棟分檔已載入（供篩選與區均價重算使用）。 */
   const ensureAllDistrictsLoaded = useCallback(async () => {
     const idx = pricePointsStore.getIndex();
@@ -2139,7 +2155,6 @@ export function TaipeiMap() {
               finderCities={finderCities}
               onFinderCitiesChange={handleFinderCitiesChange}
               criteria={finderCriteria}
-              searchedCriteria={finderSearchedCriteria}
               status={finderStatus}
               progress={finderProgress}
               results={finderResults}
