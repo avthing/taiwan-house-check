@@ -6,6 +6,7 @@ export const escapePriority = {
   inspector: 2,
   settings: 3,
   feedback: 4,
+  whatsNew: 6, // 自動彈出的 modal，蓋在所有面板上
 } as const;
 
 type EscapeLayer = {
