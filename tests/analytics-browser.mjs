@@ -102,7 +102,9 @@ try {
   await shot(desktop, 'map-granted-desktop');
   console.log('桌機鍵盤同意：橫幅消失，POST /api/e → 204，沒有 Cookie，referrer 只到站點原點');
 
-  const quickBudget = desktop.getByRole('spinbutton', { name: '找房快捷總價上限（萬）' });
+  // 新手面板：總價選「自訂…」後輸入上限；連續輸入合併為一筆（兩秒穩定後送）。
+  await desktop.getByLabel('總價', { exact: true }).selectOption('custom');
+  const quickBudget = desktop.getByRole('spinbutton', { name: '總價上限', exact: true });
   const quickEvent = matchingResponse(desktop, 'filter_apply');
   await quickBudget.fill('1537');
   await desktop.waitForTimeout(600);
@@ -110,7 +112,7 @@ try {
   assert(!events.includes('filter_apply'));
   const quick = await quickEvent;
   assert.equal(quick.status(), 204);
-  assert.deepEqual(quick.request().postDataJSON().props, { surface: 'quick', totalMax: '1500-2000' });
+  assert.deepEqual(quick.request().postDataJSON().props, { surface: 'explore', totalMax: '1500-2000' });
   const modeEvent = matchingResponse(desktop, 'mode_change');
   await desktop.getByRole('button', { name: '專家模式' }).click();
   assert.equal((await modeEvent).status(), 204);
@@ -119,7 +121,7 @@ try {
   const city = await cityEvent;
   assert.equal(city.status(), 204);
   assert.deepEqual(city.request().postDataJSON().props, { city: 'newtaipei' });
-  console.log('找房快捷連續輸入合併為一筆 1500-2000；切換專家模式與新北市均回 204');
+  console.log('篩選條件連續輸入合併為一筆 1500-2000；切換專家模式與新北市均回 204');
 
   const exploreEvent = matchingResponse(desktop, 'filter_apply');
   const exploreBudget = desktop.getByRole('spinbutton', { name: '總價上限', exact: true });
@@ -128,16 +130,13 @@ try {
   assert.equal(explore.status(), 204);
   assert.deepEqual(explore.request().postDataJSON().props, { surface: 'explore', totalMax: '2500-3000' });
   await exploreBudget.fill('');
-  await desktop.getByRole('tab', { name: '條件找房' }).click();
-  const finderEvent = matchingResponse(desktop, 'filter_apply');
-  await desktop.getByRole('spinbutton', { name: '捷運站距離上限（公尺）' }).fill('731');
-  const finder = await finderEvent;
-  assert.equal(finder.status(), 204);
-  assert.deepEqual(finder.request().postDataJSON().props, {
-    surface: 'finder', totalMax: '1500-2000', mrt: '<=800',
-  });
+  const mrtEvent = matchingResponse(desktop, 'filter_apply');
+  await desktop.getByLabel('捷運站', { exact: true }).selectOption('800');
+  const mrtFilter = await mrtEvent;
+  assert.equal(mrtFilter.status(), 204);
+  assert.deepEqual(mrtFilter.request().postDataJSON().props, { surface: 'explore', mrt: '<=800' });
   assert.equal(events.filter((name) => name === 'filter_apply').length, 3);
-  console.log('探索與完整找房各一筆分級事件，清回探索全預設未新增事件');
+  console.log('總價與捷運條件各一筆分級事件，清回全預設未新增事件');
 
   await desktop.getByRole('button', { name: '設定', exact: true }).click();
   await expect(privacySwitch(desktop)).toBeChecked();

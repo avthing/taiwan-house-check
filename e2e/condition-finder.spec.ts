@@ -176,25 +176,46 @@ async function mockFinderData(page: Page, extraPriceCities: string[] = []) {
   });
 }
 
-async function openFinderAndSearch(page: Page, fill: (page: Page) => Promise<void>, extraPriceCities: string[] = []) {
+/** 搜尋範圍是複選下拉：先勾要的、再取消其餘的（至少要留一個縣市）。 */
+async function chooseCities(page: Page, names: string[]) {
+  await page.getByRole('button', { name: /^搜尋範圍：/ }).click();
+  const group = page.getByRole('group', { name: '搜尋範圍' });
+  const boxes = group.getByRole('checkbox');
+  const count = await boxes.count();
+  for (const wantChecked of [true, false]) {
+    for (let i = 0; i < count; i += 1) {
+      const box = boxes.nth(i);
+      const label = (await group.locator('label').nth(i).innerText()).trim();
+      const wanted = names.some((n) => label.includes(n));
+      if (wanted === wantChecked && (await box.isChecked()) !== wantChecked) await box.setChecked(wantChecked);
+    }
+  }
+  await page.getByRole('button', { name: /^搜尋範圍：/ }).click();
+}
+
+async function openFinderAndSearch(
+  page: Page,
+  fill: (page: Page) => Promise<void>,
+  { cities, extraPriceCities = [], query = '' }: { cities?: string[]; extraPriceCities?: string[]; query?: string } = {},
+) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockFinderData(page, extraPriceCities);
-  // 本檔測專家模式條件找房：以 ?mode=expert 進站（預設新手會把分頁收進「進階」）。
-  await page.goto('/?mode=expert');
+  // 專家模式「篩選條件」分頁直接顯示全部條件；搜尋範圍預設是目前縣市（臺北市）。
+  await page.goto(`/?mode=expert${query}`);
   await expect(page.locator('.map-frame canvas').first()).toBeVisible();
-  await page.getByRole('tab', { name: '條件找房' }).click();
+  if (cities) await chooseCities(page, cities);
   await fill(page);
-  await page.getByRole('button', { name: '找地點' }).click();
+  await page.getByRole('button', { name: '推薦前 10 名（依最近一筆成交）' }).click();
 }
 
 test('條件找房：填條件後看到 Top 3，地圖出現 3 個編號打點', async ({ page }) => {
   await openFinderAndSearch(page, async (p) => {
-    await p.getByLabel('單價上限（萬／坪）').fill('90');
-    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
-  });
+    await p.getByLabel('單價上限', { exact: true }).fill('90');
+    await p.getByLabel('捷運站').selectOption('500');
+  }, { cities: ['臺北市', '基隆市'] });
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
   await expect(page.getByText('總分 82 分').first()).toBeVisible();
-  // 預設九市全勾，基隆無逐棟資料應明確提示
+  // 搜尋範圍含基隆時，基隆無逐棟資料應明確提示
   await expect(page.getByText('基隆市目前無逐棟成交資料')).toBeVisible();
 
   // 地圖打點：source 與圖層存在、3 個編號點（DEV 專用 __thcMap 驗證）
@@ -216,8 +237,8 @@ test('條件找房：填條件後看到 Top 3，地圖出現 3 個編號打點',
 
 test('條件找房：點結果列飛到地點並開啟周邊檢視', async ({ page }) => {
   await openFinderAndSearch(page, async (p) => {
-    await p.getByLabel('單價上限（萬／坪）').fill('90');
-    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+    await p.getByLabel('單價上限', { exact: true }).fill('90');
+    await p.getByLabel('捷運站').selectOption('500');
   });
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
   await page.getByRole('button', { name: /第 1 名：臺北市/ }).click();
@@ -228,8 +249,8 @@ test('條件找房：點結果列飛到地點並開啟周邊檢視', async ({ pa
 
 test('條件找房：點地圖編號點開啟該地點周邊檢視', async ({ page }) => {
   await openFinderAndSearch(page, async (p) => {
-    await p.getByLabel('單價上限（萬／坪）').fill('90');
-    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+    await p.getByLabel('單價上限', { exact: true }).fill('90');
+    await p.getByLabel('捷運站').selectOption('500');
   });
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
   // 注意：不在此先點結果列飛往——飛到 16.5 倍率後第 2 名會移出可見地圖範圍；
@@ -257,9 +278,8 @@ test('條件找房：點地圖編號點開啟該地點周邊檢視', async ({ pa
 });
 
 test('條件找房：條件太嚴時放寬捷運距離並說明', async ({ page }) => {
-  await openFinderAndSearch(page, async (p) => {
-    await p.getByLabel('捷運站距離上限（公尺）').fill('200');
-  });
+  // 200 公尺不在下拉的固定選項裡，用網址帶入（面板會多出該選項）。
+  await openFinderAndSearch(page, async () => {}, { query: '&sfMrt=200' });
   await expect(page.getByText('捷運距離放寬至 400 公尺')).toBeVisible();
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
 });
@@ -270,10 +290,10 @@ test('條件找房：跨縣市點第 1 名（臺北→新北）不空白、切�
   await openFinderAndSearch(
     page,
     async (p) => {
-      await p.getByLabel('單價上限（萬／坪）').fill('90');
-      await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+      await p.getByLabel('單價上限', { exact: true }).fill('90');
+      await p.getByLabel('捷運站').selectOption('500');
     },
-    ['newtaipei'],
+    { cities: ['臺北市', '新北市'], extraPriceCities: ['newtaipei'] },
   );
   await expect(page.getByText('Top 4 推薦地點')).toBeVisible();
   await page.getByRole('button', { name: /第 1 名：新北市/ }).click();
@@ -288,26 +308,25 @@ test('條件找房：跨縣市點第 1 名（臺北→新北）不空白、切�
   await expect(page.getByText('Top 4 推薦地點')).toBeVisible();
 });
 
-test('條件找房：二次搜尋（快取命中）顯示載入狀態，搜完飛往新的第一名並開檢視面板', async ({ page }) => {
-  // 2026-12-10 實測回報：點結果後改條件再搜尋，感覺沒有重新爬取資料。
-  // 資料其實有重跑，缺的是回饋：快取命中瞬間完成、畫面無載入狀態，
-  // 且地圖與面板停在舊結果上。修復：搜尋中狀態至少可見、搜完飛往新第 1 名。
+test('條件找房：改條件後上一輪推薦立刻消失，再按一次才重新推薦（快取命中也顯示載入狀態）', async ({ page }) => {
+  // 2026-12-20 Barry：條件一改，原本推薦的前 10 名就清掉，要自己再按一次。
   await openFinderAndSearch(page, async (p) => {
-    await p.getByLabel('單價上限（萬／坪）').fill('90');
-    await p.getByLabel('捷運站距離上限（公尺）').fill('500');
+    await p.getByLabel('單價上限', { exact: true }).fill('90');
+    await p.getByLabel('捷運站').selectOption('500');
   });
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
   const inspector = page.locator('aside[aria-label="檢視面板"]');
-  // 第一次搜尋不自動飛往（範圍鎖定：只改二次搜尋）。
   await expect(inspector).toBeHidden();
 
-  // 改條件（總價上限 2000 萬，排除總價 2400 萬的第 1 名 t1），快取命中再搜。
-  await page.getByLabel('總價上限（萬）').fill('2000');
-  await page.getByRole('button', { name: '找地點' }).click();
-  // 快取命中也看得到搜尋中狀態（取消搜尋按鈕）。
+  // 改條件（總價上限 2000 萬，排除總價 2400 萬的第 1 名 t1）：舊結果立刻消失。
+  await page.getByLabel('總價上限', { exact: true }).fill('2000');
+  await expect(page.getByText('Top 3 推薦地點')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^第 1 名/ })).toHaveCount(0);
+
+  // 自己再按一次：快取命中也看得到搜尋中狀態（取消搜尋按鈕），之後只剩 2 名。
+  await page.getByRole('button', { name: '推薦前 10 名（依最近一筆成交）' }).click();
   await expect(page.getByRole('button', { name: '取消搜尋' })).toBeVisible();
   await expect(page.getByText('Top 2 推薦地點')).toBeVisible();
-  // 飛往新的第 1 名（t3，中山區測試路3號）並開啟檢視面板。
-  await expect(inspector).toBeVisible();
-  await expect(inspector).toContainText('臺北市中山區測試路3號');
+  await expect(page.getByRole('button', { name: /^第 1 名：臺北市中山區/ })).toBeVisible();
+  await expect(inspector).toBeHidden();
 });

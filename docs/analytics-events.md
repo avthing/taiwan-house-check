@@ -31,12 +31,16 @@
 | --- | --- | --- |
 | 探索 `explore` | `totalMin`、`totalMax` | 總價級距 |
 | 探索 `explore` | `unitMin`、`unitMax` | 單價級距 |
+| 探索 `explore` | `areaMin` | 權狀坪數下限級距（坪） |
+| 探索 `explore` | `areaMax` | 權狀坪數上限級距（坪） |
 | 探索 `explore` | `score` | 環境評分下限級距 |
 | 探索 `explore` | `ageMin`、`ageMax` | 屋齡下限、上限級距 |
 | 探索 `explore` | `post921Only`、`hasManagementOnly` | 布林 |
 | 探索 `explore` | `newSeismic` | 布林，勾選新耐震規範世代（推估） |
-| 探索 `explore` | `priceBasis`、`priceMin`、`priceMax` | `total` 或 `unit`，兩端各依對應格式分級 |
 | 探索 `explore` | `categories`、`nimbyHidden` | 已知建物分類 ID、已知嫌惡設施類別名稱 |
+| 探索 `explore` | `mrt`、`bus` | 捷運、公車的距離級距 |
+| 探索 `explore` | `facilities`、`facilityDistance` | 已知找房設施 ID（公園、醫院、診所）；設施距離級距，只在有勾設施時送 |
+| 探索 `explore` | `excludeNimby`、`excludeHazard` | 布林，避開嫌惡設施、避開災害高風險區 |
 | 找房 `finder`／`quick` | `cities` | 已知縣市 ID |
 | 找房 `finder`／`quick` | `totalMax`、`unitMax` | 總價、單價上限級距 |
 | 找房 `finder`／`quick` | `ageMin`、`ageMax` | 屋齡下限、上限級距 |
@@ -45,11 +49,13 @@
 | 找房 `finder`／`quick` | `facilities` | 已知找房設施 ID |
 | 找房 `finder`／`quick` | `excludeNimby`、`excludeHazard`、`includeTempleNimby` | 布林 |
 
+- 條件已統一成同一份篩選（2b-1、2b-2）：地圖與「篩選條件」面板的所有條件改動都由 `explore` 事件送出（含捷運、公車、設施、嫌惡、災害）；`finder` 事件只在搜尋範圍（`cities`）改變時送，`quick` 已不再送出（Worker 白名單保留，舊版前端照常收）。
 - 總價每 500 萬一格，例如 `1500-2000` 表示大於等於 1500 萬且小於 2000 萬，5000 萬以上為 `5000+`。
 - 單價每 10 萬／坪一格，例如 `50-60`，100 萬／坪以上為 `100+`。分數下限同樣每 10 分一格。
 - 距離（公尺）為 `<=300`、`<=500`、`<=800`、`<=1000` 或 `>1000`，使用第一個符合的門檻。設施與其他枚舉清單先去重並排序，再以逗號串接。
 - 屋齡（年）的上下限都使用 `<=5`、`<=10`、`<=20`、`<=30`、`>30`，取第一個符合的門檻。無效、負數或非有限值一律省略。
-- 價格、距離、評分與屋齡只傳級距。未設定的屋齡與未勾選的 921 後完工、新耐震條件一律省略。探索序列化器讀取 `priceFilter`、`searchFilter`、`nimbyDisplayFilter`，找房與快捷從既有 `FinderCriteria` 表單狀態取值。
+- 權狀坪數只在探索事件傳送，依序取第一個符合的級距 `<=20`、`<=30`、`<=40`、`<=60`、`<=80`、`>80`，未設定的上下限省略。
+- 價格、距離、評分與屋齡只傳級距。未設定的屋齡與未勾選的 921 後完工、新耐震條件一律省略。探索序列化器讀取 `searchFilter`（金額範圍、房屋類型、評分、屋齡等棟層級條件已合併為這一份）與 `nimbyDisplayFilter`，金額只以 `totalMin`／`totalMax`／`unitMin`／`unitMax` 送出，不再送 `priceBasis`／`priceMin`／`priceMax`（這三個欄位仍在 Worker 的白名單裡，舊版前端送來的事件照常收），找房與快捷從既有 `FinderCriteria` 表單狀態取值。
 
 ## Analytics Engine 寫入位置
 
@@ -70,7 +76,7 @@
 | `blob11` | `surface` |
 | `blob12`－`blob15` | 依序為 `totalMin`、`totalMax`、`unitMin`、`unitMax` |
 | `blob16`－`blob19` | 依序為 `mrt`、`bus`、`facilityDistance`、`facilities` |
-| `blob20` | 固定鍵的篩選補充 JSON，依序為 `score`、`priceBasis`、`priceMin`、`priceMax`、`categories`、`nimbyHidden`、`cities`、`ageMin`、`ageMax`。缺少的鍵會省略 |
+| `blob20` | 固定鍵的篩選補充 JSON，依序為 `score`、`priceBasis`、`priceMin`、`priceMax`、`categories`、`nimbyHidden`、`cities`、`ageMin`、`ageMax`、`areaMin`、`areaMax`。缺少的鍵會省略 |
 | `double1` | 臺灣時間小時，0－23 |
 | `double2` | 臺灣時間星期，0 為星期日，6 為星期六 |
 | `double3`－`double4` | 依序為 `on`、`ok` |

@@ -1,16 +1,13 @@
-import {
-  BUILDING_CATEGORY_LIST,
-} from './buildingPointsTypes';
-import type {
-  BuildingCategory,
-  BuildingPointFeature,
-  BuildingTransaction,
-} from './buildingPointsTypes';
-import { DISTRICT_CARD_MIN_SAMPLES } from './districtCardConfig';
-import type { DistrictCardData } from './districtCardConfig';
+import { BUILDING_CATEGORY_LIST } from './buildingPointsTypes';
+import type { BuildingCategory } from './buildingPointsTypes';
 
 export type PriceFilterBasis = 'total' | 'unit';
 
+/**
+ * 圖層面板「金額範圍＋房屋類型」元件看到的檢視（單一金額基準）。
+ * 篩選本身只有一份狀態 `BuildingSearchFilterState`，這個型別經 `priceFilterView.ts` 與它互轉；
+ * 2b 換成新面板後這份檢視會一併移除。
+ */
 export type PriceFilterState = {
   basis: PriceFilterBasis;
   minPrice: number | null;
@@ -18,6 +15,7 @@ export type PriceFilterState = {
   categories: BuildingCategory[];
 };
 
+/** 舊版獨立的金額篩選 localStorage 鍵；只讀不寫，供 `searchFilter` 一次性併入。 */
 export const PRICE_FILTER_STORAGE_KEY = 'taiwan-house-check.priceFilter';
 
 export const ALL_BUILDING_CATEGORIES: readonly BuildingCategory[] = BUILDING_CATEGORY_LIST.map((c) => c.id);
@@ -51,6 +49,14 @@ export const UNIT_PRICE_PRESETS: readonly PriceQuickPreset[] = [
   { id: 'u-ge-105', label: '≥105 萬', minPrice: 105, maxPrice: null },
 ] as const;
 
+export const AREA_PRESETS: readonly PriceQuickPreset[] = [
+  { id: 'a-le-20', label: '≤20 坪', minPrice: null, maxPrice: 20 },
+  { id: 'a-20-30', label: '20–30 坪', minPrice: 20, maxPrice: 30 },
+  { id: 'a-30-40', label: '30–40 坪', minPrice: 30, maxPrice: 40 },
+  { id: 'a-40-60', label: '40–60 坪', minPrice: 40, maxPrice: 60 },
+  { id: 'a-ge-60', label: '≥60 坪', minPrice: 60, maxPrice: null },
+] as const;
+
 export function createDefaultPriceFilter(): PriceFilterState {
   return {
     basis: 'total',
@@ -64,7 +70,7 @@ export function isPriceRangeActive(filter: PriceFilterState): boolean {
   return filter.minPrice !== null || filter.maxPrice !== null;
 }
 
-export function isCategoryFilterActive(filter: PriceFilterState): boolean {
+export function isCategoryFilterActive(filter: { categories: readonly BuildingCategory[] }): boolean {
   if (filter.categories.length !== ALL_BUILDING_CATEGORIES.length) return true;
   const set = new Set(filter.categories);
   return ALL_BUILDING_CATEGORIES.some((cat) => !set.has(cat));
@@ -88,177 +94,23 @@ export function validatePriceRange(minPrice: number | null, maxPrice: number | n
   return null;
 }
 
-/** 交易層級金額篩選（含端點；null 代表該端點不限）。 */
-export function matchesPriceRange(tx: BuildingTransaction, filter: PriceFilterState): boolean {
-  const value = filter.basis === 'total' ? tx.totalPriceWan : tx.unitPriceWan;
-  if (!Number.isFinite(value)) return false;
-  if (filter.minPrice !== null && value < filter.minPrice) return false;
-  if (filter.maxPrice !== null && value > filter.maxPrice) return false;
-  return true;
-}
-
-export type FilterBuildingsResult = {
-  filteredFeatures: BuildingPointFeature[];
-  matchedBuildingCount: number;
-  matchedTransactionCount: number;
-  categoryBuildingCounts: Record<BuildingCategory, number>;
-};
-
-/**
- * 依金額（交易層級）與房屋類型（棟層級）過濾建物：
- * - 一棟只保留落在金額範圍內的交易；重算 count、latest（非特殊優先）、latestAny、avgUnitPriceWan。
- * - 符合筆數為 0 的棟整個隱藏；房屋類型不符的棟隱藏。
- * - categoryBuildingCounts 回報在目前資料中各房屋類型的總棟數（供抽屜選項顯示）。
- */
-export function filterBuildingFeatures(
-  features: readonly BuildingPointFeature[],
-  filter: PriceFilterState,
-): FilterBuildingsResult {
-  const categoryBuildingCounts: Record<BuildingCategory, number> = {
-    highrise: 0,
-    midrise: 0,
-    apartment: 0,
-    townhouse: 0,
-    other: 0,
-  };
-
-  for (const f of features) {
-    const cat = f.properties.buildingCategory ?? 'other';
-    categoryBuildingCounts[cat] = (categoryBuildingCounts[cat] ?? 0) + 1;
-  }
-
-  const rangeActive = isPriceRangeActive(filter);
-  const catActive = isCategoryFilterActive(filter);
-  if (!rangeActive && !catActive) {
-    let txTotal = 0;
-    for (const f of features) txTotal += f.properties.count;
-    return {
-      filteredFeatures: [...features],
-      matchedBuildingCount: features.length,
-      matchedTransactionCount: txTotal,
-      categoryBuildingCounts,
-    };
-  }
-
-  const selectedCats = new Set(filter.categories);
-  const filteredFeatures: BuildingPointFeature[] = [];
-  let matchedTransactionCount = 0;
-
-  for (const f of features) {
-    const cat = f.properties.buildingCategory ?? 'other';
-    if (!selectedCats.has(cat)) continue;
-
-    if (!rangeActive) {
-      filteredFeatures.push(f);
-      matchedTransactionCount += f.properties.count;
-      continue;
-    }
-
-    const matchingTxs = f.properties.transactions.filter((tx) => matchesPriceRange(tx, filter));
-    if (matchingTxs.length === 0) continue;
-
-    const nonSpecial = matchingTxs.filter((t) => !t.special);
-    const latestNonSpecial = nonSpecial[0] ?? null;
-    const newestMatching = matchingTxs[0];
-    const avgUnitPriceWan = nonSpecial.length > 0
-      ? Math.round((nonSpecial.reduce((sum, t) => sum + t.unitPriceWan, 0) / nonSpecial.length) * 100) / 100
-      : null;
-
-    matchedTransactionCount += matchingTxs.length;
-    filteredFeatures.push({
-      type: 'Feature',
-      geometry: f.geometry,
-      properties: {
-        ...f.properties,
-        count: matchingTxs.length,
-        nonSpecialCount: nonSpecial.length,
-        avgUnitPriceWan,
-        latest: latestNonSpecial
-          ? {
-            date: latestNonSpecial.date,
-            unitPriceWan: latestNonSpecial.unitPriceWan,
-            totalPriceWan: latestNonSpecial.totalPriceWan,
-          }
-          : null,
-        latestAny: {
-          date: newestMatching.date,
-          unitPriceWan: newestMatching.unitPriceWan,
-          totalPriceWan: newestMatching.totalPriceWan,
-          special: newestMatching.special,
-        },
-        // 保留原始全部交易陣列（供明細面板呈現全部列並淡化不在範圍者）
-        transactions: f.properties.transactions,
-      },
-    });
-  }
-
-  return {
-    filteredFeatures,
-    matchedBuildingCount: filteredFeatures.length,
-    matchedTransactionCount,
-    categoryBuildingCounts,
-  };
-}
-
-/** 篩選啟用時，改以符合篩選的交易於前端重算 12 行政區均價與樣本數（隱藏 YoY）。 */
-export function recomputeFilteredDistrictCards(
-  baseCards: readonly DistrictCardData[],
-  allFeatures: readonly BuildingPointFeature[],
-  filter: PriceFilterState,
-): DistrictCardData[] {
-  if (!isPriceFilterActive(filter)) {
-    return [...baseCards];
-  }
-
-  const selectedCats = new Set(filter.categories);
-  const rangeActive = isPriceRangeActive(filter);
-  const byDistrict = new Map<string, { sumUnitWan: number; count: number }>();
-
-  for (const f of allFeatures) {
-    const cat = f.properties.buildingCategory ?? 'other';
-    if (!selectedCats.has(cat)) continue;
-    const d = f.properties.district;
-    let bucket = byDistrict.get(d);
-    if (!bucket) {
-      bucket = { sumUnitWan: 0, count: 0 };
-      byDistrict.set(d, bucket);
-    }
-    for (const tx of f.properties.transactions) {
-      if (rangeActive && !matchesPriceRange(tx, filter)) continue;
-      bucket.sumUnitWan += tx.unitPriceWan;
-      bucket.count += 1;
-    }
-  }
-
-  return baseCards.map((card) => {
-    const bucket = byDistrict.get(card.district);
-    const count = bucket?.count ?? 0;
-    const avgWan = count > 0 ? Math.round((bucket!.sumUnitWan / count) * 100) / 100 : null;
-    return {
-      ...card,
-      avgPriceWanPerPing: avgWan,
-      avgPricePerPing: avgWan !== null ? Math.round(avgWan * 10_000) : null,
-      sampleCount: count,
-      lowSample: count > 0 && count < DISTRICT_CARD_MIN_SAMPLES,
-      yoyChangePct: null,
-      isFiltered: true,
-    };
-  });
-}
-
 /** 格式化金額篩選條件標籤文字（供浮動篩選列顯示）。 */
 export function formatPriceRangeLabel(filter: PriceFilterState): string | null {
-  if (!isPriceRangeActive(filter)) return null;
   const prefix = filter.basis === 'total' ? '總價' : '單價';
   const unit = filter.basis === 'total' ? '萬' : '萬／坪';
+  return formatRangeLabel(prefix, unit, filter.minPrice, filter.maxPrice);
+}
+
+export function formatRangeLabel(prefix: string, unit: string, min: number | null, max: number | null): string | null {
+  if (min === null && max === null) return null;
   const fmt = (v: number) => v.toLocaleString('zh-TW');
-  if (filter.minPrice !== null && filter.maxPrice !== null) {
-    return `${prefix} ${fmt(filter.minPrice)}–${fmt(filter.maxPrice)} ${unit}`;
+  if (min !== null && max !== null) {
+    return `${prefix} ${fmt(min)}–${fmt(max)} ${unit}`;
   }
-  if (filter.minPrice !== null) {
-    return `${prefix} ≥${fmt(filter.minPrice)} ${unit}`;
+  if (min !== null) {
+    return `${prefix} ≥${fmt(min)} ${unit}`;
   }
-  return `${prefix} ≤${fmt(filter.maxPrice!)} ${unit}`;
+  return `${prefix} ≤${fmt(max!)} ${unit}`;
 }
 
 /** 自 localStorage 還原篩選狀態（格式無效時安全退回預設值）。 */
@@ -280,17 +132,5 @@ export function loadPriceFilterFromStorage(storage: Pick<Storage, 'getItem'> | u
     return { basis, minPrice, maxPrice, categories };
   } catch {
     return fallback;
-  }
-}
-
-export function savePriceFilterToStorage(
-  filter: PriceFilterState,
-  storage: Pick<Storage, 'setItem'> | undefined = typeof window !== 'undefined' ? window.localStorage : undefined,
-): void {
-  if (!storage) return;
-  try {
-    storage.setItem(PRICE_FILTER_STORAGE_KEY, JSON.stringify(filter));
-  } catch {
-    // 忽略 storage 寫入失敗
   }
 }

@@ -14,13 +14,14 @@
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
 import { DEFAULT_MODE } from '../modePreference';
 import type { UiMode } from '../modePreference';
-import { ALL_BUILDING_CATEGORIES, createDefaultPriceFilter, validatePriceRange } from '../priceFilter';
+import { ALL_BUILDING_CATEGORIES, isCategoryFilterActive, validatePriceRange } from '../priceFilter';
 import type { PriceFilterBasis, PriceFilterState } from '../priceFilter';
 import { createDefaultNimbyDisplayFilter, NIMBY_SUBCATEGORIES } from '../nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from '../nimbyDisplayFilter';
-import { validateSearchFilter } from '../searchFilter';
+import { createDefaultSearchFilter, mergeLegacyPriceFilter, validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
 import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
+import { DEFAULT_FACILITY_DISTANCE_M, EMBEDDED_FACILITY_IDS } from '../livabilityConditions';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
 import { COMPARISON_SLOTS, comparisonSlotFor, encodeComparisonCoordinates, isWithinCityBounds } from '../placeComparison';
 import type { ComparisonPlaces } from '../placeComparison';
@@ -48,7 +49,6 @@ export type UrlShareState = {
   priceDisplayMode: PriceDisplayMode;
   opacities: Readonly<Record<string, number>>;
   selectedScenarios: Readonly<Record<string, string>>;
-  priceFilter: PriceFilterState;
   nimbyDisplayFilter: NimbyDisplayFilterState;
   searchFilter: BuildingSearchFilterState;
   includeTempleNimby: boolean;
@@ -77,7 +77,6 @@ export type DecodedUrlState = {
   priceDisplayMode?: PriceDisplayMode;
   opacities?: Record<string, number>;
   selectedScenarios?: Record<string, string>;
-  priceFilter?: PriceFilterState;
   nimbyDisplayFilter?: NimbyDisplayFilterState;
   searchFilter?: BuildingSearchFilterState;
   includeTempleNimby?: boolean;
@@ -189,20 +188,13 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
     push('sc', scEntries.map(([id, value]) => `${encodeURIComponent(id)}:${encodeURIComponent(value)}`).join(','));
   }
 
-  const pf = state.priceFilter;
-  const defaultPf = createDefaultPriceFilter();
-  const pfCatsChanged = pf.categories.length !== ALL_BUILDING_CATEGORIES.length
-    || pf.categories.some((c) => !CATEGORY_SET.has(c));
-  if (pf.basis !== defaultPf.basis || pf.minPrice !== null || pf.maxPrice !== null || pfCatsChanged) {
-    if (pf.basis !== 'total') push('pfBasis', encodeURIComponent(pf.basis));
-    if (pf.minPrice !== null) push('pfMin', String(pf.minPrice));
-    if (pf.maxPrice !== null) push('pfMax', String(pf.maxPrice));
-    if (pfCatsChanged) push('pfCats', pf.categories.map((c) => encodeURIComponent(c)).join(','));
-  }
-
+  // 金額與房屋類型已併入 searchFilter：只寫 sf*。舊分享連結的 pf* 仍可解碼（見 decodeUrlSearch）。
   const sf = state.searchFilter;
+  if (isCategoryFilterActive(sf)) push('sfCats', sf.categories.map((c) => encodeURIComponent(c)).join(','));
   if (sf.unitMin !== null) push('sfUnitMin', String(sf.unitMin));
   if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
+  if (sf.areaMin !== null) push('sfAreaMin', String(sf.areaMin));
+  if (sf.areaMax !== null) push('sfAreaMax', String(sf.areaMax));
   if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
   if (sf.totalMax !== null) push('sfTotalMax', String(sf.totalMax));
   if (sf.minScore !== null) push('sfScore', String(sf.minScore));
@@ -212,6 +204,14 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   if (sf.ageMax != null) push('sfAgeMax', String(sf.ageMax));
   if (sf.ageRangeCustom) push('sfAgeCustom', '1');
   if (sf.newSeismic) push('sfSeis', '1');
+  if (sf.mrtMaxM !== null) push('sfMrt', String(sf.mrtMaxM));
+  if (sf.busMaxM !== null) push('sfBus', String(sf.busMaxM));
+  if (sf.facilities.length > 0) {
+    push('sfFac', sf.facilities.join(','));
+    if (sf.facilityDistanceM !== DEFAULT_FACILITY_DISTANCE_M) push('sfFacDist', String(sf.facilityDistanceM));
+  }
+  if (sf.excludeNimby) push('sfNimby', '1');
+  if (sf.excludeHazard) push('sfHaz', '1');
 
   // 嫌惡顯示：只在與預設（只看計分項目）不同時編碼；hidden 為空（全部顯示）
   // 時編為空值 nimby=，解碼端視為明確的「全部顯示」，避免分享連結退回預設。
@@ -308,6 +308,20 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
     if (Object.keys(entries).length > 0) out.selectedScenarios = entries;
   }
 
+  const parseCategories = (raw: string | null): BuildingCategory[] => {
+    if (raw === null) return [...ALL_BUILDING_CATEGORIES];
+    const list = raw.split(',').map((s) => s.trim()).filter((c): c is BuildingCategory => CATEGORY_SET.has(c));
+    return list.length > 0 ? [...new Set(list)] : [...ALL_BUILDING_CATEGORIES];
+  };
+
+  const parseFacilities = (raw: string | null) => {
+    if (raw === null) return [];
+    const wanted = new Set(raw.split(',').map((s) => s.trim()));
+    return EMBEDDED_FACILITY_IDS.filter((id) => wanted.has(id));
+  };
+
+  // 舊分享連結的獨立金額篩選（pf*）：非法整組丟棄；合法者之後併入同一份 searchFilter。
+  let legacyPrice: PriceFilterState | null = null;
   const hasPf = params.has('pfBasis') || params.has('pfMin') || params.has('pfMax') || params.has('pfCats');
   if (hasPf) {
     const basisRaw = params.get('pfBasis');
@@ -315,40 +329,42 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
     const { values: pfNums, invalid: pfInvalid } = parseGroupNumbers(params, ['pfMin', 'pfMax'], 0, 100000);
     if ((basisRaw !== null && basisRaw !== 'total' && basisRaw !== 'unit') || pfInvalid) {
       // basis 非法或數字非法：整組 pf 丟棄。
-    } else {
-      const minPrice = pfNums.pfMin;
-      const maxPrice = pfNums.pfMax;
-      const catsRaw = params.get('pfCats');
-      const categories: BuildingCategory[] = catsRaw !== null
-        ? (catsRaw.split(',').map((s) => s.trim()).filter((c): c is BuildingCategory => CATEGORY_SET.has(c)) as BuildingCategory[])
-        : [...ALL_BUILDING_CATEGORIES];
-      const filter: PriceFilterState = {
+    } else if (validatePriceRange(pfNums.pfMin, pfNums.pfMax) === null) {
+      legacyPrice = {
         basis,
-        minPrice,
-        maxPrice,
-        categories: categories.length > 0 ? [...new Set(categories)] : [...ALL_BUILDING_CATEGORIES],
+        minPrice: pfNums.pfMin,
+        maxPrice: pfNums.pfMax,
+        categories: parseCategories(params.get('pfCats')),
       };
-      if (validatePriceRange(minPrice, maxPrice) === null) out.priceFilter = filter;
     }
   }
 
+  let searchFilter: BuildingSearchFilterState | null = null;
   const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
     || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt')
-    || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis');
+    || params.has('sfAreaMin') || params.has('sfAreaMax')
+    || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis')
+    || params.has('sfMrt') || params.has('sfBus') || params.has('sfFac') || params.has('sfFacDist')
+    || params.has('sfNimby') || params.has('sfHaz');
   if (hasSf) {
     const { values: sfNums, invalid: sfInvalid } = parseGroupNumbers(
       params,
-      ['sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax'],
+      ['sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfAreaMin', 'sfAreaMax'],
       0,
       100000,
     );
     const { values: sfScore, invalid: sfScoreInvalid } = parseGroupNumbers(params, ['sfScore'], 0, 100);
-    if (sfInvalid || sfScoreInvalid) {
+    // 距離參數需大於 0（0 公尺沒有意義）；上限 100 公里已足夠涵蓋任何合理輸入。
+    const { values: sfDist, invalid: sfDistInvalid } = parseGroupNumbers(params, ['sfMrt', 'sfBus', 'sfFacDist'], 0, 100000);
+    const distanceZero = ['sfMrt', 'sfBus', 'sfFacDist'].some((key) => sfDist[key] === 0);
+    if (sfInvalid || sfScoreInvalid || sfDistInvalid || distanceZero) {
       // 數字非法：整組 sf 丟棄。
     } else {
       const filter: BuildingSearchFilterState = {
         unitMin: sfNums.sfUnitMin,
         unitMax: sfNums.sfUnitMax,
+        areaMin: sfNums.sfAreaMin,
+        areaMax: sfNums.sfAreaMax,
         totalMin: sfNums.sfTotalMin,
         totalMax: sfNums.sfTotalMax,
         minScore: sfScore.sfScore,
@@ -360,10 +376,22 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
         post921Only: params.get('sf921') === '1',
         newSeismic: params.get('sfSeis') === '1',
         hasManagementOnly: params.get('sfMgmt') === '1',
+        categories: [...ALL_BUILDING_CATEGORIES],
+        mrtMaxM: sfDist.sfMrt,
+        busMaxM: sfDist.sfBus,
+        facilities: parseFacilities(params.get('sfFac')),
+        facilityDistanceM: sfDist.sfFacDist ?? DEFAULT_FACILITY_DISTANCE_M,
+        excludeNimby: params.get('sfNimby') === '1',
+        excludeHazard: params.get('sfHaz') === '1',
       };
-      if (validateSearchFilter(filter) === null) out.searchFilter = filter;
+      if (validateSearchFilter(filter) === null) searchFilter = filter;
     }
   }
+
+  if (legacyPrice) searchFilter = mergeLegacyPriceFilter(searchFilter ?? createDefaultSearchFilter(), legacyPrice);
+  // 新參數 sfCats 優先於舊的 pfCats。
+  if (params.has('sfCats')) searchFilter = { ...(searchFilter ?? createDefaultSearchFilter()), categories: parseCategories(params.get('sfCats')) };
+  if (searchFilter) out.searchFilter = searchFilter;
 
   const nimbyRaw = params.get('nimby');
   if (nimbyRaw !== null) {

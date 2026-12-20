@@ -157,7 +157,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
-  // 本檔測專家模式既有行為：先把模式設為專家（預設新手會把分頁收進「進階」）。
+  // 本檔測專家模式既有行為：先把模式設為專家（預設新手版型也有分頁，這裡固定用專家模式）。
   localStorage.setItem(MODE_STORAGE_KEY, 'expert');
   resetMapStore('');
   sources.clear();

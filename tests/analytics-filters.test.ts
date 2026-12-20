@@ -2,13 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CITY_CONFIGS } from '../src/cityConfig';
 import { createDefaultFinderCriteria } from '../src/conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
-import { createDefaultPriceFilter } from '../src/priceFilter';
 import { createDefaultSearchFilter } from '../src/searchFilter';
-import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
+import { ageBand, areaBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
 import { createFilterReporter, exploreFilterKey, finderFilterKey, serializeExploreFilters, serializeFinderFilters } from '../src/analytics/filters';
 
 const defaultExplore = () => ({
-  priceFilter: createDefaultPriceFilter(),
   searchFilter: createDefaultSearchFilter(),
   nimbyDisplayFilter: createDefaultNimbyDisplayFilter(),
 });
@@ -20,6 +18,11 @@ const defaultFinder = () => ({
 afterEach(() => vi.useRealTimers());
 
 describe('篩選分級', () => {
+  it.each([[0, '<=20'], [20, '<=20'], [20.01, '<=30'], [30, '<=30'], [40, '<=40'], [60, '<=60'],
+    [80, '<=80'], [80.01, '>80'], [-1, undefined], [NaN, undefined], [null, undefined]] as const)(
+    '權狀坪數 %s → %s', (input, expected) => expect(areaBand(input)).toBe(expected),
+  );
+
   it.each([[0, '0-500'], [499, '0-500'], [500, '500-1000'], [1523, '1500-2000'],
     [4999, '4500-5000'], [5000, '5000+'], [9900, '5000+'], [null, undefined],
     [-1, undefined], [Infinity, undefined]] as const)('總價 %s → %s', (input, expected) => {
@@ -52,6 +55,22 @@ describe('只序列化分級與白名單條件', () => {
     expect(serializeExploreFilters(defaultExplore())).toBeNull();
     expect(serializeFinderFilters(defaultFinder(), 'finder')).toBeNull();
     expect(serializeFinderFilters(defaultFinder(), 'quick')).toBeNull();
+  });
+
+  it('只有探索傳送坪數級距，精確數值只參與本機比較', () => {
+    const filters = defaultExplore();
+    expect(serializeExploreFilters(filters)).toBeNull();
+    const bounds = { areaMin: 23.45, areaMax: 37.89 };
+    Object.assign(filters.searchFilter, bounds);
+    const event = serializeExploreFilters(filters);
+    expect(event).toStrictEqual({ surface: 'explore', areaMin: '<=30', areaMax: '<=40' });
+    expect(JSON.stringify(event)).not.toMatch(/23[.]45|37[.]89/);
+    const key = exploreFilterKey(filters);
+    filters.searchFilter.areaMin = 24;
+    expect(exploreFilterKey(filters)).not.toBe(key);
+    for (const surface of ['finder', 'quick'] as const) {
+      expect(serializeFinderFilters({ ...defaultFinder(), ...bounds }, surface)).toBeNull();
+    }
   });
 
   it('探索傳送屋齡級距與新耐震條件，沿用 post921Only', () => {
@@ -89,15 +108,34 @@ describe('只序列化分級與白名單條件', () => {
 
   it('整合三種 store 條件、不上傳精確數值與其他資料', () => {
     const filters = defaultExplore();
-    filters.priceFilter = { basis: 'total', minPrice: 1537, maxPrice: 5237, categories: ['other', 'apartment'] };
-    filters.searchFilter = { ...filters.searchFilter, unitMin: 53.25, minScore: 86, post921Only: true };
+    filters.searchFilter = {
+      ...filters.searchFilter, totalMin: 1537, totalMax: 5237, categories: ['other', 'apartment'],
+      unitMin: 53.25, minScore: 86, post921Only: true,
+    };
     filters.nimbyDisplayFilter = { hidden: [] };
     expect(serializeExploreFilters(filters)).toEqual({
-      surface: 'explore', unitMin: '50-60', score: '80-90', post921Only: true,
-      priceBasis: 'total', priceMin: '1500-2000', priceMax: '5000+', categories: 'apartment,other', nimbyHidden: '',
+      surface: 'explore', totalMin: '1500-2000', totalMax: '5000+', unitMin: '50-60', score: '80-90', post921Only: true,
+      categories: 'apartment,other', nimbyHidden: '',
     });
     const body = JSON.stringify(serializeExploreFilters(filters));
     for (const value of ['1537', '5237', '53.25', '86']) expect(body).not.toContain(value);
+  });
+
+  it('探索傳送環境條件的距離級距、排序過的設施與布林，設施距離只在有勾設施時送', () => {
+    const filters = defaultExplore();
+    Object.assign(filters.searchFilter, {
+      mrtMaxM: 432, busMaxM: 219, facilities: ['park', 'clinic'], facilityDistanceM: 742, excludeNimby: true, excludeHazard: true,
+    });
+    const props = serializeExploreFilters(filters);
+    expect(props).toStrictEqual({
+      surface: 'explore', mrt: '<=500', bus: '<=300', facilityDistance: '<=800', facilities: 'clinic,park',
+      excludeNimby: true, excludeHazard: true,
+    });
+    expect(JSON.stringify(props)).not.toMatch(/432|219|742/);
+
+    const noFacility = defaultExplore();
+    Object.assign(noFacility.searchFilter, { facilityDistanceM: 800, mrtMaxM: 300 });
+    expect(serializeExploreFilters(noFacility)).toStrictEqual({ surface: 'explore', mrt: '<=300' });
   });
 
   it('找房保留表面、布林與排序過的枚舉，價錢和距離只有分級', () => {

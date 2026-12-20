@@ -52,7 +52,7 @@
 ### 5.1 新手與專家模式
 
 - **【拍板】預設是新手模式。** 新功能的資訊先為新手設計，專家模式才加深度。
-- **【現況】** 新手有結論卡（VerdictCard）與「找房快捷」，進階功能收在「進階」；專家才有周邊設施的明細表與面板進場動畫。
+- **【現況】** 新手與專家都有頂部「篩選條件／全部圖層」兩個分頁（沒有「進階」按鈕，圖層是賣點、不收起來）；新手有結論卡（VerdictCard），篩選面板的「更多條件」預設收合、沒有滑桿與自訂範圍；專家才有周邊設施的明細表與面板進場動畫。
 - 新增或修改功能時，**新手與專家兩種模式都要實際看過。**
 
 ### 5.2 選取建案、位置評分與「專注」
@@ -68,10 +68,12 @@
 ### 5.3 ESC 與關閉層級
 
 - **【拍板】一次 ESC 只關最上層一個，不得同時關掉多個。** 優先序由上而下：
-  1. 彈窗（設定、回饋）
-  2. 建案檢視面板／位置評分面板（位置評分模式已啟用但尚未選點時，ESC 為退出模式）
-  3. 地址搜尋建議下拉
-  4. 左側工作區
+  1. 更新彈窗（「網站更新了」或「更新紀錄」，關閉後保留下層面板）
+  2. 面板內開著的複選下拉（搜尋範圍、房屋類型、附近要有；`popover`，關閉後焦點回到按鈕）
+  3. 彈窗（設定、回饋）
+  4. 建案檢視面板／位置評分面板（位置評分模式已啟用但尚未選點時，ESC 為退出模式）
+  5. 地址搜尋建議下拉
+  6. 左側工作區
 - **新增任何可被 ESC 關閉的面板或彈窗，必須接入同一套層級規則**（不得自己另掛一個不擋事件的 `keydown` 監聽）。
 - *（共用的 ESC 層級實作於後續 PR，合併前各面板仍各自監聽。）*
 
@@ -83,7 +85,7 @@
 ### 5.5 URL 同步
 
 - **【拍板】選取明細與搜尋輸入不進 URL。** 預設值也不進 URL；解碼遇到不合法的值要丟棄，不可丟出錯誤。
-- **【現況】** 目前同步的參數（以 `src/store/urlCodec.ts` 為準）：`v`、`city`、`mode`、`c`（經度,緯度,縮放）、`layers`、`fill`、`pm`、`op`、`sc`、`pfBasis`／`pfMin`／`pfMax`／`pfCats`、`sfUnitMin`／`sfUnitMax`／`sfTotalMin`／`sfTotalMax`／`sfScore`／`sf921`／`sfMgmt`、`nimby`、`temple`、`national`。新增參數要同步更新 `urlCodec.ts` 與其測試。
+- **【現況】** 目前同步的參數（以 `src/store/urlCodec.ts` 為準）：`v`、`city`、`mode`、`c`（經度,緯度,縮放）、`layers`、`fill`、`pm`、`op`、`sc`、`sfUnitMin`／`sfUnitMax`／`sfTotalMin`／`sfTotalMax`／`sfCats`／`sfScore`／`sf921`／`sfMgmt`／`sfAgeMin`／`sfAgeMax`／`sfAgeCustom`／`sfSeis`／`sfMrt`／`sfBus`／`sfFac`／`sfFacDist`／`sfNimby`／`sfHaz`、`nimby`、`temple`、`national`。金額與房屋類型已併入 `sf*`（`sfCats`）；舊分享連結的 `pfBasis`／`pfMin`／`pfMax`／`pfCats` 仍可解碼（轉成 `sf*`），但新連結不再輸出。新增參數要同步更新 `urlCodec.ts`、其測試與 `worker/index.ts` 的 `MAP_URL_PARAMS`。
 
 ### 5.6 搜尋地址
 

@@ -4,7 +4,7 @@ import { BUILDING_CATEGORY_LIST } from '../src/buildingPointsTypes';
 import { CITY_CONFIGS } from '../src/cityConfig';
 import { FINDER_FACILITY_LIST } from '../src/conditionFinder';
 import { NIMBY_SUBCATEGORIES } from '../src/nimbyDisplayFilter';
-import { AGE_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
+import { AGE_BANDS, AREA_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
 import { DISTRICTS_BY_CITY } from '../src/analytics/districts';
 import { VISITOR_ID_PATTERN } from '../src/analytics/events';
 import { COMPARISON_SOURCES } from '../src/placeComparison';
@@ -40,6 +40,8 @@ const explore = z.strictObject({
   totalMax: z.enum(TOTAL_PRICE_BANDS).optional(),
   unitMin: z.enum(UNIT_PRICE_BANDS).optional(),
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
+  areaMin: z.enum(AREA_BANDS).optional(),
+  areaMax: z.enum(AREA_BANDS).optional(),
   score: z.enum(SCORE_BANDS).optional(),
   ageMin: z.enum(AGE_BANDS).optional(),
   ageMax: z.enum(AGE_BANDS).optional(),
@@ -51,6 +53,12 @@ const explore = z.strictObject({
   priceMax: z.enum([...TOTAL_PRICE_BANDS, ...UNIT_PRICE_BANDS]).optional(),
   categories: allowedList(categories).optional(),
   nimbyHidden: allowedList(NIMBY_SUBCATEGORIES).optional(),
+  mrt: z.enum(DISTANCE_BANDS).optional(),
+  bus: z.enum(DISTANCE_BANDS).optional(),
+  facilityDistance: z.enum(DISTANCE_BANDS).optional(),
+  facilities: allowedList(FINDER_FACILITY_LIST.map(({ id }) => id)).optional(),
+  excludeNimby: z.boolean().optional(),
+  excludeHazard: z.boolean().optional(),
 }).refine(({ priceBasis, priceMin, priceMax }) => {
   const bands = priceBasis === 'total' ? TOTAL_PRICE_BANDS : UNIT_PRICE_BANDS;
   if (!priceBasis) return priceMin === undefined && priceMax === undefined;
@@ -82,7 +90,7 @@ function event<Name extends string, Props extends z.ZodType>(name: Name, props: 
 }
 
 const eventSchema = z.discriminatedUnion('name', [
-  event('page_view', z.strictObject({ page: z.enum(['intro', 'map', 'sources', 'privacy']) })),
+  event('page_view', z.strictObject({ page: z.enum(['intro', 'map', 'sources', 'privacy', 'guides']) })),
   event('city_change', z.strictObject({ city })),
   event('mode_change', z.strictObject({ mode: z.enum(['novice', 'expert']) })),
   event('filter_apply', z.discriminatedUnion('surface', [explore, finder]).refine(
@@ -145,10 +153,10 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
       explore?.totalMax ?? finder?.totalMax ?? '',
       explore?.unitMin ?? '',
       explore?.unitMax ?? finder?.unitMax ?? '',
-      finder?.mrt ?? '',
-      finder?.bus ?? '',
-      finder?.facilityDistance ?? '',
-      finder?.facilities ?? '',
+      explore?.mrt ?? finder?.mrt ?? '',
+      explore?.bus ?? finder?.bus ?? '',
+      explore?.facilityDistance ?? finder?.facilityDistance ?? '',
+      explore?.facilities ?? finder?.facilities ?? '',
       event.name === 'filter_apply' ? JSON.stringify({
         score: explore?.score,
         priceBasis: explore?.priceBasis,
@@ -159,6 +167,8 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
         cities: finder?.cities,
         ageMin: explore?.ageMin ?? finder?.ageMin,
         ageMax: explore?.ageMax ?? finder?.ageMax,
+        areaMin: explore?.areaMin,
+        areaMax: explore?.areaMax,
       }) : '',
     ],
     doubles: [
@@ -167,8 +177,8 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
       booleanValue('ok' in props ? props.ok : undefined),
       booleanValue(explore?.post921Only ?? finder?.post921),
       booleanValue(explore?.hasManagementOnly),
-      booleanValue(finder?.excludeNimby),
-      booleanValue(finder?.excludeHazard),
+      booleanValue(explore?.excludeNimby ?? finder?.excludeNimby),
+      booleanValue(explore?.excludeHazard ?? finder?.excludeHazard),
       booleanValue(finder?.includeTempleNimby),
       booleanValue(explore?.newSeismic ?? finder?.newSeismic),
     ],

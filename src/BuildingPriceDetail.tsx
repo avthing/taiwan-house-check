@@ -10,12 +10,13 @@ import {
 } from './buildingPointsTypes';
 import type { BuildingPointProperties } from './buildingPointsTypes';
 
-import { isPriceRangeActive, matchesPriceRange } from './priceFilter';
-import type { PriceFilterState } from './priceFilter';
+import { hasPriceCondition, matchesSearchPrice } from './searchFilter';
+import type { BuildingSearchFilterState } from './searchFilter';
 import { LivabilityScorePanel } from './LivabilityScorePanel';
 import type { LivabilityWeights } from './livabilityScore';
 import type { UiMode } from './modePreference';
-import type { PoiRadiusSummary } from './focusMode';
+import type { LngLat, PoiRadiusSummary } from './focusMode';
+import { streetViewUrl } from './streetView';
 import { PoiRadiusTable } from './PoiRadiusTable';
 import headerStyles from './BuildingPriceDetailHeader.module.css';
 import styles from './BuildingDetail.module.css';
@@ -23,8 +24,10 @@ import { usePanelEntrance } from './motion/usePanelEntrance';
 
 export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
+  coordinates?: LngLat | null;
   period?: string | null;
-  priceFilter?: PriceFilterState | null;
+  /** 篩選中的單價／總價／坪數範圍：不在範圍內的交易會被淡化、不計入符合筆數。 */
+  searchFilter?: BuildingSearchFilterState | null;
   showScore?: boolean;
   /** 使用者設定：寺廟／宮廟是否列入嫌惡設施計分（傳給評分面板切換顯示分數）。 */
   includeTempleNimby?: boolean;
@@ -43,7 +46,7 @@ export type BuildingPriceDetailProps = {
 };
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
-export function BuildingPriceDetail({ building, period, priceFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', comparisonAction, onClose }: BuildingPriceDetailProps) {
+export function BuildingPriceDetail({ building, coordinates, period, searchFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', comparisonAction, onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = usePanelEntrance(mode === 'expert' ? building?.id : undefined);
 
@@ -58,12 +61,13 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
 
   if (!building) return null;
 
+  const streetViewHref = streetViewUrl(coordinates);
   const sortedTransactions = [...building.transactions].sort((a, b) =>
     b.date.localeCompare(a.date) || b.unitPriceWan - a.unitPriceWan,
   );
-  const rangeFilterActive = Boolean(priceFilter && isPriceRangeActive(priceFilter));
-  const matchingTransactions = rangeFilterActive && priceFilter
-    ? sortedTransactions.filter((t) => matchesPriceRange(t, priceFilter))
+  const rangeFilterActive = Boolean(searchFilter && hasPriceCondition(searchFilter));
+  const matchingTransactions = rangeFilterActive && searchFilter
+    ? sortedTransactions.filter((t) => matchesSearchPrice(t, searchFilter))
     : sortedTransactions;
   const nonSpecial = matchingTransactions.filter((t) => !t.special);
   const avgUnitPrice = nonSpecial.length > 0
@@ -100,6 +104,20 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
             </span>
             <span className={`${headerStyles.pill} ${headerStyles.pillLocal}`}>實價登錄彙總</span>
           </p>
+          {streetViewHref && (
+            <p className={headerStyles.subtitle}>
+              <a
+                className={headerStyles.streetView}
+                href={streetViewHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="看街景：在新分頁開啟 Google 街景（座標為建物錨點，畫面可能偏幾棟）"
+              >
+                看街景 ↗
+              </a>
+              <span className={headerStyles.streetViewNote}>座標為建物錨點，畫面可能偏幾棟。</span>
+            </p>
+          )}
         </div>
         <button
           ref={closeBtnRef}
@@ -190,7 +208,7 @@ export function BuildingPriceDetail({ building, period, priceFilter, showScore =
           </thead>
           <tbody>
             {sortedTransactions.map((tx, idx) => {
-              const outOfRange = Boolean(rangeFilterActive && priceFilter && !matchesPriceRange(tx, priceFilter));
+              const outOfRange = Boolean(rangeFilterActive && searchFilter && !matchesSearchPrice(tx, searchFilter));
               const rowClass = [
                 tx.special ? styles.isSpecialRow : '',
                 outOfRange ? styles.isFilteredOut : '',

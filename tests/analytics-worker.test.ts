@@ -22,9 +22,15 @@ describe('POST /api/e', () => {
     { id, name: 'city_change', props: { city: 'unknown' } },
     { id, name: 'filter_apply', props: { surface: 'explore', totalMax: 1589 } },
     { id, name: 'filter_apply', props: { surface: 'explore', unitMax: '43-51' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', areaMin: '25' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', areaMax: 'abc' } },
+    { id, name: 'filter_apply', props: { surface: 'finder', areaMin: '<=20' } },
+    { id, name: 'filter_apply', props: { surface: 'quick', areaMax: '>80' } },
     { id, name: 'filter_apply', props: { surface: 'explore', priceBasis: 'unit', priceMin: '1500-2000' } },
     { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', address: '某個地址' } },
     { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', post921: true } },
+    { id, name: 'filter_apply', props: { surface: 'explore', mrt: '432' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', facilities: 'park,zoo' } },
     { id, name: 'filter_apply', props: { surface: 'finder', ageMax: '12' } },
     { id, name: 'filter_apply', props: { surface: 'quick', newSeismic: 'true' } },
     { id, name: 'filter_apply', props: { surface: 'finder', facilities: 'school,park' } },
@@ -54,6 +60,12 @@ describe('POST /api/e', () => {
     expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       blobs: [name, '', 'taipei', '', '', 'local', '', '', '', source, '', '', '', '', '', '', '', '', '', ''],
     }));
+  });
+
+  it.each(['intro', 'map', 'sources', 'privacy', 'guides'] as const)('接受 page_view（page=%s）並寫入 EVENTS', async (page) => {
+    const writeDataPoint = vi.fn();
+    expect((await post({ id, name: 'page_view', props: { page } }, { EVENTS: { writeDataPoint } })).status).toBe(204);
+    expect(writeDataPoint).toHaveBeenCalledTimes(1);
   });
 
   it('只接受 JSON 並拒絕語法錯誤或超過 2 KiB 的資料', async () => {
@@ -163,6 +175,30 @@ describe('POST /api/e', () => {
     expect(doubles).toHaveLength(10);
     expect(doubles[4]).toBe(double5);
     expect(doubles[9]).toBe(double10);
+  });
+
+  it('探索坪數級距併入第 20 個 blob，欄位數不變', async () => {
+    const writeDataPoint = vi.fn();
+    const props = { surface: 'explore', ageMin: '<=5', areaMin: '<=30', areaMax: '>80' };
+    const response = await post({ id, name: 'filter_apply', props }, { EVENTS: { writeDataPoint } });
+    expect(response.status).toBe(204);
+    const [{ blobs, doubles }] = writeDataPoint.mock.calls[0];
+    expect(blobs).toHaveLength(20);
+    expect(doubles).toHaveLength(10);
+    expect(JSON.parse(blobs[19])).toEqual({ ageMin: '<=5', areaMin: '<=30', areaMax: '>80' });
+  });
+
+  it('探索事件的環境條件寫入與找房相同的位置', async () => {
+    const writeDataPoint = vi.fn();
+    const response = await post({ id, name: 'filter_apply', props: {
+      surface: 'explore', mrt: '<=300', bus: '<=300', facilityDistance: '<=800', facilities: 'clinic,park',
+      excludeNimby: true, excludeHazard: false,
+    } }, { EVENTS: { writeDataPoint } });
+    expect(response.status).toBe(204);
+    const [{ blobs, doubles }] = writeDataPoint.mock.calls[0];
+    expect(blobs.slice(10)).toEqual(['explore', '', '', '', '', '<=300', '<=300', '<=800', 'clinic,park', '{}']);
+    expect(doubles[6]).toBe(1);
+    expect(doubles[7]).toBe(0);
   });
 
   it('沒有 binding 時仍成功回傳 204', async () => {

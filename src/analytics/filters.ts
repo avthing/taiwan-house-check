@@ -1,23 +1,27 @@
 import { CITY_CONFIGS } from '../cityConfig';
 import type { FinderCriteria } from '../conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../nimbyDisplayFilter';
-import { isCategoryFilterActive, isPriceRangeActive } from '../priceFilter';
+import { isCategoryFilterActive } from '../priceFilter';
 import type { MapStoreState } from '../store/mapStore';
-import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
+import { ageBand, areaBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
 import type { ExploreFilterEvent, FinderFilterEvent, FilterEvent } from './events';
 
-export type ExploreFilters = Pick<MapStoreState, 'priceFilter' | 'searchFilter' | 'nimbyDisplayFilter'>;
+export type ExploreFilters = Pick<MapStoreState, 'searchFilter' | 'nimbyDisplayFilter'>;
 
 const defaultNimbyHidden = sortedList(createDefaultNimbyDisplayFilter().hidden);
 const allCities = sortedList(CITY_CONFIGS.map(({ id }) => id));
 
-export function serializeExploreFilters({ priceFilter, searchFilter, nimbyDisplayFilter }: ExploreFilters): ExploreFilterEvent | null {
+export function serializeExploreFilters({ searchFilter, nimbyDisplayFilter }: ExploreFilters): ExploreFilterEvent | null {
   const props: ExploreFilterEvent = { surface: 'explore' };
   const { totalMin, totalMax, unitMin, unitMax, minScore, ageMin, ageMax, post921Only, newSeismic, hasManagementOnly } = searchFilter;
   if (totalMin !== null) props.totalMin = totalPriceBand(totalMin);
   if (totalMax !== null) props.totalMax = totalPriceBand(totalMax);
   if (unitMin !== null) props.unitMin = unitPriceBand(unitMin);
   if (unitMax !== null) props.unitMax = unitPriceBand(unitMax);
+  const minAreaBand = areaBand(searchFilter.areaMin);
+  const maxAreaBand = areaBand(searchFilter.areaMax);
+  if (minAreaBand !== undefined) props.areaMin = minAreaBand;
+  if (maxAreaBand !== undefined) props.areaMax = maxAreaBand;
   if (minScore !== null) props.score = scoreBand(minScore);
   const minAgeBand = ageBand(ageMin);
   const maxAgeBand = ageBand(ageMax);
@@ -26,14 +30,17 @@ export function serializeExploreFilters({ priceFilter, searchFilter, nimbyDispla
   if (post921Only) props.post921Only = post921Only;
   if (newSeismic) props.newSeismic = newSeismic;
   if (hasManagementOnly) props.hasManagementOnly = hasManagementOnly;
-
-  if (isPriceRangeActive(priceFilter)) {
-    const priceBand = priceFilter.basis === 'total' ? totalPriceBand : unitPriceBand;
-    props.priceBasis = priceFilter.basis;
-    props.priceMin = priceBand(priceFilter.minPrice);
-    props.priceMax = priceBand(priceFilter.maxPrice);
+  if (searchFilter.mrtMaxM !== null) props.mrt = distanceBand(searchFilter.mrtMaxM);
+  if (searchFilter.busMaxM !== null) props.bus = distanceBand(searchFilter.busMaxM);
+  if (searchFilter.facilities.length > 0) {
+    props.facilities = sortedList(searchFilter.facilities);
+    props.facilityDistance = distanceBand(searchFilter.facilityDistanceM);
   }
-  if (isCategoryFilterActive(priceFilter)) props.categories = sortedList(priceFilter.categories);
+  if (searchFilter.excludeNimby) props.excludeNimby = searchFilter.excludeNimby;
+  if (searchFilter.excludeHazard) props.excludeHazard = searchFilter.excludeHazard;
+
+  // 金額範圍已併入單價／總價上下限（上面的 totalMin…unitMax），不再另送 priceBasis／priceMin／priceMax。
+  if (isCategoryFilterActive(searchFilter)) props.categories = sortedList(searchFilter.categories);
 
   const hidden = sortedList(nimbyDisplayFilter.hidden);
   if (hidden !== defaultNimbyHidden) props.nimbyHidden = hidden;
@@ -68,11 +75,10 @@ export function serializeFinderFilters(
 }
 
 // 比較鍵保留完整條件，只留在瀏覽器記憶體。屋齡等原始數值即使落在同一級距，仍重新計時。
-export function exploreFilterKey({ priceFilter, searchFilter, nimbyDisplayFilter }: ExploreFilters): string {
-  const { basis, minPrice, maxPrice, categories } = priceFilter;
+export function exploreFilterKey({ searchFilter, nimbyDisplayFilter }: ExploreFilters): string {
   return JSON.stringify([
-    minPrice !== null || maxPrice !== null ? basis : null, minPrice, maxPrice,
-    sortedList(categories), searchFilter, sortedList(nimbyDisplayFilter.hidden),
+    { ...searchFilter, categories: sortedList(searchFilter.categories) },
+    sortedList(nimbyDisplayFilter.hidden),
   ]);
 }
 

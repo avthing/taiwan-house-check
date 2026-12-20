@@ -32,6 +32,49 @@
   font-weight: 700;
 }
 
+.page .header a {
+  color: var(--color-brand);
+  text-decoration: none;
+}
+
+.headerNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+
+.page .headerNav a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.page .headerNav a:hover {
+  color: var(--color-brand);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+
+.page .headerNav .mapLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--primary-control-height);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-brand);
+  color: var(--surface-panel);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.page .headerNav .mapLink:hover {
+  color: var(--surface-panel);
+  opacity: 0.92;
+  text-decoration: none;
+}
+
 .main {
   padding-block: var(--space-8);
 }

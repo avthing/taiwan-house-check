@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeUrlSearch, encodeUrlState } from '../src/store/urlCodec';
 import type { UrlShareState } from '../src/store/urlCodec';
-import { createDefaultPriceFilter } from '../src/priceFilter';
 import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
 import { createDefaultSearchFilter } from '../src/searchFilter';
 
@@ -17,7 +16,6 @@ function defaultState(): UrlShareState {
     priceDisplayMode: 'unit',
     opacities: {},
     selectedScenarios: {},
-    priceFilter: createDefaultPriceFilter(),
     nimbyDisplayFilter: createDefaultNimbyDisplayFilter(),
     searchFilter: createDefaultSearchFilter(),
     includeTempleNimby: false,
@@ -116,15 +114,17 @@ describe('encodeUrlState', () => {
 
   it('價格與搜尋篩選、嫌惡顯示、寺廟開關完整編碼', () => {
     const state = defaultState();
-    state.priceFilter = { basis: 'total', minPrice: 1000, maxPrice: 3000, categories: ['highrise', 'apartment'] };
-    state.searchFilter = { ...createDefaultSearchFilter(), minScore: 70, post921Only: true };
+    state.searchFilter = {
+      ...createDefaultSearchFilter(), totalMin: 1000, totalMax: 3000, categories: ['highrise', 'apartment'], minScore: 70, post921Only: true,
+    };
     state.nimbyDisplayFilter = { hidden: ['變電所', '機場'] };
     state.includeTempleNimby = true;
     state.showNationalScore = true;
     const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
-    expect(encoded).toContain('pfMin=1000');
-    expect(encoded).toContain('pfMax=3000');
-    expect(encoded).toContain('pfCats=highrise,apartment');
+    expect(encoded).toContain('sfTotalMin=1000');
+    expect(encoded).toContain('sfTotalMax=3000');
+    expect(encoded).toContain('sfCats=highrise,apartment');
+    expect(encoded).not.toMatch(/(^|&)pf/); // 新連結只寫 sf*，pf* 僅供舊連結解碼
     expect(encoded).toContain('sfScore=70');
     expect(encoded).toContain('sf921=1');
     expect(encoded).toContain('nimby=');
@@ -165,8 +165,9 @@ describe('decodeUrlSearch', () => {
     state.camera = { lng: 120.35, lat: 22.95, zoom: 10.5 };
     state.enabledLayerIds = new Set(['district-boundary', 'flood-potential']);
     state.showPriceFill = true;
-    state.priceFilter = { basis: 'unit', minPrice: 55, maxPrice: 90, categories: ['highrise'] };
-    state.searchFilter = { ...createDefaultSearchFilter(), minScore: 70, hasManagementOnly: true };
+    state.searchFilter = {
+      ...createDefaultSearchFilter(), unitMin: 55, unitMax: 90, categories: ['highrise'], minScore: 70, hasManagementOnly: true,
+    };
     state.nimbyDisplayFilter = { hidden: ['寺廟／宮廟'] };
     const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
     const decoded = decodeUrlSearch(`?${encoded}`);
@@ -175,7 +176,7 @@ describe('decodeUrlSearch', () => {
     expect(decoded.camera).toBeUndefined();
     expect(decoded.enabledLayerIds).toEqual(['district-boundary', 'flood-potential']);
     expect(decoded.showPriceFill).toBe(true);
-    expect(decoded.priceFilter).toEqual({ basis: 'unit', minPrice: 55, maxPrice: 90, categories: ['highrise'] });
+    expect(decoded.searchFilter).toEqual(state.searchFilter);
     expect(decoded.searchFilter?.minScore).toBe(70);
     expect(decoded.searchFilter?.hasManagementOnly).toBe(true);
     expect(decoded.nimbyDisplayFilter).toEqual({ hidden: ['寺廟／宮廟'] });
@@ -208,16 +209,55 @@ describe('decodeUrlSearch', () => {
     expect(decoded.cityId).toBeUndefined();
     expect(decoded.camera).toBeUndefined();
     // pfCats 含未知類別時只保留已知者。
-    expect(decoded.priceFilter?.categories).toEqual(['highrise']);
-    expect(decoded.priceFilter?.minPrice).toBeNull();
+    expect(decoded.searchFilter?.categories).toEqual(['highrise']);
+    expect(decoded.searchFilter?.totalMin).toBeNull();
     // 數字非法時整組 pf 丟棄。
-    expect(decodeUrlSearch('?v=1&pfMin=-5').priceFilter).toBeUndefined();
+    expect(decodeUrlSearch('?v=1&pfMin=-5').searchFilter).toBeUndefined();
+    // 新參數 sfCats 同樣只保留已知類別；全是未知值時視為不限。
+    expect(decodeUrlSearch('?v=1&sfCats=highrise,unknown-cat').searchFilter?.categories).toEqual(['highrise']);
+    expect(decodeUrlSearch('?v=1&sfCats=nope').searchFilter?.categories).toHaveLength(5);
   });
 
   it('範圍不合法的篩選整組丟棄', () => {
     const decoded = decodeUrlSearch('?v=1&pfMin=3000&pfMax=1000&sfScore=150');
-    expect(decoded.priceFilter).toBeUndefined();
     expect(decoded.searchFilter).toBeUndefined();
+  });
+
+  describe('舊分享連結 pf*（金額與房屋類型已併入 searchFilter）', () => {
+    it('總價範圍與類型轉成 sfTotal*／categories', () => {
+      const sf = decodeUrlSearch('?v=1&pfMin=2000&pfMax=3000&pfCats=highrise,apartment').searchFilter;
+      expect(sf).toEqual({ ...createDefaultSearchFilter(), totalMin: 2000, totalMax: 3000, categories: ['highrise', 'apartment'] });
+    });
+
+    it('pfBasis=unit 轉成單價上下限', () => {
+      const sf = decodeUrlSearch('?v=1&pfBasis=unit&pfMin=55&pfMax=90').searchFilter;
+      expect(sf).toEqual({ ...createDefaultSearchFilter(), unitMin: 55, unitMax: 90 });
+    });
+
+    it('pf* 與 sf* 同基準時取交集（與合併前兩者同時生效的結果相同）', () => {
+      const sf = decodeUrlSearch('?v=1&pfMin=2000&pfMax=3000&sfTotalMin=2500&sfTotalMax=4000&sfScore=60').searchFilter;
+      expect(sf).toMatchObject({ totalMin: 2500, totalMax: 3000, minScore: 60 });
+    });
+
+    it('交集後最小值大於最大值：捨棄舊金額範圍，其餘條件保留', () => {
+      const sf = decodeUrlSearch('?v=1&pfMin=2000&pfMax=2200&sfTotalMin=3000&sfTotalMax=4000&pfCats=highrise').searchFilter;
+      expect(sf).toMatchObject({ totalMin: 3000, totalMax: 4000, categories: ['highrise'] });
+    });
+
+    it('sfCats 優先於 pfCats；pf* 非法整組丟棄但 sf* 照常', () => {
+      expect(decodeUrlSearch('?v=1&pfCats=highrise&sfCats=apartment').searchFilter?.categories).toEqual(['apartment']);
+      const sf = decodeUrlSearch('?v=1&pfMin=abc&sfScore=70').searchFilter;
+      expect(sf).toEqual({ ...createDefaultSearchFilter(), minScore: 70 });
+    });
+
+    it('舊網址解碼後重新編碼只輸出 sf*，再解碼結果一致', () => {
+      const decoded = decodeUrlSearch('?v=1&pfMin=2000&pfMax=3000&pfCats=highrise').searchFilter!;
+      const state = defaultState();
+      state.searchFilter = decoded;
+      const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+      expect(encoded).not.toMatch(/(^|&)pf/);
+      expect(decodeUrlSearch('?' + encoded).searchFilter).toEqual(decoded);
+    });
   });
 
   it('透明度越界值丟棄、合法值保留', () => {

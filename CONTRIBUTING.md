@@ -197,9 +197,10 @@ npm run check:assets
 
 1. 在 develop 預覽站確認要發的內容沒問題。
 2. 開一個 `develop` → `main` 的 PR：把 `CHANGELOG.md` 的「未發布」改名為版本號與日期、`package.json` 的 `version` 改成同一個版本號。
-3. 合併用 **merge commit**（不要 squash），避免 `develop` 與 `main` 的歷史分歧。
-4. 合併後在 `main` 的合併 commit 打 tag `vX.Y.Z`，並建立 GitHub Release，內容貼上該版本的 changelog。`main` 合併會自動觸發部署，不需要手動部署。
-5. 資料包的 tag 是 `data-<城市>-<日期>`，與應用程式版本互相獨立，登記在 `release.json`，不要與 `vX.Y.Z` 混用。
+3. 有使用者看得到的變化時，在同一個 PR 的 `src/whatsNew.ts` 清單最上方加入新版本，版本號與日期和 `CHANGELOG.md` 同步。用 1 到 4 句白話說明，不放技術細節、網址參數或編號。純修正、文件或維護版本可略過。
+4. 合併用 **merge commit**（不要 squash），避免 `develop` 與 `main` 的歷史分歧。
+5. 合併後在 `main` 的合併 commit 打 tag `vX.Y.Z`，並建立 GitHub Release，內容貼上該版本的 changelog。`main` 合併會自動觸發部署，不需要手動部署。
+6. 資料包的 tag 是 `data-<城市>-<日期>`，與應用程式版本互相獨立，登記在 `release.json`，不要與 `vX.Y.Z` 混用。
 
 ## 維護者：回饋功能的設定
 

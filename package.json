@@ -1,6 +1,6 @@
 {
   "name": "taiwan-house-check",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev --local",
-    "build": "vite build && node scripts/sync-release-assets.ts",
+    "build": "vite build && node scripts/prerender-seo.ts && node scripts/sync-release-assets.ts",
     "build:frontend": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -53,8 +53,6 @@ export type LayerPanelProps = {
   districtPriceTiers?: DistrictPriceTiers | null;
   /** 建物單價在地化級距（依該市建物單價 6 等分位，與叢集／標籤同源）；未傳入時圖例顯示載入提示。 */
   buildingPriceTiers?: BuildingPriceTiers | null;
-  /** 可選的「逐棟成交」內嵌篩選器插槽（供 4d 金額與房屋類型篩選置於逐棟成交區塊內）。 */
-  pricePointsFilterSlot?: React.ReactNode;
   /** 嫌惡設施子類別顯示篩選狀態（純顯示，不影響評分）；未傳入時以預設值顯示。 */
   nimbyFilter?: NimbyDisplayFilterState;
   /** 嫌惡子類別顯示篩選變更（切換單一子類別或快捷預設時呼叫）。 */
@@ -139,7 +137,6 @@ export function LayerPanel({
   priceSummary,
   districtPriceTiers = null,
   buildingPriceTiers = null,
-  pricePointsFilterSlot,
   nimbyFilter = createDefaultNimbyDisplayFilter(),
   onNimbyFilterChange,
   layerLoadStates,
@@ -577,7 +574,6 @@ export function LayerPanel({
                 </button>
               </div>
             </div>
-            {pricePointsFilterSlot}
           </>
         )}
 

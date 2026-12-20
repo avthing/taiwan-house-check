@@ -1,9 +1,10 @@
 import type { BuildingCategory } from '../buildingPointsTypes';
-import type { AGE_BANDS } from './bands';
+import type { AGE_BANDS, AREA_BANDS } from './bands';
 import type { ComparisonSource } from '../placeComparison';
 
-export type AnalyticsPage = 'intro' | 'map' | 'sources' | 'privacy';
+export type AnalyticsPage = 'intro' | 'map' | 'sources' | 'privacy' | 'guides';
 export type LayerErrorKind = 'load' | 'timeout' | 'http';
+type AreaBand = (typeof AREA_BANDS)[number];
 type AgeBand = (typeof AGE_BANDS)[number];
 
 export type ExploreFilterEvent = {
@@ -12,6 +13,8 @@ export type ExploreFilterEvent = {
   totalMax?: string;
   unitMin?: string;
   unitMax?: string;
+  areaMin?: AreaBand;
+  areaMax?: AreaBand;
   score?: string;
   ageMin?: AgeBand;
   ageMax?: AgeBand;
@@ -23,6 +26,12 @@ export type ExploreFilterEvent = {
   priceMax?: string;
   categories?: string;
   nimbyHidden?: string;
+  mrt?: string;
+  bus?: string;
+  facilityDistance?: string;
+  facilities?: string;
+  excludeNimby?: boolean;
+  excludeHazard?: boolean;
 };
 
 export type FinderFilterEvent = {
