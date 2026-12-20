@@ -2094,6 +2094,7 @@ export function TaipeiMap() {
   const buildingDetail = (
     <BuildingPriceDetail
       building={selectedBuilding}
+      coordinates={buildingCoords}
       period={pricePointsIndex?.period ?? priceSummary?.period ?? null}
       searchFilter={searchFilter}
       showScore={scoreModeEnabled}

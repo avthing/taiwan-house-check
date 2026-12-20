@@ -43,6 +43,25 @@
   color: var(--text-muted);
 }
 
+.streetView {
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.streetView:hover {
+  background: var(--surface-selected);
+}
+
+.streetView:active {
+  background: var(--accent);
+  color: var(--surface-panel);
+}
+
+.streetViewNote {
+  font-size: var(--font-size-xs);
+}
+
 .pill {
   display: inline-block;
   padding: 0.06rem 0.42rem;
