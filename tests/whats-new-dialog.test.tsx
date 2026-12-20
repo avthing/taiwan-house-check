@@ -55,7 +55,8 @@ function expectEntries(entries: readonly WhatsNewEntry[]) {
     .toEqual(entries.flatMap((e) => e.items));
 }
 
-it.each([null, '壞掉的紀錄'])('首次造訪或紀錄無效（%s）只記下目前版本', (value) => {
+it.each([null, '壞掉的紀錄'])('新訪客（沒有同意紀錄）首次造訪或紀錄無效（%s）只記下目前版本', (value) => {
+  localStorage.removeItem(CONSENT_KEY);
   if (value) localStorage.setItem(seenKey, value);
   renderAuto();
   expect(host.querySelector('dialog')).toBeNull();
