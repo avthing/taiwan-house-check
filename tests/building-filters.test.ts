@@ -8,6 +8,7 @@ import type { BuildingSearchFilterState } from '../src/searchFilter';
 import {
   applyBuildingSearchFilter,
   createDefaultSearchFilter,
+  hasPriceCondition,
   isSearchFilterActive,
   matchesSearchPrice,
 } from '../src/searchFilter';
@@ -42,7 +43,7 @@ function makeFeature(o: {
   ageYears?: number;
   hasManagementOrg?: boolean | null;
   livability?: BuildingPointFeature['properties']['livability'];
-  txs?: Array<{ unit: number; total: number; special?: boolean }>;
+  txs?: Array<{ unit: number; total: number; area?: number; special?: boolean }>;
 }): BuildingPointFeature {
   const txs = o.txs ?? [{ unit: 60, total: 1800 }];
   const category = o.category ?? 'highrise';
@@ -78,7 +79,7 @@ function makeFeature(o: {
         builtYearMonth: '10503',
         totalPriceWan: t.total,
         unitPriceWan: t.unit,
-        areaPing: 30,
+        areaPing: t.area ?? 30,
         ageYears: 10,
         hasParking: false,
         parkingType: null,
@@ -87,6 +88,29 @@ function makeFeature(o: {
     },
   };
 }
+
+describe('權狀坪數', () => {
+  const tx = makeFeature({ id: 'a' }).properties.transactions[0];
+
+  it('只設坪數也會啟用，單邊與雙邊都含端點', () => {
+    for (const bounds of [{ areaMin: 20 }, { areaMax: 20 }, { areaMin: 20, areaMax: 30 }]) {
+      const filter = { ...noFilters(), ...bounds };
+      expect(isSearchFilterActive(filter)).toBe(true);
+      expect(hasPriceCondition(filter)).toBe(true);
+      expect(matchesSearchPrice({ ...tx, areaPing: 20 }, filter)).toBe(true);
+      expect(matchesSearchPrice({ ...tx, areaPing: 19.99 }, filter)).toBe(bounds.areaMin == null);
+      expect(matchesSearchPrice({ ...tx, areaPing: 30 }, filter)).toBe(bounds.areaMax !== 20);
+      expect(matchesSearchPrice({ ...tx, areaPing: 30.01 }, filter)).toBe(bounds.areaMax == null);
+    }
+  });
+
+  it('缺坪數只在限制坪數時排除', () => {
+    const missing = { ...tx, areaPing: null };
+    expect(matchesSearchPrice(missing, noFilters())).toBe(true);
+    expect(matchesSearchPrice(missing, { ...noFilters(), areaMin: 0 })).toBe(false);
+    expect(matchesSearchPrice(missing, { ...noFilters(), areaMax: 30 })).toBe(false);
+  });
+});
 
 describe('applyBuildingFilters：單一篩選管線', () => {
   const features = [
@@ -213,6 +237,21 @@ describe('recomputeFilteredDistrictCards：行政區卡片隨全部條件重算'
     const { filteredFeatures } = applyBuildingFilters(features, filters, NO_TEMPLE);
     return recomputeFilteredDistrictCards(baseCards, filteredFeatures, filters);
   }
+
+  it('同筆交易須符合坪數、總價和單價，逐棟及行政區只重算符合的交易', () => {
+    const split = [{ unit: 60, total: 2400, area: 40 }, { unit: 90, total: 2700, area: 30 }];
+    const input = [
+      makeFeature({ id: '分別符合', txs: split }),
+      makeFeature({ id: '同時符合', txs: [...split, { unit: 95, total: 2375, area: 25 },
+        { unit: 80, total: 2000, area: 25 }, { unit: 70, total: 2100, area: 30 }] }),
+    ];
+    const filter = { ...noFilters(), areaMin: 20, areaMax: 30, totalMax: 2500, unitMax: 90 };
+    const result = applyBuildingFilters(input, filter, NO_TEMPLE);
+    expect(result).toMatchObject({ matchedBuildingCount: 1, matchedTransactionCount: 2 });
+    expect(result.filteredFeatures[0].properties).toMatchObject({ id: '同時符合', count: 2, avgUnitPriceWan: 75 });
+    expect(recomputeFilteredDistrictCards(baseCards, result.filteredFeatures, filter)[0])
+      .toMatchObject({ sampleCount: 2, avgPriceWanPerPing: 75 });
+  });
 
   it('無條件：回傳原卡片', () => {
     const cards = recompute(noFilters());

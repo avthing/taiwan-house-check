@@ -193,6 +193,8 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   if (isCategoryFilterActive(sf)) push('sfCats', sf.categories.map((c) => encodeURIComponent(c)).join(','));
   if (sf.unitMin !== null) push('sfUnitMin', String(sf.unitMin));
   if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
+  if (sf.areaMin !== null) push('sfAreaMin', String(sf.areaMin));
+  if (sf.areaMax !== null) push('sfAreaMax', String(sf.areaMax));
   if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
   if (sf.totalMax !== null) push('sfTotalMax', String(sf.totalMax));
   if (sf.minScore !== null) push('sfScore', String(sf.minScore));
@@ -340,13 +342,14 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   let searchFilter: BuildingSearchFilterState | null = null;
   const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
     || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt')
+    || params.has('sfAreaMin') || params.has('sfAreaMax')
     || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis')
     || params.has('sfMrt') || params.has('sfBus') || params.has('sfFac') || params.has('sfFacDist')
     || params.has('sfNimby') || params.has('sfHaz');
   if (hasSf) {
     const { values: sfNums, invalid: sfInvalid } = parseGroupNumbers(
       params,
-      ['sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax'],
+      ['sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfAreaMin', 'sfAreaMax'],
       0,
       100000,
     );
@@ -360,6 +363,8 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
       const filter: BuildingSearchFilterState = {
         unitMin: sfNums.sfUnitMin,
         unitMax: sfNums.sfUnitMax,
+        areaMin: sfNums.sfAreaMin,
+        areaMax: sfNums.sfAreaMax,
         totalMin: sfNums.sfTotalMin,
         totalMax: sfNums.sfTotalMax,
         minScore: sfScore.sfScore,

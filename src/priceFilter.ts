@@ -49,6 +49,14 @@ export const UNIT_PRICE_PRESETS: readonly PriceQuickPreset[] = [
   { id: 'u-ge-105', label: '≥105 萬', minPrice: 105, maxPrice: null },
 ] as const;
 
+export const AREA_PRESETS: readonly PriceQuickPreset[] = [
+  { id: 'a-le-20', label: '≤20 坪', minPrice: null, maxPrice: 20 },
+  { id: 'a-20-30', label: '20–30 坪', minPrice: 20, maxPrice: 30 },
+  { id: 'a-30-40', label: '30–40 坪', minPrice: 30, maxPrice: 40 },
+  { id: 'a-40-60', label: '40–60 坪', minPrice: 40, maxPrice: 60 },
+  { id: 'a-ge-60', label: '≥60 坪', minPrice: 60, maxPrice: null },
+] as const;
+
 export function createDefaultPriceFilter(): PriceFilterState {
   return {
     basis: 'total',
@@ -88,17 +96,21 @@ export function validatePriceRange(minPrice: number | null, maxPrice: number | n
 
 /** 格式化金額篩選條件標籤文字（供浮動篩選列顯示）。 */
 export function formatPriceRangeLabel(filter: PriceFilterState): string | null {
-  if (!isPriceRangeActive(filter)) return null;
   const prefix = filter.basis === 'total' ? '總價' : '單價';
   const unit = filter.basis === 'total' ? '萬' : '萬／坪';
+  return formatRangeLabel(prefix, unit, filter.minPrice, filter.maxPrice);
+}
+
+export function formatRangeLabel(prefix: string, unit: string, min: number | null, max: number | null): string | null {
+  if (min === null && max === null) return null;
   const fmt = (v: number) => v.toLocaleString('zh-TW');
-  if (filter.minPrice !== null && filter.maxPrice !== null) {
-    return `${prefix} ${fmt(filter.minPrice)}–${fmt(filter.maxPrice)} ${unit}`;
+  if (min !== null && max !== null) {
+    return `${prefix} ${fmt(min)}–${fmt(max)} ${unit}`;
   }
-  if (filter.minPrice !== null) {
-    return `${prefix} ≥${fmt(filter.minPrice)} ${unit}`;
+  if (min !== null) {
+    return `${prefix} ≥${fmt(min)} ${unit}`;
   }
-  return `${prefix} ≤${fmt(filter.maxPrice!)} ${unit}`;
+  return `${prefix} ≤${fmt(max!)} ${unit}`;
 }
 
 /** 自 localStorage 還原篩選狀態（格式無效時安全退回預設值）。 */

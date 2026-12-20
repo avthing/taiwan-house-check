@@ -22,6 +22,10 @@ describe('POST /api/e', () => {
     { id, name: 'city_change', props: { city: 'unknown' } },
     { id, name: 'filter_apply', props: { surface: 'explore', totalMax: 1589 } },
     { id, name: 'filter_apply', props: { surface: 'explore', unitMax: '43-51' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', areaMin: '25' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', areaMax: 'abc' } },
+    { id, name: 'filter_apply', props: { surface: 'finder', areaMin: '<=20' } },
+    { id, name: 'filter_apply', props: { surface: 'quick', areaMax: '>80' } },
     { id, name: 'filter_apply', props: { surface: 'explore', priceBasis: 'unit', priceMin: '1500-2000' } },
     { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', address: '某個地址' } },
     { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', post921: true } },
@@ -171,6 +175,17 @@ describe('POST /api/e', () => {
     expect(doubles).toHaveLength(10);
     expect(doubles[4]).toBe(double5);
     expect(doubles[9]).toBe(double10);
+  });
+
+  it('探索坪數級距併入第 20 個 blob，欄位數不變', async () => {
+    const writeDataPoint = vi.fn();
+    const props = { surface: 'explore', ageMin: '<=5', areaMin: '<=30', areaMax: '>80' };
+    const response = await post({ id, name: 'filter_apply', props }, { EVENTS: { writeDataPoint } });
+    expect(response.status).toBe(204);
+    const [{ blobs, doubles }] = writeDataPoint.mock.calls[0];
+    expect(blobs).toHaveLength(20);
+    expect(doubles).toHaveLength(10);
+    expect(JSON.parse(blobs[19])).toEqual({ ageMin: '<=5', areaMin: '<=30', areaMax: '>80' });
   });
 
   it('探索事件的環境條件寫入與找房相同的位置', async () => {

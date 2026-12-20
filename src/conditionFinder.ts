@@ -76,11 +76,13 @@ export type FinderCriteria = BuildingAgeCriteria & AgeSelection & {
   /** 總價上限（萬），null＝不限。 */
   totalPriceMax: number | null;
   /**
-   * 以下五項來自統一篩選狀態（2b-1）：推薦前 10 名與地圖即時篩選用同一組條件。
-   * 價格比對最近一筆成交（地圖則比對每筆交易）；缺省＝不限。
+   * 以下條件來自統一篩選狀態（2b-1）：推薦前 10 名與地圖即時篩選用同一組條件。
+   * 價格與坪數比對最近一筆成交（地圖則比對每筆交易）；缺省＝不限。
    */
   unitPriceMin?: number | null;
   totalPriceMin?: number | null;
+  areaMin?: number | null;
+  areaMax?: number | null;
   /** 環境評分總分下限（縣市分數為主，與地圖同口徑）。 */
   minScore?: number | null;
   /** 要保留的房屋類型；缺省或全選＝不限。 */
@@ -151,6 +153,8 @@ export type FinderBuilding = {
   unitPrice: number | null;
   /** 最近成交總價（萬），同上。 */
   totalPrice: number | null;
+  /** 與最近成交價格同一筆的權狀坪數，舊快取可能缺少。 */
+  areaPing?: number | null;
   /** 價格是否來自特殊交易（latestAny），顯示時加 ※。 */
   priceIsSpecial: boolean;
   /** 主顯示總分：縣市分數（基隆／舊包 fallback 全國分數）；無評分資料為 null（不列入結果）。 */
@@ -196,6 +200,7 @@ export function projectFinderBuilding(
     address: string;
     builtYearMonth?: string | null;
     ageYears?: number | null;
+    areaPing?: number | null;
     latest: { unitPriceWan: number; totalPriceWan: number } | null;
     latestAny: { unitPriceWan: number; totalPriceWan: number } | null;
     buildingCategory?: BuildingCategory;
@@ -250,6 +255,7 @@ export function projectFinderBuilding(
     ageYears: input.ageYears ?? null,
     unitPrice: priceSource?.unitPriceWan ?? null,
     totalPrice: priceSource?.totalPriceWan ?? null,
+    areaPing: input.areaPing ?? null,
     priceIsSpecial: input.latest === null && input.latestAny !== null,
     score: scoreLocal ?? scoreNational,
     scoreLocal,
@@ -358,6 +364,7 @@ function matchesOtherFinderCriteria(b: FinderBuilding, criteria: FinderCriteria,
   const priceBounds = [
     [b.unitPrice, criteria.unitPriceMin ?? null, criteria.unitPriceMax],
     [b.totalPrice, criteria.totalPriceMin ?? null, criteria.totalPriceMax],
+    [b.areaPing ?? null, criteria.areaMin ?? null, criteria.areaMax ?? null],
   ] as const;
   for (const [price, min, max] of priceBounds) {
     if (min === null && max === null) continue;

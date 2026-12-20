@@ -1,6 +1,6 @@
 import styles from './ActiveFilterBar.module.css';
 import { BUILDING_CATEGORY_MAP } from './buildingPointsTypes';
-import { ALL_BUILDING_CATEGORIES, formatPriceRangeLabel, isCategoryFilterActive } from './priceFilter';
+import { ALL_BUILDING_CATEGORIES, formatPriceRangeLabel, formatRangeLabel, isCategoryFilterActive } from './priceFilter';
 import { formatUnknownAgeNotice, hasBuildingAgeCondition, readAgeSelection, SEISMIC_OPTIONS } from './buildingAgeFilter';
 import { createDefaultSearchFilter, isSearchFilterActive, searchFilterAgeCriteria } from './searchFilter';
 import { EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
@@ -28,6 +28,7 @@ export function ActiveFilterBar({
 }: ActiveFilterBarProps) {
   const totalLabel = formatPriceRangeLabel({ basis: 'total', minPrice: filter.totalMin, maxPrice: filter.totalMax, categories: [] });
   const unitLabel = formatPriceRangeLabel({ basis: 'unit', minPrice: filter.unitMin, maxPrice: filter.unitMax, categories: [] });
+  const areaLabel = formatRangeLabel('權狀', '坪', filter.areaMin, filter.areaMax);
   const catActive = isCategoryFilterActive(filter);
   const ageActive = hasBuildingAgeCondition(searchFilterAgeCriteria(filter));
   if (!isSearchFilterActive(filter)) return null;
@@ -45,6 +46,9 @@ export function ActiveFilterBar({
   }
   if (unitLabel) {
     chips.push({ label: unitLabel, aria: `移除金額篩選：${unitLabel}`, remove: () => onChange({ ...filter, unitMin: null, unitMax: null }) });
+  }
+  if (areaLabel) {
+    chips.push({ label: areaLabel, aria: `移除篩選：${areaLabel}`, remove: () => onChange({ ...filter, areaMin: null, areaMax: null }) });
   }
   if (catActive) {
     chips.push({

@@ -199,6 +199,10 @@ export async function loadFinderCityBuildings(
         loadedBytes += new TextEncoder().encode(text).byteLength;
         const fc = JSON.parse(text) as BuildingPointsDistrictGeoJson;
         for (const f of fc.features) {
+          const price = f.properties.latest ?? f.properties.latestAny;
+          const transaction = price && f.properties.transactions?.find((tx) =>
+            tx.date === price.date && tx.totalPriceWan === price.totalPriceWan && tx.unitPriceWan === price.unitPriceWan,
+          );
           buildings.push(
             projectFinderBuilding(
               {
@@ -214,6 +218,7 @@ export async function loadFinderCityBuildings(
                 ageYears: getBuildingAgeYears(f.properties),
                 latest: f.properties.latest,
                 latestAny: f.properties.latestAny ?? null,
+                areaPing: transaction?.areaPing ?? null,
                 buildingCategory: f.properties.buildingCategory,
                 hasManagementOrg: f.properties.hasManagementOrg,
                 livability: f.properties.livability,
@@ -487,6 +492,7 @@ function isFinderBuilding(value: unknown): value is FinderBuilding {
     typeof b.lat === 'number' &&
     isNumberOrNull(b.unitPrice) &&
     isNumberOrNull(b.totalPrice) &&
+    (b.areaPing === undefined || isNumberOrNull(b.areaPing)) &&
     typeof b.priceIsSpecial === 'boolean' &&
     isNumberOrNull(b.score) &&
     (b.scoreLocal === undefined || isNumberOrNull(b.scoreLocal)) &&
@@ -528,6 +534,8 @@ function isFinderCriteria(value: unknown): value is Omit<FinderCriteria, 'ageMin
     c.cities.length > 0 &&
     isNumberOrNull(c.unitPriceMax) &&
     isNumberOrNull(c.totalPriceMax) &&
+    (c.areaMin === undefined || isNumberOrNull(c.areaMin)) &&
+    (c.areaMax === undefined || isNumberOrNull(c.areaMax)) &&
     isNumberOrNull(c.mrtMaxM) &&
     isNumberOrNull(c.busMaxM) &&
     typeof c.facilityDistanceM === 'number' &&

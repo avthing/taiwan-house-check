@@ -76,10 +76,19 @@
 }
 
 .rowLabel {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  min-width: 0;
   flex: 0 0 5.2em;
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.rowLabel .infoBtn {
+  padding: 0;
+  padding-inline-start: var(--space-1);
 }
 
 .rowControl {
@@ -123,6 +132,11 @@
   font: inherit;
   font-size: var(--font-size-md);
   min-height: var(--control-height);
+}
+
+.select,
+.rangeInputs input {
+  font-variant-numeric: tabular-nums;
 }
 
 .unit {

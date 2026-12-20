@@ -3,7 +3,7 @@ import type { FinderCriteria } from '../conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../nimbyDisplayFilter';
 import { isCategoryFilterActive } from '../priceFilter';
 import type { MapStoreState } from '../store/mapStore';
-import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
+import { ageBand, areaBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from './bands';
 import type { ExploreFilterEvent, FinderFilterEvent, FilterEvent } from './events';
 
 export type ExploreFilters = Pick<MapStoreState, 'searchFilter' | 'nimbyDisplayFilter'>;
@@ -18,6 +18,10 @@ export function serializeExploreFilters({ searchFilter, nimbyDisplayFilter }: Ex
   if (totalMax !== null) props.totalMax = totalPriceBand(totalMax);
   if (unitMin !== null) props.unitMin = unitPriceBand(unitMin);
   if (unitMax !== null) props.unitMax = unitPriceBand(unitMax);
+  const minAreaBand = areaBand(searchFilter.areaMin);
+  const maxAreaBand = areaBand(searchFilter.areaMax);
+  if (minAreaBand !== undefined) props.areaMin = minAreaBand;
+  if (maxAreaBand !== undefined) props.areaMax = maxAreaBand;
   if (minScore !== null) props.score = scoreBand(minScore);
   const minAgeBand = ageBand(ageMin);
   const maxAgeBand = ageBand(ageMax);

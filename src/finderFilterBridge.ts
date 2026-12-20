@@ -19,6 +19,8 @@ export function finderCriteriaFromSearchFilter(
     cities: [...cities],
     unitPriceMin: filter.unitMin,
     unitPriceMax: filter.unitMax,
+    areaMin: filter.areaMin,
+    areaMax: filter.areaMax,
     totalPriceMin: filter.totalMin,
     totalPriceMax: filter.totalMax,
     minScore: filter.minScore,
