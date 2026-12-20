@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import { ConsentSwitch } from './consent/ConsentControls';
+import { WhatsNewHistoryButton } from './WhatsNewDialog';
 import styles from './SettingsPanel.module.css';
 import { ScoringGuide } from './ScoringGuide';
 import { DEFAULT_LIVABILITY_WEIGHTS } from './livabilityScore';
@@ -66,6 +67,7 @@ export function SettingsPanel({
       <div className={styles.settingsPanel} role="dialog" aria-modal="true" aria-label="設定">
         <header className={styles.settingsHeader}>
           <h2 className={styles.settingsTitle}>設定</h2>
+          <WhatsNewHistoryButton />
           <button
             type="button"
             className={styles.settingsClose}

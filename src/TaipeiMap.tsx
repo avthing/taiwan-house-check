@@ -100,6 +100,7 @@ import { applyPriceFilterView, toPriceFilterView } from './priceFilterView';
 import { mountMapRuntime } from './mapRuntime';
 import { useMapAnalytics } from './analytics/useMapAnalytics';
 import { ConsentBanner } from './consent/ConsentControls';
+import { WhatsNewDialog } from './WhatsNewDialog';
 import { mapStore, useMapStore } from './store/mapStore';
 import { loadInspectorWidth, saveInspectorWidth } from './inspectorWidth';
 import { installUrlSync } from './store/urlSync';
@@ -2476,6 +2477,7 @@ export function TaipeiMap() {
         onStepEnter={handleGuideStepEnter}
       />
       <ConsentBanner inMap />
+      <WhatsNewDialog />
     </div>
   );
 }
