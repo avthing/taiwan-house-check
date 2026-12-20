@@ -2,13 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CITY_CONFIGS } from '../src/cityConfig';
 import { createDefaultFinderCriteria } from '../src/conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
-import { createDefaultPriceFilter } from '../src/priceFilter';
 import { createDefaultSearchFilter } from '../src/searchFilter';
 import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
 import { createFilterReporter, exploreFilterKey, finderFilterKey, serializeExploreFilters, serializeFinderFilters } from '../src/analytics/filters';
 
 const defaultExplore = () => ({
-  priceFilter: createDefaultPriceFilter(),
   searchFilter: createDefaultSearchFilter(),
   nimbyDisplayFilter: createDefaultNimbyDisplayFilter(),
 });
@@ -89,12 +87,14 @@ describe('只序列化分級與白名單條件', () => {
 
   it('整合三種 store 條件、不上傳精確數值與其他資料', () => {
     const filters = defaultExplore();
-    filters.priceFilter = { basis: 'total', minPrice: 1537, maxPrice: 5237, categories: ['other', 'apartment'] };
-    filters.searchFilter = { ...filters.searchFilter, unitMin: 53.25, minScore: 86, post921Only: true };
+    filters.searchFilter = {
+      ...filters.searchFilter, totalMin: 1537, totalMax: 5237, categories: ['other', 'apartment'],
+      unitMin: 53.25, minScore: 86, post921Only: true,
+    };
     filters.nimbyDisplayFilter = { hidden: [] };
     expect(serializeExploreFilters(filters)).toEqual({
-      surface: 'explore', unitMin: '50-60', score: '80-90', post921Only: true,
-      priceBasis: 'total', priceMin: '1500-2000', priceMax: '5000+', categories: 'apartment,other', nimbyHidden: '',
+      surface: 'explore', totalMin: '1500-2000', totalMax: '5000+', unitMin: '50-60', score: '80-90', post921Only: true,
+      categories: 'apartment,other', nimbyHidden: '',
     });
     const body = JSON.stringify(serializeExploreFilters(filters));
     for (const value of ['1537', '5237', '53.25', '86']) expect(body).not.toContain(value);

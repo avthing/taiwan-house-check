@@ -7,9 +7,11 @@ import {
   isPost921Built,
   isSearchFilterActive,
   loadSearchFilterFromStorage,
+  mergeLegacyPriceFilter,
   saveSearchFilterToStorage,
   validateSearchFilter,
 } from '../src/searchFilter';
+import { ALL_BUILDING_CATEGORIES, PRICE_FILTER_STORAGE_KEY } from '../src/priceFilter';
 import type { BuildingSearchFilterState } from '../src/searchFilter';
 
 function makeFeature(overrides: {
@@ -181,5 +183,92 @@ describe('搜尋與篩選面板篩選邏輯', () => {
     const updated = { ...restored, ageMax: 5, ageRangeCustom: true, newSeismic: true };
     saveSearchFilterToStorage(updated, storage);
     expect(loadSearchFilterFromStorage(storage)).toEqual(updated);
+  });
+});
+
+describe('房屋類型（併入搜尋篩選）', () => {
+  const features = [
+    makeFeature({ id: 'a' }),
+    makeFeature({ id: 'b' }),
+  ];
+  // makeFeature 沒帶類型時為 undefined，視同 other；這裡直接指定類型。
+  features[0].properties.buildingCategory = 'highrise';
+  features[1].properties.buildingCategory = 'apartment';
+
+  it('預設全部類型＝未啟用；少一個類型或空陣列＝啟用', () => {
+    expect(isSearchFilterActive(createDefaultSearchFilter())).toBe(false);
+    expect(createDefaultSearchFilter().categories).toEqual([...ALL_BUILDING_CATEGORIES]);
+    expect(isSearchFilterActive({ ...createDefaultSearchFilter(), categories: ['highrise'] })).toBe(true);
+    expect(isSearchFilterActive({ ...createDefaultSearchFilter(), categories: [] })).toBe(true);
+  });
+
+  it('只留選中類型，與其他條件取交集；空陣列沒有符合的棟', () => {
+    const only = applyBuildingSearchFilter(features, { ...createDefaultSearchFilter(), categories: ['apartment'] }, NO_TEMPLE);
+    expect(only.filteredFeatures.map((f) => f.properties.id)).toEqual(['b']);
+    const none = applyBuildingSearchFilter(features, { ...createDefaultSearchFilter(), categories: [] }, NO_TEMPLE);
+    expect(none.matchedBuildingCount).toBe(0);
+    const both = applyBuildingSearchFilter(features, { ...createDefaultSearchFilter(), categories: ['apartment'], totalMax: 1 }, NO_TEMPLE);
+    expect(both.matchedBuildingCount).toBe(0);
+  });
+});
+
+describe('mergeLegacyPriceFilter：舊的獨立金額與類型篩選併入搜尋篩選', () => {
+  const base = createDefaultSearchFilter();
+  const legacy = (o: Partial<{ basis: 'total' | 'unit'; minPrice: number | null; maxPrice: number | null; categories: typeof ALL_BUILDING_CATEGORIES[number][] }>) =>
+    ({ basis: 'total' as const, minPrice: null, maxPrice: null, categories: [...ALL_BUILDING_CATEGORIES], ...o });
+
+  it('總價／單價範圍轉進對應欄位', () => {
+    expect(mergeLegacyPriceFilter(base, legacy({ minPrice: 2000, maxPrice: 3000 }))).toMatchObject({ totalMin: 2000, totalMax: 3000, unitMin: null });
+    expect(mergeLegacyPriceFilter(base, legacy({ basis: 'unit', maxPrice: 90 }))).toMatchObject({ unitMax: 90, totalMax: null });
+  });
+
+  it('與既有上下限取交集', () => {
+    const search = { ...base, totalMin: 2500, totalMax: 4000 };
+    expect(mergeLegacyPriceFilter(search, legacy({ minPrice: 2000, maxPrice: 3000 }))).toMatchObject({ totalMin: 2500, totalMax: 3000 });
+  });
+
+  it('交集後最小值大於最大值：捨棄舊金額範圍，保留類型與其他條件', () => {
+    const search = { ...base, totalMin: 3000, totalMax: 4000, minScore: 60 };
+    const merged = mergeLegacyPriceFilter(search, legacy({ minPrice: 1000, maxPrice: 2000, categories: ['highrise'] }));
+    expect(merged).toMatchObject({ totalMin: 3000, totalMax: 4000, minScore: 60, categories: ['highrise'] });
+  });
+
+  it('沒有金額範圍時只併類型；不修改傳入的物件', () => {
+    const search = { ...base };
+    const merged = mergeLegacyPriceFilter(search, legacy({ categories: ['midrise'] }));
+    expect(merged.categories).toEqual(['midrise']);
+    expect(search.categories).toEqual([...ALL_BUILDING_CATEGORIES]);
+  });
+});
+
+describe('searchFilter localStorage：一次性併入舊的 priceFilter 鍵', () => {
+  const fake = (entries: Record<string, string>) => ({ getItem: (k: string) => entries[k] ?? null });
+  const OLD = JSON.stringify({ basis: 'total', minPrice: 1000, maxPrice: 2000, categories: ['highrise'] });
+
+  it('只有舊鍵：轉成搜尋篩選', () => {
+    const loaded = loadSearchFilterFromStorage(fake({ [PRICE_FILTER_STORAGE_KEY]: OLD }));
+    expect(loaded).toEqual({ ...createDefaultSearchFilter(), totalMin: 1000, totalMax: 2000, categories: ['highrise'] });
+  });
+
+  it('新鍵缺 categories（合併前存的）＋舊鍵：兩者併用，金額取交集', () => {
+    const loaded = loadSearchFilterFromStorage(fake({
+      'taiwan-house-check.searchFilter': JSON.stringify({ totalMin: 1500, minScore: 60 }),
+      [PRICE_FILTER_STORAGE_KEY]: OLD,
+    }));
+    expect(loaded).toMatchObject({ totalMin: 1500, totalMax: 2000, minScore: 60, categories: ['highrise'] });
+  });
+
+  it('新鍵已有 categories：不再讀舊鍵', () => {
+    const loaded = loadSearchFilterFromStorage(fake({
+      'taiwan-house-check.searchFilter': JSON.stringify({ unitMax: 80, categories: ['apartment'] }),
+      [PRICE_FILTER_STORAGE_KEY]: OLD,
+    }));
+    expect(loaded).toMatchObject({ unitMax: 80, totalMin: null, categories: ['apartment'] });
+  });
+
+  it('新鍵 categories 含未知值時只留已知類別；舊鍵損毀時退回預設', () => {
+    expect(loadSearchFilterFromStorage(fake({ 'taiwan-house-check.searchFilter': JSON.stringify({ categories: ['highrise', 'castle'] }) })).categories).toEqual(['highrise']);
+    expect(loadSearchFilterFromStorage(fake({ [PRICE_FILTER_STORAGE_KEY]: '{bad' }))).toEqual(createDefaultSearchFilter());
+    expect(loadSearchFilterFromStorage(fake({}))).toEqual(createDefaultSearchFilter());
   });
 });

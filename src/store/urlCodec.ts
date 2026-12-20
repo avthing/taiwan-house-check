@@ -14,11 +14,11 @@
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
 import { DEFAULT_MODE } from '../modePreference';
 import type { UiMode } from '../modePreference';
-import { ALL_BUILDING_CATEGORIES, createDefaultPriceFilter, validatePriceRange } from '../priceFilter';
+import { ALL_BUILDING_CATEGORIES, isCategoryFilterActive, validatePriceRange } from '../priceFilter';
 import type { PriceFilterBasis, PriceFilterState } from '../priceFilter';
 import { createDefaultNimbyDisplayFilter, NIMBY_SUBCATEGORIES } from '../nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from '../nimbyDisplayFilter';
-import { validateSearchFilter } from '../searchFilter';
+import { createDefaultSearchFilter, mergeLegacyPriceFilter, validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
 import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
@@ -48,7 +48,6 @@ export type UrlShareState = {
   priceDisplayMode: PriceDisplayMode;
   opacities: Readonly<Record<string, number>>;
   selectedScenarios: Readonly<Record<string, string>>;
-  priceFilter: PriceFilterState;
   nimbyDisplayFilter: NimbyDisplayFilterState;
   searchFilter: BuildingSearchFilterState;
   includeTempleNimby: boolean;
@@ -77,7 +76,6 @@ export type DecodedUrlState = {
   priceDisplayMode?: PriceDisplayMode;
   opacities?: Record<string, number>;
   selectedScenarios?: Record<string, string>;
-  priceFilter?: PriceFilterState;
   nimbyDisplayFilter?: NimbyDisplayFilterState;
   searchFilter?: BuildingSearchFilterState;
   includeTempleNimby?: boolean;
@@ -189,18 +187,9 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
     push('sc', scEntries.map(([id, value]) => `${encodeURIComponent(id)}:${encodeURIComponent(value)}`).join(','));
   }
 
-  const pf = state.priceFilter;
-  const defaultPf = createDefaultPriceFilter();
-  const pfCatsChanged = pf.categories.length !== ALL_BUILDING_CATEGORIES.length
-    || pf.categories.some((c) => !CATEGORY_SET.has(c));
-  if (pf.basis !== defaultPf.basis || pf.minPrice !== null || pf.maxPrice !== null || pfCatsChanged) {
-    if (pf.basis !== 'total') push('pfBasis', encodeURIComponent(pf.basis));
-    if (pf.minPrice !== null) push('pfMin', String(pf.minPrice));
-    if (pf.maxPrice !== null) push('pfMax', String(pf.maxPrice));
-    if (pfCatsChanged) push('pfCats', pf.categories.map((c) => encodeURIComponent(c)).join(','));
-  }
-
+  // 金額與房屋類型已併入 searchFilter：只寫 sf*。舊分享連結的 pf* 仍可解碼（見 decodeUrlSearch）。
   const sf = state.searchFilter;
+  if (isCategoryFilterActive(sf)) push('sfCats', sf.categories.map((c) => encodeURIComponent(c)).join(','));
   if (sf.unitMin !== null) push('sfUnitMin', String(sf.unitMin));
   if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
   if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
@@ -308,6 +297,14 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
     if (Object.keys(entries).length > 0) out.selectedScenarios = entries;
   }
 
+  const parseCategories = (raw: string | null): BuildingCategory[] => {
+    if (raw === null) return [...ALL_BUILDING_CATEGORIES];
+    const list = raw.split(',').map((s) => s.trim()).filter((c): c is BuildingCategory => CATEGORY_SET.has(c));
+    return list.length > 0 ? [...new Set(list)] : [...ALL_BUILDING_CATEGORIES];
+  };
+
+  // 舊分享連結的獨立金額篩選（pf*）：非法整組丟棄；合法者之後併入同一份 searchFilter。
+  let legacyPrice: PriceFilterState | null = null;
   const hasPf = params.has('pfBasis') || params.has('pfMin') || params.has('pfMax') || params.has('pfCats');
   if (hasPf) {
     const basisRaw = params.get('pfBasis');
@@ -315,23 +312,17 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
     const { values: pfNums, invalid: pfInvalid } = parseGroupNumbers(params, ['pfMin', 'pfMax'], 0, 100000);
     if ((basisRaw !== null && basisRaw !== 'total' && basisRaw !== 'unit') || pfInvalid) {
       // basis 非法或數字非法：整組 pf 丟棄。
-    } else {
-      const minPrice = pfNums.pfMin;
-      const maxPrice = pfNums.pfMax;
-      const catsRaw = params.get('pfCats');
-      const categories: BuildingCategory[] = catsRaw !== null
-        ? (catsRaw.split(',').map((s) => s.trim()).filter((c): c is BuildingCategory => CATEGORY_SET.has(c)) as BuildingCategory[])
-        : [...ALL_BUILDING_CATEGORIES];
-      const filter: PriceFilterState = {
+    } else if (validatePriceRange(pfNums.pfMin, pfNums.pfMax) === null) {
+      legacyPrice = {
         basis,
-        minPrice,
-        maxPrice,
-        categories: categories.length > 0 ? [...new Set(categories)] : [...ALL_BUILDING_CATEGORIES],
+        minPrice: pfNums.pfMin,
+        maxPrice: pfNums.pfMax,
+        categories: parseCategories(params.get('pfCats')),
       };
-      if (validatePriceRange(minPrice, maxPrice) === null) out.priceFilter = filter;
     }
   }
 
+  let searchFilter: BuildingSearchFilterState | null = null;
   const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
     || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt')
     || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis');
@@ -360,10 +351,16 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
         post921Only: params.get('sf921') === '1',
         newSeismic: params.get('sfSeis') === '1',
         hasManagementOnly: params.get('sfMgmt') === '1',
+        categories: [...ALL_BUILDING_CATEGORIES],
       };
-      if (validateSearchFilter(filter) === null) out.searchFilter = filter;
+      if (validateSearchFilter(filter) === null) searchFilter = filter;
     }
   }
+
+  if (legacyPrice) searchFilter = mergeLegacyPriceFilter(searchFilter ?? createDefaultSearchFilter(), legacyPrice);
+  // 新參數 sfCats 優先於舊的 pfCats。
+  if (params.has('sfCats')) searchFilter = { ...(searchFilter ?? createDefaultSearchFilter()), categories: parseCategories(params.get('sfCats')) };
+  if (searchFilter) out.searchFilter = searchFilter;
 
   const nimbyRaw = params.get('nimby');
   if (nimbyRaw !== null) {

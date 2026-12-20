@@ -1,25 +1,13 @@
 /**
- * 棟層級篩選的單一入口（2026-12-19 篩選重新設計 PR 1）。
+ * 棟層級篩選的單一入口（2026-12-19 篩選重新設計 PR 1，2a 起只剩一份篩選狀態）。
  *
- * 地圖視窗、頂部統計、行政區卡片過去各自組合「金額／房屋類型」與「搜尋面板條件」，
- * 組合方式不一致（行政區卡片只跟金額連動；頂部統計沒傳 cityId，評分口徑與地圖不同）。
- * 這裡收斂成一條管線：先金額／房屋類型，再搜尋面板條件（AND，語意與先前完全相同）。
- * 狀態（priceFilter／searchFilter）的合併留給後續 PR，此檔不改任何狀態形狀。
+ * 地圖視窗、頂部統計、行政區卡片都走這裡，評分口徑與金額比對只有一種做法。
  */
-import type { BuildingPointFeature, BuildingTransaction } from './buildingPointsTypes';
+import type { BuildingCategory, BuildingPointFeature } from './buildingPointsTypes';
 import { DISTRICT_CARD_MIN_SAMPLES } from './districtCardConfig';
 import type { DistrictCardData } from './districtCardConfig';
-import { filterBuildingFeatures, isPriceFilterActive, isPriceRangeActive } from './priceFilter';
-import type { FilterBuildingsResult, PriceFilterState } from './priceFilter';
-import { applyBuildingSearchFilter, isSearchFilterActive, matchesSearchPrice } from './searchFilter';
+import { applyBuildingSearchFilter, hasPriceCondition, isSearchFilterActive, matchesSearchPrice } from './searchFilter';
 import type { BuildingSearchFilterState } from './searchFilter';
-
-export type BuildingFilters = {
-  /** 金額（單一基準）與房屋類型。 */
-  price: PriceFilterState;
-  /** 搜尋面板：單價／總價、評分、屋齡與完工時間、有管理組織。 */
-  search: BuildingSearchFilterState;
-};
 
 export type BuildingFilterOptions = {
   includeTempleNimby: boolean;
@@ -27,53 +15,29 @@ export type BuildingFilterOptions = {
   cityId?: string | null;
 };
 
-export type BuildingFilterResult = FilterBuildingsResult & {
+export type BuildingFilterResult = {
+  filteredFeatures: BuildingPointFeature[];
+  matchedBuildingCount: number;
+  matchedTransactionCount: number;
+  /** 篩選前母體中各房屋類型的總棟數（供房屋類型選項顯示）。 */
+  categoryBuildingCounts: Record<BuildingCategory, number>;
   excludedUnknownAgeCount: number;
 };
 
-export function isAnyBuildingFilterActive({ price, search }: BuildingFilters): boolean {
-  return isPriceFilterActive(price) || isSearchFilterActive(search);
-}
-
-const intersectMin = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
-const intersectMax = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
-
-/**
- * 把金額範圍（單一基準）與搜尋面板的單價／總價合成同一組上下限（同一基準取交集）。
- * 兩處金額因此在交易層級只比對一次；先前兩階段各比一次，第二階段會用保留的
- * 完整交易陣列重算，把只符合其中一處條件的交易也算進 count／latest。
- */
-export function mergePriceIntoSearch({ price, search }: BuildingFilters): BuildingSearchFilterState {
-  if (!isPriceRangeActive(price)) return search;
-  return price.basis === 'total'
-    ? { ...search, totalMin: intersectMin(search.totalMin, price.minPrice), totalMax: intersectMax(search.totalMax, price.maxPrice) }
-    : { ...search, unitMin: intersectMin(search.unitMin, price.minPrice), unitMax: intersectMax(search.unitMax, price.maxPrice) };
-}
-
-/**
- * 套用全部棟層級篩選：房屋類型先過濾（並計母體各類型棟數），
- * 其餘條件（含兩處金額）交給搜尋篩選於同一階段完成。
- * `categoryBuildingCounts` 維持以「篩選前母體」計，供房屋類型選項顯示各類型總棟數。
- */
+/** 套用全部棟層級篩選；類型棟數維持以「篩選前母體」計。 */
 export function applyBuildingFilters(
   features: readonly BuildingPointFeature[],
-  filters: BuildingFilters,
+  filter: BuildingSearchFilterState,
   options: BuildingFilterOptions,
 ): BuildingFilterResult {
-  const categoryStage = filterBuildingFeatures(features, { ...filters.price, minPrice: null, maxPrice: null });
-  const searched = applyBuildingSearchFilter(categoryStage.filteredFeatures, mergePriceIntoSearch(filters), options);
-  return {
-    filteredFeatures: searched.filteredFeatures,
-    matchedBuildingCount: searched.matchedBuildingCount,
-    matchedTransactionCount: searched.matchedTransactionCount,
-    categoryBuildingCounts: categoryStage.categoryBuildingCounts,
-    excludedUnknownAgeCount: searched.excludedUnknownAgeCount,
+  const categoryBuildingCounts: Record<BuildingCategory, number> = {
+    highrise: 0, midrise: 0, apartment: 0, townhouse: 0, other: 0,
   };
-}
-
-/** 交易層級金額條件：金額範圍（單一基準）與搜尋面板單價／總價同時符合。 */
-export function matchesTransactionFilters(tx: BuildingTransaction, filters: BuildingFilters): boolean {
-  return matchesSearchPrice(tx, mergePriceIntoSearch(filters));
+  for (const f of features) {
+    const cat = f.properties.buildingCategory ?? 'other';
+    categoryBuildingCounts[cat] = (categoryBuildingCounts[cat] ?? 0) + 1;
+  }
+  return { ...applyBuildingSearchFilter(features, filter, options), categoryBuildingCounts };
 }
 
 /**
@@ -84,10 +48,11 @@ export function matchesTransactionFilters(tx: BuildingTransaction, filters: Buil
 export function recomputeFilteredDistrictCards(
   baseCards: readonly DistrictCardData[],
   filteredFeatures: readonly BuildingPointFeature[],
-  filters: BuildingFilters,
+  filter: BuildingSearchFilterState,
 ): DistrictCardData[] {
-  if (!isAnyBuildingFilterActive(filters)) return [...baseCards];
+  if (!isSearchFilterActive(filter)) return [...baseCards];
 
+  const priceActive = hasPriceCondition(filter);
   const byDistrict = new Map<string, { sumUnitWan: number; count: number }>();
   for (const f of filteredFeatures) {
     const district = f.properties.district;
@@ -97,7 +62,7 @@ export function recomputeFilteredDistrictCards(
       byDistrict.set(district, bucket);
     }
     for (const tx of f.properties.transactions) {
-      if (!matchesTransactionFilters(tx, filters)) continue;
+      if (priceActive && !matchesSearchPrice(tx, filter)) continue;
       bucket.sumUnitWan += tx.unitPriceWan;
       bucket.count += 1;
     }

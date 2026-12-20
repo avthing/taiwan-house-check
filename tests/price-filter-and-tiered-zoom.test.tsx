@@ -18,16 +18,14 @@ import { DISTRICT_CARD_MAX_ZOOM } from '../src/districtCardConfig';
 import type { DistrictCardData } from '../src/districtCardConfig';
 import { PriceFilterControls } from '../src/PriceFilterControls';
 import { applyBuildingFilters, recomputeFilteredDistrictCards } from '../src/buildingFilters';
+import { createDefaultPriceFilter, validatePriceRange } from '../src/priceFilter';
+import { toPriceFilterView } from '../src/priceFilterView';
 import {
-  createDefaultPriceFilter,
-  filterBuildingFeatures,
-  loadPriceFilterFromStorage,
-  matchesPriceRange,
-  savePriceFilterToStorage,
-  validatePriceRange,
-} from '../src/priceFilter';
-import type { PriceFilterState } from '../src/priceFilter';
-import { createDefaultSearchFilter } from '../src/searchFilter';
+  createDefaultSearchFilter,
+  loadSearchFilterFromStorage,
+  matchesSearchPrice,
+  saveSearchFilterToStorage,
+} from '../src/searchFilter';
 
 function makeBuilding(overrides: {
   id: string;
@@ -141,17 +139,13 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
       txs: [{ date: '2026-05-01', total: 1500, unit: 60 }],
     });
 
-    const totalFilter: PriceFilterState = {
-      basis: 'total',
-      minPrice: 2000,
-      maxPrice: 3000,
-      categories: ['highrise', 'midrise', 'apartment', 'townhouse', 'other'],
-    };
-    expect(matchesPriceRange(b1.properties.transactions[1], totalFilter)).toBe(true);
-    expect(matchesPriceRange(b1.properties.transactions[2], totalFilter)).toBe(true);
-    expect(matchesPriceRange(b1.properties.transactions[0], totalFilter)).toBe(false);
+    const totalFilter = { ...createDefaultSearchFilter(), totalMin: 2000, totalMax: 3000 };
+    expect(matchesSearchPrice(b1.properties.transactions[1], totalFilter)).toBe(true);
+    expect(matchesSearchPrice(b1.properties.transactions[2], totalFilter)).toBe(true);
+    expect(matchesSearchPrice(b1.properties.transactions[0], totalFilter)).toBe(false);
 
-    const res = filterBuildingFeatures([b1, b2], totalFilter);
+    const NO_TEMPLE = { includeTempleNimby: false };
+    const res = applyBuildingFilters([b1, b2], totalFilter, NO_TEMPLE);
     expect(res.matchedBuildingCount).toBe(1);
     expect(res.matchedTransactionCount).toBe(2);
     // b2 無符合交易整棟隱藏；b1 只剩 2 筆符合，latest 取非特殊的 2026-04-01 (2000萬 / 80萬)
@@ -163,13 +157,8 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
     expect(res.filteredFeatures[0].properties.transactions).toHaveLength(3);
 
     // 單價基準＋上限不限（≥110）
-    const unitUnbounded: PriceFilterState = {
-      basis: 'unit',
-      minPrice: 110,
-      maxPrice: null,
-      categories: ['highrise'],
-    };
-    const resUnit = filterBuildingFeatures([b1, b2], unitUnbounded);
+    const unitUnbounded = { ...createDefaultSearchFilter(), unitMin: 110, categories: ['highrise' as const] };
+    const resUnit = applyBuildingFilters([b1, b2], unitUnbounded, NO_TEMPLE);
     expect(resUnit.matchedBuildingCount).toBe(1);
     expect(resUnit.matchedTransactionCount).toBe(1);
     expect(resUnit.filteredFeatures[0].properties.latest?.unitPriceWan).toBe(130);
@@ -227,13 +216,7 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
       ],
     });
 
-    const filter: PriceFilterState = {
-      basis: 'total',
-      minPrice: 2000,
-      maxPrice: 3000,
-      categories: ['apartment'],
-    };
-    const filters = { price: filter, search: createDefaultSearchFilter() };
+    const filters = { ...createDefaultSearchFilter(), totalMin: 2000, totalMax: 3000, categories: ['apartment' as const] };
     const { filteredFeatures } = applyBuildingFilters([daanBldg], filters, { includeTempleNimby: false });
     const filteredCards = recomputeFilteredDistrictCards(baseCards, filteredFeatures, filters);
     expect(filteredCards[0].isFiltered).toBe(true);
@@ -248,7 +231,7 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
     expect(filteredCards[1].avgPriceWanPerPing).toBeNull();
 
     // 清除篩選還原官方數據
-    const restored = recomputeFilteredDistrictCards(baseCards, [daanBldg], { price: createDefaultPriceFilter(), search: createDefaultSearchFilter() });
+    const restored = recomputeFilteredDistrictCards(baseCards, [daanBldg], createDefaultSearchFilter());
     expect(restored[0].avgPriceWanPerPing).toBe(110);
     expect(restored[0].yoyChangePct).toBe(10);
   });
@@ -260,13 +243,13 @@ describe('4c 分層縮放（25 圖示＋貪婪標籤避讓）與 4d 篩選引擎
       setItem: (k: string, v: string) => { store.set(k, v); },
     };
 
-    const custom: PriceFilterState = { basis: 'unit', minPrice: 90, maxPrice: null, categories: ['highrise', 'midrise'] };
-    savePriceFilterToStorage(custom, fakeStorage);
-    expect(loadPriceFilterFromStorage(fakeStorage)).toEqual(custom);
+    const custom = { ...createDefaultSearchFilter(), unitMin: 90, categories: ['highrise' as const, 'midrise' as const] };
+    saveSearchFilterToStorage(custom, fakeStorage);
+    expect(loadSearchFilterFromStorage(fakeStorage)).toEqual(custom);
 
     // 損毀資料安全退回預設
-    fakeStorage.setItem('taiwan-house-check.priceFilter', '{bad-json');
-    expect(loadPriceFilterFromStorage(fakeStorage)).toEqual(createDefaultPriceFilter());
+    fakeStorage.setItem('taiwan-house-check.searchFilter', '{bad-json');
+    expect(loadSearchFilterFromStorage(fakeStorage)).toEqual(createDefaultSearchFilter());
   });
 });
 
@@ -293,7 +276,7 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
     await act(async () => {
       root.render(
         <PriceFilterControls
-          filter={createDefaultPriceFilter()}
+          filter={toPriceFilterView(createDefaultSearchFilter())}
           categoryCounts={{ highrise: 2500, midrise: 1800, apartment: 2100, townhouse: 150, other: 0 }}
           onChange={onChange}
         />,
@@ -318,7 +301,7 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
 
   it('ActiveFilterBar：顯示條件標籤與符合筆數，0 符合顯示放寬提示，可點擊清除全部', async () => {
     const onChange = vi.fn();
-    const filter: PriceFilterState = { basis: 'total', minPrice: 2000, maxPrice: 3000, categories: ['apartment'] };
+    const filter = { ...createDefaultSearchFilter(), totalMin: 2000, totalMax: 3000, categories: ['apartment' as const] };
 
     await act(async () => {
       root.render(
@@ -338,7 +321,7 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
 
     const clearBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '清除全部')!; // Phase 4：改 CSS Module，以文字查詢
     await act(async () => { clearBtn.click(); });
-    expect(onChange).toHaveBeenCalledWith(createDefaultPriceFilter());
+    expect(onChange).toHaveBeenCalledWith(createDefaultSearchFilter());
   });
 
   it('BuildingPriceDetail：金額篩選啟用時仍列全部交易，不在範圍者變淡並標示「不在篩選範圍」', async () => {
@@ -349,19 +332,14 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
         { date: '2026-05-01', total: 2500, unit: 85 },  // 符合
       ],
     });
-    const filter: PriceFilterState = {
-      basis: 'total',
-      minPrice: 2000,
-      maxPrice: 3000,
-      categories: ['highrise', 'midrise', 'apartment', 'townhouse', 'other'],
-    };
+    const filter = { ...createDefaultSearchFilter(), totalMin: 2000, totalMax: 3000 };
 
     await act(async () => {
       root.render(
         <BuildingPriceDetail
           building={b.properties}
           period="2025 Q4～2026 Q3"
-          priceFilter={filter}
+          searchFilter={filter}
           onClose={vi.fn()}
         />,
       );

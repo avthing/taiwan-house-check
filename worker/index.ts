@@ -47,7 +47,8 @@ const GUIDE_SLUG_SET = new Set<string>(GUIDE_SLUGS);
  */
 export const MAP_URL_PARAMS: readonly string[] = [
   'v', 'city', 'mode', 'c', 'layers', 'fill', 'pm', 'op', 'sc',
-  'pfBasis', 'pfMin', 'pfMax', 'pfCats',
+  'pfBasis', 'pfMin', 'pfMax', 'pfCats', // 舊分享連結：解碼仍接受，新連結改用 sf*
+  'sfCats',
   'sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfScore', 'sf921', 'sfMgmt',
   'sfAgeMin', 'sfAgeMax', 'sfAgeCustom', 'sfSeis',
   'cmpA', 'cmpB',
