@@ -6,6 +6,8 @@ export const escapePriority = {
   inspector: 2,
   settings: 3,
   feedback: 4,
+  /** 篩選面板的複選下拉：開著時 Esc 先關它，不連帶關閉工作區。 */
+  popover: 5,
   whatsNew: 6, // 自動彈出的 modal，蓋在所有面板上
 } as const;
 

@@ -23,6 +23,12 @@ export type ExploreFilterEvent = {
   priceMax?: string;
   categories?: string;
   nimbyHidden?: string;
+  mrt?: string;
+  bus?: string;
+  facilityDistance?: string;
+  facilities?: string;
+  excludeNimby?: boolean;
+  excludeHazard?: boolean;
 };
 
 export type FinderFilterEvent = {

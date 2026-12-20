@@ -58,7 +58,7 @@ import type {
   BuildingPointsDistrictGeoJson,
   BuildingPointsIndex,
 } from './buildingPointsTypes';
-import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from './cityConfig';
+import { DEFAULT_CITY_ID, getCityConfig } from './cityConfig';
 import { CityLoadingOverlay } from './CityLoadingOverlay';
 import { createDistrictMarkerElement } from './DistrictPriceCard';
 import {
@@ -93,10 +93,7 @@ import {
   isPoiLayerId,
   registerPoiIconsOnMap,
 } from './poiIconSprites';
-import { PriceFilterControls } from './PriceFilterControls';
 import { applyBuildingFilters, recomputeFilteredDistrictCards } from './buildingFilters';
-import type { PriceFilterState } from './priceFilter';
-import { applyPriceFilterView, toPriceFilterView } from './priceFilterView';
 import { mountMapRuntime } from './mapRuntime';
 import { useMapAnalytics } from './analytics/useMapAnalytics';
 import { ConsentBanner } from './consent/ConsentControls';
@@ -107,15 +104,13 @@ import { installUrlSync } from './store/urlSync';
 import { PricePointsStore } from './pricePointsData';
 import { buildNimbyMapFilter, visibleNimbySubcategories } from './nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from './nimbyDisplayFilter';
-import { SearchBuildingAgeControls, SearchFilterPanel } from './SearchFilterPanel';
 import {
   createDefaultSearchFilter,
   isSearchFilterActive,
 } from './searchFilter';
-import { ConditionFinderPanel } from './ConditionFinderPanel';
-import type { FinderStatus } from './ConditionFinderPanel';
-import { FinderQuick } from './FinderQuick';
-import { applyFinderCriteriaToSearchFilter, finderCriteriaFromSearchFilter } from './finderFilterBridge';
+import { FilterPanel } from './FilterPanel';
+import type { FinderStatus } from './FinderResults';
+import { finderCriteriaFromSearchFilter } from './finderFilterBridge';
 import { VerdictCard } from './VerdictCard';
 import { loadNoviceAdvancedOpen, saveNoviceAdvancedOpen } from './noviceAdvanced';
 import type { FinderCriteria, FinderResultItem } from './conditionFinder';
@@ -244,7 +239,7 @@ export function TaipeiMap() {
   const [manifestBasemapUrl, setManifestBasemapUrl] = useState<string | undefined>(undefined);
   /** 左側工作區是否展開（開合狀態存 localStorage，沿用舊抽屜 key；分頁預設探索篩選，不持久化）。 */
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(readInitialWorkspaceOpen);
-  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explore');
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('filters');
   /**
    * 新手模式「進階」展開狀態（雙模式第二批，六題共識 Q5）：
    * 預設收合，只看到找房快捷；展開後才顯示三個分頁；狀態記 localStorage。
@@ -261,12 +256,13 @@ export function TaipeiMap() {
    */
   const [savedFinderState] = useState<FinderPersistedState | null>(readSavedFinderState);
   /**
-   * 搜尋範圍（只影響「找地點」的推薦，不影響地圖顯示）。其餘條件與地圖即時篩選共用同一份
-   * searchFilter（2b-1），這裡只記縣市；預設搜全部九市（基隆無逐棟資料，引擎會跳過並提示）。
+   * 搜尋範圍（只影響「推薦前 10 名」，不影響地圖顯示）。其餘條件與地圖即時篩選共用同一份
+   * searchFilter，這裡只記縣市：使用者沒選過就跟著目前縣市（null），選過或有存檔就用選的。
    */
-  const [finderCities, setFinderCities] = useState<string[]>(
-    () => savedFinderState?.criteria.cities ?? CITY_CONFIGS.map((c) => c.id),
+  const [finderCitiesOverride, setFinderCities] = useState<string[] | null>(
+    () => savedFinderState?.criteria.cities ?? null,
   );
+  const finderCities = useMemo(() => finderCitiesOverride ?? [cityId], [finderCitiesOverride, cityId]);
   /** 產生目前結果的那組條件（存檔用；之後調整篩選不會讓存檔的條件與結果脫節）。 */
   const [finderSearchedCriteria, setFinderSearchedCriteria] = useState<FinderCriteria | null>(
     () => savedFinderState?.criteria ?? null,
@@ -378,8 +374,7 @@ export function TaipeiMap() {
       setWorkspaceTab('layers');
     } else if (stepId === 'finder') {
       handleWorkspaceOpenChange(true);
-      if (mode === 'novice') handleNoviceAdvancedChange(true);
-      setWorkspaceTab('finder');
+      setWorkspaceTab('filters');
     }
   }
 
@@ -829,15 +824,10 @@ export function TaipeiMap() {
     mapStore.getState().setSearchFilter(next);
   }
 
-  /** 圖層面板的金額範圍與房屋類型元件（單一金額基準檢視）讀寫同一份篩選狀態。 */
-  function handlePriceFilterViewChange(next: PriceFilterState) {
-    handleSearchFilterChange(applyPriceFilterView(mapStore.getState().searchFilter, next));
-  }
-
-  /** 條件找房表單的修改：條件寫進統一篩選（地圖即時套用），縣市留在搜尋範圍。 */
-  function handleFinderCriteriaChange(next: FinderCriteria) {
-    setFinderCities(next.cities);
-    handleSearchFilterChange(applyFinderCriteriaToSearchFilter(mapStore.getState().searchFilter, next));
+  /** 搜尋範圍的修改（只影響推薦前 10 名）；沿用 finder 事件記錄範圍選擇。 */
+  function handleFinderCitiesChange(next: string[]) {
+    recordFinderFilters('finder', { ...finderCriteria, cities: next }, finderCriteria);
+    setFinderCities(next);
   }
 
   /** 「清除全部篩選」：全部棟層級條件回到預設。 */
@@ -2146,42 +2136,34 @@ export function TaipeiMap() {
           onTabChange={setWorkspaceTab}
           onOpenChange={handleWorkspaceOpenChange}
           mode={mode}
-          quickSlot={
-            (showFullFinder) => (
-              <FinderQuick
-                criteria={finderCriteria}
-                onCriteriaChange={(next) => {
-                  recordFinderFilters('quick', next, finderCriteria);
-                  handleFinderCriteriaChange(next);
-                }}
-                status={finderStatus}
-                progress={finderProgress}
-                results={finderResults}
-                outcome={finderOutcome}
-                error={finderError}
-                selectedRank={finderSelectedRank}
-                onSearch={handleFinderSearch}
-                onCancel={handleFinderCancel}
-                onClear={handleFinderClear}
-                onSelectResult={handleFinderSelectResult}
-                onOpenFullFinder={showFullFinder}
-              />
-            )
-          }
           advancedOpen={noviceAdvancedOpen}
           onAdvancedOpenChange={handleNoviceAdvancedChange}
-          exploreSlot={(
-            <SearchFilterPanel
+          filtersSlot={(
+            <FilterPanel
+              mode={mode}
               cityName={activeCity.name}
               pricePointsAvailable={Boolean(pricePointsIndex)}
               filter={searchFilter}
-              matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
-              totalBuildingCount={allLoadedFeatures.length}
-              loadingAllDistricts={loadingAllDistricts}
               onFilterChange={handleSearchFilterChange}
               onClearAll={handleClearAllFilters}
               clearDisabled={!searchFilterActive}
-              customAgeRange={mode === 'expert'}
+              matchedBuildingCount={globalFilterSummary.matchedBuildingCount}
+              totalBuildingCount={allLoadedFeatures.length}
+              loadingAllDistricts={loadingAllDistricts}
+              finderCities={finderCities}
+              onFinderCitiesChange={handleFinderCitiesChange}
+              criteria={finderCriteria}
+              searchedCriteria={finderSearchedCriteria}
+              status={finderStatus}
+              progress={finderProgress}
+              results={finderResults}
+              outcome={finderOutcome}
+              error={finderError}
+              selectedRank={finderSelectedRank}
+              onSearch={handleFinderSearch}
+              onCancel={handleFinderCancel}
+              onClearResults={handleFinderClear}
+              onSelectResult={handleFinderSelectResult}
             />
           )}
           layersSlot={(
@@ -2198,20 +2180,6 @@ export function TaipeiMap() {
               priceSummary={priceSummary}
               districtPriceTiers={districtPriceTiers}
               buildingPriceTiers={buildingPriceTiers}
-              pricePointsFilterSlot={(
-                <>
-                  <PriceFilterControls
-                    filter={toPriceFilterView(searchFilter)}
-                    categoryCounts={globalFilterSummary.categoryBuildingCounts}
-                    loadingAllDistricts={loadingAllDistricts}
-                    onChange={handlePriceFilterViewChange}
-                  />
-                  <details>
-                    <summary>屋齡與完工時間</summary>
-                    <SearchBuildingAgeControls filter={searchFilter} onChange={handleSearchFilterChange} customRange={mode === 'expert'} />
-                  </details>
-                </>
-              )}
               nimbyFilter={nimbyDisplayFilter}
               onNimbyFilterChange={handleNimbyDisplayFilterChange}
               layerLoadStates={layerLoadStates}
@@ -2226,26 +2194,6 @@ export function TaipeiMap() {
               onJumpToFaultSensitiveDemo={handleJumpToFaultSensitiveDemo}
               onOpacityChange={handleOpacityChange}
               onScenarioChange={handleScenarioChange}
-            />
-          )}
-          finderSlot={(
-            <ConditionFinderPanel
-              criteria={finderCriteria}
-              onCriteriaChange={(next) => {
-                recordFinderFilters('finder', next, finderCriteria);
-                handleFinderCriteriaChange(next);
-              }}
-              status={finderStatus}
-              progress={finderProgress}
-              results={finderResults}
-              outcome={finderOutcome}
-              error={finderError}
-              selectedRank={finderSelectedRank}
-              onSearch={handleFinderSearch}
-              onCancel={handleFinderCancel}
-              onClear={handleFinderClear}
-              onSelectResult={handleFinderSelectResult}
-              customAgeRange={mode === 'expert'}
             />
           )}
         />

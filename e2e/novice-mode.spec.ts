@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
  * 資料（臺北 3 棟），不依賴 wrangler dev（8787）。
  * mock 建物帶完整六項評分（交通 100、生活 80、醫療 60、公園 40、
  * 自然災害 −20、嫌惡 −8），結論卡總分應為 51（加權 78.75 − 扣 28）。
- * 驗收：預設新手（找房快捷在上方、進階收合、分頁隱藏）→ 找房快捷搜尋 →
+ * 驗收：預設新手（篩選條件在上方、進階收合、沒有分頁）→ 設定條件後推薦前 10 名 →
  * 點結果開結論卡（大總分＋動態三項）→ 切專家恢復完整版面。
  */
 
@@ -154,37 +154,37 @@ async function mockNoviceData(page: Page) {
   });
 }
 
-test('新手模式預設：找房快捷在上方，進階收合，分頁隱藏；展開狀態重新整理後記住', async ({ page }) => {
+test('新手模式預設：篩選條件在上方、沒有分頁，進階只展開全部圖層；展開狀態重新整理後記住', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.locator('[data-mode="novice"]')).toBeAttached();
-  await expect(page.getByRole('heading', { name: '找房快捷' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '篩選條件' })).toBeVisible();
   await expect(page.getByRole('button', { name: /進階/ })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '探索篩選' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: '全部圖層' })).toHaveCount(0);
+  await expect(page.getByRole('tab')).toHaveCount(0);
 
-  // 點開進階：三分頁出現；再點收合：分頁消失
+  // 點開進階：下方出現「全部圖層」標題列（沒有分頁，篩選條件仍在上方）；再點收合：標題列消失
   await page.getByRole('button', { name: /進階/ }).click();
-  await expect(page.getByRole('tab', { name: '探索篩選' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '全部圖層' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '條件找房' })).toBeVisible();
-  await page.getByRole('button', { name: /進階/ }).click();
-  await expect(page.getByRole('tab', { name: '探索篩選' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /全部圖層/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '篩選條件' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await page.getByRole('button', { name: /全部圖層/ }).click();
+  await expect(page.getByRole('button', { name: /進階/ })).toBeVisible();
 
-  // 展開狀態記住：點開後重新整理，分頁仍在
+  // 展開狀態記住：點開後重新整理，全部圖層標題列仍在
   await page.getByRole('button', { name: /進階/ }).click();
   await page.reload();
-  await expect(page.getByRole('tab', { name: '探索篩選' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /全部圖層/ })).toBeVisible();
 });
 
-test('新手模式：找房快捷搜尋後點結果，結論卡顯示大總分與動態三項', async ({ page }) => {
+test('新手模式：設定總價後推薦前 10 名，點結果，結論卡顯示大總分與動態三項', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockNoviceData(page);
   await page.goto('/');
   await expect(page.locator('.map-frame canvas').first()).toBeVisible();
 
-  await page.getByLabel('找房快捷總價上限（萬）').fill('3000');
-  await page.getByRole('button', { name: '找地點' }).click();
+  await page.getByLabel('總價', { exact: true }).selectOption('custom');
+  await page.getByLabel('總價上限', { exact: true }).fill('3000');
+  await page.getByRole('button', { name: '推薦前 10 名（依最近一筆成交）' }).click();
   await expect(page.getByText('Top 3 推薦地點')).toBeVisible();
 
   await page.getByRole('button', { name: /第 1 名/ }).first().click();
@@ -200,16 +200,16 @@ test('新手模式：找房快捷搜尋後點結果，結論卡顯示大總分�
   await expect(page.getByText('實價登錄彙總')).toBeVisible();
 });
 
-test('切到專家模式：找房快捷與進階按鈕消失，三分頁直接顯示', async ({ page }) => {
+test('切到專家模式：進階按鈕消失，兩個分頁直接顯示', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.locator('[data-mode="novice"]')).toBeAttached();
 
   await page.getByRole('button', { name: '專家模式' }).click();
   await expect(page.locator('[data-mode="expert"]')).toBeAttached();
-  await expect(page.getByRole('heading', { name: '找房快捷' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '篩選條件' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /進階/ })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: '探索篩選' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '篩選條件' })).toBeVisible();
   await expect(page.getByRole('tab', { name: '全部圖層' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '條件找房' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(2);
 });

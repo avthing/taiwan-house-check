@@ -298,17 +298,17 @@ async function waitForText(text: string, timeoutMs = 10000) {
   throw new Error(`逾時等待文字：${text}；目前內容前 500 字：${host.textContent?.slice(0, 500)}`);
 }
 
-// 搜尋中會先串流部分結果（Top N 標題先出現），須等「找地點」按鈕恢復才算搜尋完成；
+// 搜尋中會先串流部分結果（Top N 標題先出現），須等「推薦前 10 名」按鈕恢復才算搜尋完成；
 // 否則 localStorage 寫入（完成時才寫）等完成態斷言會搶跑。
 async function waitForSearchButton(timeoutMs = 10000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const btn = [...host.querySelectorAll<HTMLButtonElement>('button')]
-      .find((b) => b.textContent === '找地點');
+      .find((b) => b.textContent === '推薦前 10 名（依最近一筆成交）');
     if (btn) return btn;
     await tick(2);
   }
-  throw new Error('逾時等待找地點按鈕恢復');
+  throw new Error('逾時等待推薦前 10 名按鈕恢復');
 }
 
 function latestInstance(): MockMapInstance {
@@ -331,28 +331,31 @@ function clickEl(el: Element | null | undefined) {
   return act(async () => { (el as HTMLElement).click(); });
 }
 
+// 專家預設就在「篩選條件」分頁，不需切換；保留 helper 只是讓各測試的步驟維持原樣。
 async function openFinderTab() {
-  const tab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')]
-    .find((b) => b.textContent === '條件找房');
-  await clickEl(tab);
   await tick(2);
 }
 
+/** 搜尋範圍（複選下拉）：先勾要保留的、再取消其餘的（至少要留一個縣市）。 */
 async function limitFinderCities(keepNames: string[]) {
-  const labels = [...host.querySelectorAll('section[aria-label="搜尋範圍"] label')];
-  for (const label of labels) {
-    const name = label.textContent ?? '';
-    const input = label.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    if (!input) continue;
-    const keep = keepNames.some((n) => name.includes(n));
-    if (input.checked !== keep) await clickEl(input);
+  const trigger = () => [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="true"]')]
+    .find((b) => b.getAttribute('aria-label')?.startsWith('搜尋範圍：'));
+  await clickEl(trigger());
+  const labels = () => [...host.querySelectorAll('[role="group"][aria-label="搜尋範圍"] label')];
+  const wanted = (label: Element) => keepNames.some((n) => (label.textContent ?? '').includes(n));
+  for (const wantChecked of [true, false]) {
+    for (const label of labels()) {
+      const input = label.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      if (input && wanted(label) === wantChecked && input.checked !== wantChecked) await clickEl(input);
+    }
   }
+  await clickEl(trigger());
   await tick(2);
 }
 
 async function searchFinder() {
   const btn = [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find((b) => b.textContent === '找地點');
+    .find((b) => b.textContent === '推薦前 10 名（依最近一筆成交）');
   await clickEl(btn);
 }
 
@@ -637,7 +640,7 @@ describe('條件找房二次搜尋回饋', () => {
   }
 
   async function setTotalPriceMax(value: string) {
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="總價上限（萬）"]');
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="總價上限"]');
     expect(input, '找不到總價上限欄位').not.toBeNull();
     await act(async () => { setInputValue(input!, value); });
     await tick(2);

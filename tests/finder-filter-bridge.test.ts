@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultFinderCriteria, matchesFinderCriteria } from '../src/conditionFinder';
 import type { FinderBuilding, FinderPoiIndexes } from '../src/conditionFinder';
-import { applyFinderCriteriaToSearchFilter, finderCriteriaFromSearchFilter } from '../src/finderFilterBridge';
+import { finderCriteriaFromSearchFilter } from '../src/finderFilterBridge';
 import { createDefaultSearchFilter } from '../src/searchFilter';
 import type { BuildingSearchFilterState } from '../src/searchFilter';
 
@@ -19,7 +19,7 @@ function building(over: Partial<FinderBuilding> = {}): FinderBuilding {
   };
 }
 
-describe('finderCriteriaFromSearchFilter／applyFinderCriteriaToSearchFilter', () => {
+describe('finderCriteriaFromSearchFilter', () => {
   it('預設篩選導出的條件等於不限（只有縣市與寺廟偏好）', () => {
     const criteria = finderCriteriaFromSearchFilter(createDefaultSearchFilter(), ['taipei'], false);
     expect(criteria).toMatchObject({
@@ -44,34 +44,6 @@ describe('finderCriteriaFromSearchFilter／applyFinderCriteriaToSearchFilter', (
       facilities: ['park'], facilityDistanceM: 800, ageMin: 5, ageMax: 20, post921: true, newSeismic: true,
       excludeNimby: true, excludeHazard: true, includeTempleNimby: true,
     });
-  });
-
-  it('表單修改只覆寫表單有的欄位；價格下限、評分、類型、管理組織維持原值', () => {
-    const filter = {
-      ...createDefaultSearchFilter(),
-      unitMin: 50, totalMin: 1000, minScore: 70, categories: ['apartment' as const], hasManagementOnly: true,
-    };
-    const next = applyFinderCriteriaToSearchFilter(filter, {
-      ...finderCriteriaFromSearchFilter(filter, ['taipei'], false),
-      unitPriceMax: 80, mrtMaxM: 300, facilities: ['hospital'], excludeHazard: true, post921: true,
-    });
-    expect(next).toMatchObject({
-      unitMin: 50, totalMin: 1000, minScore: 70, categories: ['apartment'], hasManagementOnly: true,
-      unitMax: 80, mrtMaxM: 300, facilities: ['hospital'], excludeHazard: true, post921Only: true,
-    });
-  });
-
-  it('周邊資料型設施不進統一篩選', () => {
-    const next = applyFinderCriteriaToSearchFilter(createDefaultSearchFilter(), {
-      ...createDefaultFinderCriteria(), cities: ['taipei'], facilities: ['school', 'park', 'market'],
-    });
-    expect(next.facilities).toEqual(['park']);
-  });
-
-  it('來回轉換不改變條件', () => {
-    const filter = { ...createDefaultSearchFilter(), totalMax: 2500, mrtMaxM: 500, facilities: ['clinic' as const], ageMax: 30 };
-    const round = applyFinderCriteriaToSearchFilter(filter, finderCriteriaFromSearchFilter(filter, ['taipei'], false));
-    expect(round).toEqual(filter);
   });
 });
 

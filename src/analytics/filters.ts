@@ -26,6 +26,14 @@ export function serializeExploreFilters({ searchFilter, nimbyDisplayFilter }: Ex
   if (post921Only) props.post921Only = post921Only;
   if (newSeismic) props.newSeismic = newSeismic;
   if (hasManagementOnly) props.hasManagementOnly = hasManagementOnly;
+  if (searchFilter.mrtMaxM !== null) props.mrt = distanceBand(searchFilter.mrtMaxM);
+  if (searchFilter.busMaxM !== null) props.bus = distanceBand(searchFilter.busMaxM);
+  if (searchFilter.facilities.length > 0) {
+    props.facilities = sortedList(searchFilter.facilities);
+    props.facilityDistance = distanceBand(searchFilter.facilityDistanceM);
+  }
+  if (searchFilter.excludeNimby) props.excludeNimby = searchFilter.excludeNimby;
+  if (searchFilter.excludeHazard) props.excludeHazard = searchFilter.excludeHazard;
 
   // 金額範圍已併入單價／總價上下限（上面的 totalMin…unitMax），不再另送 priceBasis／priceMin／priceMax。
   if (isCategoryFilterActive(searchFilter)) props.categories = sortedList(searchFilter.categories);

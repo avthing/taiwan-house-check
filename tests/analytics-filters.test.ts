@@ -100,6 +100,23 @@ describe('只序列化分級與白名單條件', () => {
     for (const value of ['1537', '5237', '53.25', '86']) expect(body).not.toContain(value);
   });
 
+  it('探索傳送環境條件的距離級距、排序過的設施與布林，設施距離只在有勾設施時送', () => {
+    const filters = defaultExplore();
+    Object.assign(filters.searchFilter, {
+      mrtMaxM: 432, busMaxM: 219, facilities: ['park', 'clinic'], facilityDistanceM: 742, excludeNimby: true, excludeHazard: true,
+    });
+    const props = serializeExploreFilters(filters);
+    expect(props).toStrictEqual({
+      surface: 'explore', mrt: '<=500', bus: '<=300', facilityDistance: '<=800', facilities: 'clinic,park',
+      excludeNimby: true, excludeHazard: true,
+    });
+    expect(JSON.stringify(props)).not.toMatch(/432|219|742/);
+
+    const noFacility = defaultExplore();
+    Object.assign(noFacility.searchFilter, { facilityDistanceM: 800, mrtMaxM: 300 });
+    expect(serializeExploreFilters(noFacility)).toStrictEqual({ surface: 'explore', mrt: '<=300' });
+  });
+
   it('找房保留表面、布林與排序過的枚舉，價錢和距離只有分級', () => {
     const criteria = {
       ...defaultFinder(), cities: ['tainan', 'kaohsiung'], totalPriceMax: 2173, unitPriceMax: 73.2,

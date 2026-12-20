@@ -110,10 +110,15 @@
   overflow: visible;
 }
 
-.stickyTabs {
+.advancedHeadingRow {
   position: sticky;
   top: 0;
   z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding-inline-end: var(--space-2);
+  background: var(--surface-muted);
 }
 
 .advancedHeading {
@@ -121,7 +126,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: var(--control-height);
   padding: var(--space-2) var(--space-4);
   border: 0;
@@ -145,7 +151,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .noviceExpanded > :is(.advancedHeading, .workspaceHeader, .workspaceBody) {
+  .noviceExpanded > :is(.advancedHeadingRow, .workspaceBody) {
     animation: panel-fade-enter var(--duration-panel) var(--ease-out);
   }
 }
