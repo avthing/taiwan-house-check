@@ -51,6 +51,12 @@ const explore = z.strictObject({
   priceMax: z.enum([...TOTAL_PRICE_BANDS, ...UNIT_PRICE_BANDS]).optional(),
   categories: allowedList(categories).optional(),
   nimbyHidden: allowedList(NIMBY_SUBCATEGORIES).optional(),
+  mrt: z.enum(DISTANCE_BANDS).optional(),
+  bus: z.enum(DISTANCE_BANDS).optional(),
+  facilityDistance: z.enum(DISTANCE_BANDS).optional(),
+  facilities: allowedList(FINDER_FACILITY_LIST.map(({ id }) => id)).optional(),
+  excludeNimby: z.boolean().optional(),
+  excludeHazard: z.boolean().optional(),
 }).refine(({ priceBasis, priceMin, priceMax }) => {
   const bands = priceBasis === 'total' ? TOTAL_PRICE_BANDS : UNIT_PRICE_BANDS;
   if (!priceBasis) return priceMin === undefined && priceMax === undefined;
@@ -145,10 +151,10 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
       explore?.totalMax ?? finder?.totalMax ?? '',
       explore?.unitMin ?? '',
       explore?.unitMax ?? finder?.unitMax ?? '',
-      finder?.mrt ?? '',
-      finder?.bus ?? '',
-      finder?.facilityDistance ?? '',
-      finder?.facilities ?? '',
+      explore?.mrt ?? finder?.mrt ?? '',
+      explore?.bus ?? finder?.bus ?? '',
+      explore?.facilityDistance ?? finder?.facilityDistance ?? '',
+      explore?.facilities ?? finder?.facilities ?? '',
       event.name === 'filter_apply' ? JSON.stringify({
         score: explore?.score,
         priceBasis: explore?.priceBasis,
@@ -167,8 +173,8 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
       booleanValue('ok' in props ? props.ok : undefined),
       booleanValue(explore?.post921Only ?? finder?.post921),
       booleanValue(explore?.hasManagementOnly),
-      booleanValue(finder?.excludeNimby),
-      booleanValue(finder?.excludeHazard),
+      booleanValue(explore?.excludeNimby ?? finder?.excludeNimby),
+      booleanValue(explore?.excludeHazard ?? finder?.excludeHazard),
       booleanValue(finder?.includeTempleNimby),
       booleanValue(explore?.newSeismic ?? finder?.newSeismic),
     ],

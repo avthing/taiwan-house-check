@@ -1,0 +1,303 @@
+/**
+ * FilterPanel：工作區「篩選條件」（版本 B：每個條件一列的下拉與開關）。
+ * 沿用 SearchFilterPanel 的面板骨架與 token，不寫死顏色與尺寸。
+ * 新手：直接放在工作區頂部、整個工作區一起捲動；專家：放在分頁內，條件區自己捲動、底欄固定。
+ */
+
+.pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-panel);
+}
+
+.paneBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.fieldset:disabled {
+  opacity: 0.55;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: var(--surface-muted);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.unavailable {
+  margin: 0;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--status-warning);
+  border-radius: var(--radius-md);
+  background: var(--surface-warning);
+  font-size: var(--font-size-sm);
+  color: var(--text-warning);
+}
+
+/* 一個條件一列：左標籤、右控制項。 */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.rowLabel {
+  flex: 0 0 5.2em;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rowControl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font: inherit;
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+  min-height: var(--control-height);
+}
+
+.rangeBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-left: calc(5.2em + 0.6rem);
+}
+
+.rangeInputs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.rangeInputs input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--font-size-md);
+  min-height: var(--control-height);
+}
+
+.unit {
+  font-size: var(--font-size-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-left: calc(5.2em + 0.6rem);
+}
+
+.sliders input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.switchBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.switchLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.infoBtn {
+  padding: 0 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.infoText {
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.moreBtn {
+  align-self: stretch;
+  padding: 0.4rem 0.6rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.moreBtn:hover {
+  background: var(--surface-muted);
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-danger);
+}
+
+.actionRow {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.searchBtn,
+.cancelBtn,
+.clearBtn {
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.searchBtn {
+  flex: 1;
+  border: 1px solid var(--status-danger);
+  background: var(--status-danger);
+  color: #ffffff;
+  min-height: var(--primary-control-height);
+  font-size: var(--font-size-lg);
+}
+
+.cancelBtn {
+  flex: 1;
+  border: 1px solid var(--color-danger);
+  background: var(--color-danger);
+  color: #ffffff;
+}
+
+.clearBtn {
+  border: 1px solid var(--line);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+}
+
+.clearBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.paneFooter {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.count {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.clearAllBtn {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--danger);
+  cursor: pointer;
+  min-height: var(--control-height);
+}
+
+.clearAllBtn:hover:not(:disabled) {
+  background: var(--surface-danger);
+}
+
+.clearAllBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

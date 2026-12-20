@@ -36,6 +36,9 @@
 | 探索 `explore` | `post921Only`、`hasManagementOnly` | 布林 |
 | 探索 `explore` | `newSeismic` | 布林，勾選新耐震規範世代（推估） |
 | 探索 `explore` | `categories`、`nimbyHidden` | 已知建物分類 ID、已知嫌惡設施類別名稱 |
+| 探索 `explore` | `mrt`、`bus` | 捷運、公車的距離級距 |
+| 探索 `explore` | `facilities`、`facilityDistance` | 已知找房設施 ID（公園、醫院、診所）；設施距離級距，只在有勾設施時送 |
+| 探索 `explore` | `excludeNimby`、`excludeHazard` | 布林，避開嫌惡設施、避開災害高風險區 |
 | 找房 `finder`／`quick` | `cities` | 已知縣市 ID |
 | 找房 `finder`／`quick` | `totalMax`、`unitMax` | 總價、單價上限級距 |
 | 找房 `finder`／`quick` | `ageMin`、`ageMax` | 屋齡下限、上限級距 |
@@ -44,7 +47,7 @@
 | 找房 `finder`／`quick` | `facilities` | 已知找房設施 ID |
 | 找房 `finder`／`quick` | `excludeNimby`、`excludeHazard`、`includeTempleNimby` | 布林 |
 
-- 條件已統一成同一份篩選（2b-1）：交通、設施、嫌惡、災害的修改在地圖、找房快捷、條件找房任一處進行，仍只由找房表單送出 `finder`／`quick` 事件；`explore` 事件目前不含這幾項（Worker 白名單與 schema 不變）。
+- 條件已統一成同一份篩選（2b-1、2b-2）：地圖與「篩選條件」面板的所有條件改動都由 `explore` 事件送出（含捷運、公車、設施、嫌惡、災害）；`finder` 事件只在搜尋範圍（`cities`）改變時送，`quick` 已不再送出（Worker 白名單保留，舊版前端照常收）。
 - 總價每 500 萬一格，例如 `1500-2000` 表示大於等於 1500 萬且小於 2000 萬，5000 萬以上為 `5000+`。
 - 單價每 10 萬／坪一格，例如 `50-60`，100 萬／坪以上為 `100+`。分數下限同樣每 10 分一格。
 - 距離（公尺）為 `<=300`、`<=500`、`<=800`、`<=1000` 或 `>1000`，使用第一個符合的門檻。設施與其他枚舉清單先去重並排序，再以逗號串接。

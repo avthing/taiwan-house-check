@@ -298,17 +298,17 @@ async function waitForText(text: string, timeoutMs = 10000) {
   throw new Error(`逾時等待文字：${text}；目前內容前 500 字：${host.textContent?.slice(0, 500)}`);
 }
 
-// 搜尋中會先串流部分結果（Top N 標題先出現），須等「找地點」按鈕恢復才算搜尋完成；
+// 搜尋中會先串流部分結果（Top N 標題先出現），須等「推薦前 10 名」按鈕恢復才算搜尋完成；
 // 否則 localStorage 寫入（完成時才寫）等完成態斷言會搶跑。
 async function waitForSearchButton(timeoutMs = 10000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const btn = [...host.querySelectorAll<HTMLButtonElement>('button')]
-      .find((b) => b.textContent === '找地點');
+      .find((b) => b.textContent === '推薦前 10 名（依最近一筆成交）');
     if (btn) return btn;
     await tick(2);
   }
-  throw new Error('逾時等待找地點按鈕恢復');
+  throw new Error('逾時等待推薦前 10 名按鈕恢復');
 }
 
 function latestInstance(): MockMapInstance {
@@ -331,28 +331,31 @@ function clickEl(el: Element | null | undefined) {
   return act(async () => { (el as HTMLElement).click(); });
 }
 
+// 專家預設就在「篩選條件」分頁，不需切換；保留 helper 只是讓各測試的步驟維持原樣。
 async function openFinderTab() {
-  const tab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')]
-    .find((b) => b.textContent === '條件找房');
-  await clickEl(tab);
   await tick(2);
 }
 
+/** 搜尋範圍（複選下拉）：先勾要保留的、再取消其餘的（至少要留一個縣市）。 */
 async function limitFinderCities(keepNames: string[]) {
-  const labels = [...host.querySelectorAll('section[aria-label="搜尋範圍"] label')];
-  for (const label of labels) {
-    const name = label.textContent ?? '';
-    const input = label.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    if (!input) continue;
-    const keep = keepNames.some((n) => name.includes(n));
-    if (input.checked !== keep) await clickEl(input);
+  const trigger = () => [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="true"]')]
+    .find((b) => b.getAttribute('aria-label')?.startsWith('搜尋範圍：'));
+  await clickEl(trigger());
+  const labels = () => [...host.querySelectorAll('[role="group"][aria-label="搜尋範圍"] label')];
+  const wanted = (label: Element) => keepNames.some((n) => (label.textContent ?? '').includes(n));
+  for (const wantChecked of [true, false]) {
+    for (const label of labels()) {
+      const input = label.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      if (input && wanted(label) === wantChecked && input.checked !== wantChecked) await clickEl(input);
+    }
   }
+  await clickEl(trigger());
   await tick(2);
 }
 
 async function searchFinder() {
   const btn = [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find((b) => b.textContent === '找地點');
+    .find((b) => b.textContent === '推薦前 10 名（依最近一筆成交）');
   await clickEl(btn);
 }
 
@@ -366,7 +369,7 @@ async function mountApp() {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/');
-  // 本檔測專家模式既有行為：先把模式設為專家（預設新手會把分頁收進「進階」）。
+  // 本檔測專家模式既有行為：先把模式設為專家（預設新手版型也有分頁，這裡固定用專家模式）。
   localStorage.setItem(MODE_STORAGE_KEY, 'expert');
   resetMapStore('');
   clearFinderCaches();
@@ -530,7 +533,8 @@ describe('條件找房結果持久化（重新整理後恢復）', () => {
       criteria: {
         cities: ['taipei', 'newtaipei'],
         unitPriceMax: null,
-        totalPriceMax: 3000,
+        // 存檔的條件要與目前篩選一致（預設＝不限），否則依新規則會被視為過期而清掉。
+        totalPriceMax: null,
         mrtMaxM: null,
         busMaxM: null,
         facilityDistanceM: 500,
@@ -637,7 +641,7 @@ describe('條件找房二次搜尋回饋', () => {
   }
 
   async function setTotalPriceMax(value: string) {
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="總價上限（萬）"]');
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="總價上限"]');
     expect(input, '找不到總價上限欄位').not.toBeNull();
     await act(async () => { setInputValue(input!, value); });
     await tick(2);
@@ -654,7 +658,39 @@ describe('條件找房二次搜尋回饋', () => {
     throw new Error(`逾時等待檢視面板文字：${text}`);
   }
 
-  it('二次搜尋（快取命中）顯示搜尋中狀態，搜完飛往新第 1 名並開檢視面板；第一次搜尋不自動飛往', async () => {
+  it('改條件後上一輪推薦立刻清掉（含地圖編號點），再按一次才出現；快取命中也看得到搜尋中狀態', async () => {
+    await mountApp();
+    await openFinderTab();
+    await limitFinderCities(['臺北市']);
+    await searchFinder();
+    await waitForText('Top 3 推薦地點');
+    await waitForSearchButton();
+    expect(host.querySelector('button[aria-label^="第 1 名"]')).not.toBeNull();
+    // 第一次搜尋不自動飛往。
+    expect(latestInstance().flyTo).not.toHaveBeenCalled();
+    expect(host.querySelector('aside[aria-label="檢視面板"]')?.textContent ?? '').not.toContain('測試路');
+
+    // 改條件（總價上限 2000 萬）：舊結果立刻消失，不會自己重算。
+    await setTotalPriceMax('2000');
+    expect(host.textContent).not.toContain('推薦地點');
+    expect(host.querySelector('button[aria-label^="第 1 名"]')).toBeNull();
+    expect(window.localStorage.getItem(FINDER_STATE_STORAGE_KEY)).toBeNull();
+    await tick(5);
+    expect(host.textContent).not.toContain('推薦地點');
+
+    // 自己再按一次：快取命中也看得到搜尋中狀態，結果排除總價 2400 萬的 t1。
+    await searchFinder();
+    await waitForText('取消搜尋', 5000);
+    await waitForText('Top 2 推薦地點');
+    const rank1 = host.querySelector('button[aria-label^="第 1 名"]');
+    expect(rank1?.getAttribute('aria-label')).toContain('中山區');
+    await waitForSearchButton();
+    // 重新推薦視同第一次搜尋，不自動飛往也不開檢視面板。
+    expect(latestInstance().flyTo).not.toHaveBeenCalled();
+    expect(host.querySelector('aside[aria-label="檢視面板"]')?.textContent ?? '').not.toContain('測試路');
+  });
+
+  it('搜尋範圍改變也會清掉上一輪推薦；清除全部篩選同樣清掉', async () => {
     await mountApp();
     await openFinderTab();
     await limitFinderCities(['臺北市']);
@@ -662,30 +698,22 @@ describe('條件找房二次搜尋回饋', () => {
     await waitForText('Top 3 推薦地點');
     await waitForSearchButton();
 
-    // 第一次搜尋不自動飛往（範圍鎖定：只改二次搜尋的回饋與選取）。
-    expect(latestInstance().flyTo).not.toHaveBeenCalled();
-    // 檢視面板 aside 常駐 DOM，關閉時為 _isClosed 且無建物內容。
-    expect(host.querySelector('aside[aria-label="檢視面板"]')?.textContent ?? '').not.toContain('測試路');
+    await limitFinderCities(['臺北市', '新北市']);
+    await tick(3);
+    expect(host.textContent).not.toContain('推薦地點');
 
-    // 改條件（總價上限 2000 萬，排除總價 2400 萬的第 1 名 t1），快取命中再搜。
+    await searchFinder();
+    await waitForText('Top 4 推薦地點');
+    await waitForSearchButton();
     await setTotalPriceMax('2000');
     await searchFinder();
-    // 快取命中也看得到搜尋中狀態（取消搜尋按鈕）。
-    await waitForText('取消搜尋', 5000);
-
-    await waitForText('Top 2 推薦地點');
-    const rank1 = host.querySelector('button[aria-label^="第 1 名"]');
-    expect(rank1?.getAttribute('aria-label')).toContain('中山區');
-    // 等搜尋真正完成（找地點按鈕恢復），再驗自動飛往與檢視面板。
+    await waitForText('推薦地點');
     await waitForSearchButton();
-    expect(latestInstance().flyTo).toHaveBeenCalledWith(
-      expect.objectContaining({ center: [121.52, 25.06] }),
-    );
-    // 飛往新的第 1 名並開啟檢視面板。
-    await waitForInspectorText('中山區測試路3號');
-    const inspector = host.querySelector('aside[aria-label="檢視面板"]');
-    expect(inspector, '檢視面板應開啟').not.toBeNull();
-    expect(inspector?.textContent).toContain('中山區測試路3號');
+    const clearAll = [...host.querySelectorAll('button')].find((b) => b.textContent === '清除全部篩選');
+    expect(clearAll, '找不到清除全部篩選').toBeDefined();
+    await clickEl(clearAll);
+    await tick(3);
+    expect(host.textContent).not.toContain('推薦地點');
   });
 
   it('二次搜尋空結果不亂飛、不開檢視面板', async () => {

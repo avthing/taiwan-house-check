@@ -25,6 +25,8 @@ describe('POST /api/e', () => {
     { id, name: 'filter_apply', props: { surface: 'explore', priceBasis: 'unit', priceMin: '1500-2000' } },
     { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', address: '某個地址' } },
     { id, name: 'filter_apply', props: { surface: 'explore', ageMin: '<=5', post921: true } },
+    { id, name: 'filter_apply', props: { surface: 'explore', mrt: '432' } },
+    { id, name: 'filter_apply', props: { surface: 'explore', facilities: 'park,zoo' } },
     { id, name: 'filter_apply', props: { surface: 'finder', ageMax: '12' } },
     { id, name: 'filter_apply', props: { surface: 'quick', newSeismic: 'true' } },
     { id, name: 'filter_apply', props: { surface: 'finder', facilities: 'school,park' } },
@@ -169,6 +171,19 @@ describe('POST /api/e', () => {
     expect(doubles).toHaveLength(10);
     expect(doubles[4]).toBe(double5);
     expect(doubles[9]).toBe(double10);
+  });
+
+  it('探索事件的環境條件寫入與找房相同的位置', async () => {
+    const writeDataPoint = vi.fn();
+    const response = await post({ id, name: 'filter_apply', props: {
+      surface: 'explore', mrt: '<=300', bus: '<=300', facilityDistance: '<=800', facilities: 'clinic,park',
+      excludeNimby: true, excludeHazard: false,
+    } }, { EVENTS: { writeDataPoint } });
+    expect(response.status).toBe(204);
+    const [{ blobs, doubles }] = writeDataPoint.mock.calls[0];
+    expect(blobs.slice(10)).toEqual(['explore', '', '', '', '', '<=300', '<=300', '<=800', 'clinic,park', '{}']);
+    expect(doubles[6]).toBe(1);
+    expect(doubles[7]).toBe(0);
   });
 
   it('沒有 binding 時仍成功回傳 204', async () => {

@@ -16,10 +16,8 @@ import type { BuildingPointFeature } from '../src/buildingPointsTypes';
 import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
 import { DISTRICT_CARD_MAX_ZOOM } from '../src/districtCardConfig';
 import type { DistrictCardData } from '../src/districtCardConfig';
-import { PriceFilterControls } from '../src/PriceFilterControls';
 import { applyBuildingFilters, recomputeFilteredDistrictCards } from '../src/buildingFilters';
 import { createDefaultPriceFilter, validatePriceRange } from '../src/priceFilter';
-import { toPriceFilterView } from '../src/priceFilterView';
 import {
   createDefaultSearchFilter,
   loadSearchFilterFromStorage,
@@ -269,34 +267,6 @@ describe('4d UI 互動（篩選控制、浮動標籤列與明細表淡化）', (
     host.remove();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  it('PriceFilterControls：雙滑桿具無障礙屬性、快速按鈕、房屋類型勾選與重設皆正常運作', async () => {
-    const onChange = vi.fn();
-    await act(async () => {
-      root.render(
-        <PriceFilterControls
-          filter={toPriceFilterView(createDefaultSearchFilter())}
-          categoryCounts={{ highrise: 2500, midrise: 1800, apartment: 2100, townhouse: 150, other: 0 }}
-          onChange={onChange}
-        />,
-      );
-    });
-
-    const sliders = host.querySelectorAll<HTMLInputElement>('input[role="slider"]');
-    expect(sliders).toHaveLength(2);
-    expect(sliders[0].getAttribute('aria-valuemin')).toBe('0');
-    expect(sliders[0].getAttribute('aria-valuemax')).toBe('10000');
-
-    // 點「2,000–3,000 萬」快速選項（Phase 4：改 CSS Module 後以文字查詢，不再依賴全域 class）
-    const presetBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button'))
-      .find((b) => b.textContent === '2,000–3,000 萬')!;
-    await act(async () => { presetBtn.click(); });
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
-      basis: 'total',
-      minPrice: 2000,
-      maxPrice: 3000,
-    }));
   });
 
   it('ActiveFilterBar：顯示條件標籤與符合筆數，0 符合顯示放寬提示，可點擊清除全部', async () => {
