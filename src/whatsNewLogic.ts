@@ -1,5 +1,8 @@
 import type { WhatsNewEntry } from './whatsNew';
 
+/** 更新彈窗上線前的最後一版：已使用過本站、但沒有「上次看過的版本」的老訪客，以它為起點。 */
+export const PRE_POPUP_VERSION = '0.8.2';
+
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export function compareVersions(a: string, b: string): number {

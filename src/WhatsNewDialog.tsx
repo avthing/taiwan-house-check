@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useConsent } from './consent/consent';
+import { CONSENT_KEY, useConsent } from './consent/consent';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import { WHATS_NEW, type WhatsNewEntry } from './whatsNew';
-import { compareVersions, pickUnseen } from './whatsNewLogic';
+import { PRE_POPUP_VERSION, compareVersions, pickUnseen } from './whatsNewLogic';
 import styles from './WhatsNewDialog.module.css';
 
 const seenKey = 'taiwan-house-check.whats-new-seen';
@@ -16,10 +16,15 @@ export function WhatsNewDialog() {
 
   useEffect(() => {
     try {
-      const lastSeen = localStorage.getItem(seenKey);
+      let lastSeen = localStorage.getItem(seenKey);
       if (lastSeen === null || Number.isNaN(compareVersions(currentVersion, lastSeen))) {
-        localStorage.setItem(seenKey, currentVersion);
-        return;
+        // 已回答過匿名統計的是老訪客（彈窗上線前就來過）：從上線前的版本算起，讓他們看得到第一次更新。
+        // 只看同意紀錄，因為新訪客在第一次載入時其他設定可能已被寫入。
+        if (localStorage.getItem(CONSENT_KEY) === null) {
+          localStorage.setItem(seenKey, currentVersion);
+          return;
+        }
+        lastSeen = PRE_POPUP_VERSION;
       }
       if (consent === null) return;
       const entries = pickUnseen(WHATS_NEW, lastSeen);
