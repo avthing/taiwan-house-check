@@ -21,6 +21,7 @@ import type { NimbyDisplayFilterState } from '../nimbyDisplayFilter';
 import { createDefaultSearchFilter, mergeLegacyPriceFilter, validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
 import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
+import { DEFAULT_FACILITY_DISTANCE_M, EMBEDDED_FACILITY_IDS } from '../livabilityConditions';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
 import { COMPARISON_SLOTS, comparisonSlotFor, encodeComparisonCoordinates, isWithinCityBounds } from '../placeComparison';
 import type { ComparisonPlaces } from '../placeComparison';
@@ -201,6 +202,14 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   if (sf.ageMax != null) push('sfAgeMax', String(sf.ageMax));
   if (sf.ageRangeCustom) push('sfAgeCustom', '1');
   if (sf.newSeismic) push('sfSeis', '1');
+  if (sf.mrtMaxM !== null) push('sfMrt', String(sf.mrtMaxM));
+  if (sf.busMaxM !== null) push('sfBus', String(sf.busMaxM));
+  if (sf.facilities.length > 0) {
+    push('sfFac', sf.facilities.join(','));
+    if (sf.facilityDistanceM !== DEFAULT_FACILITY_DISTANCE_M) push('sfFacDist', String(sf.facilityDistanceM));
+  }
+  if (sf.excludeNimby) push('sfNimby', '1');
+  if (sf.excludeHazard) push('sfHaz', '1');
 
   // 嫌惡顯示：只在與預設（只看計分項目）不同時編碼；hidden 為空（全部顯示）
   // 時編為空值 nimby=，解碼端視為明確的「全部顯示」，避免分享連結退回預設。
@@ -303,6 +312,12 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
     return list.length > 0 ? [...new Set(list)] : [...ALL_BUILDING_CATEGORIES];
   };
 
+  const parseFacilities = (raw: string | null) => {
+    if (raw === null) return [];
+    const wanted = new Set(raw.split(',').map((s) => s.trim()));
+    return EMBEDDED_FACILITY_IDS.filter((id) => wanted.has(id));
+  };
+
   // 舊分享連結的獨立金額篩選（pf*）：非法整組丟棄；合法者之後併入同一份 searchFilter。
   let legacyPrice: PriceFilterState | null = null;
   const hasPf = params.has('pfBasis') || params.has('pfMin') || params.has('pfMax') || params.has('pfCats');
@@ -325,7 +340,9 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   let searchFilter: BuildingSearchFilterState | null = null;
   const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
     || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt')
-    || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis');
+    || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis')
+    || params.has('sfMrt') || params.has('sfBus') || params.has('sfFac') || params.has('sfFacDist')
+    || params.has('sfNimby') || params.has('sfHaz');
   if (hasSf) {
     const { values: sfNums, invalid: sfInvalid } = parseGroupNumbers(
       params,
@@ -334,7 +351,10 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
       100000,
     );
     const { values: sfScore, invalid: sfScoreInvalid } = parseGroupNumbers(params, ['sfScore'], 0, 100);
-    if (sfInvalid || sfScoreInvalid) {
+    // 距離參數需大於 0（0 公尺沒有意義）；上限 100 公里已足夠涵蓋任何合理輸入。
+    const { values: sfDist, invalid: sfDistInvalid } = parseGroupNumbers(params, ['sfMrt', 'sfBus', 'sfFacDist'], 0, 100000);
+    const distanceZero = ['sfMrt', 'sfBus', 'sfFacDist'].some((key) => sfDist[key] === 0);
+    if (sfInvalid || sfScoreInvalid || sfDistInvalid || distanceZero) {
       // 數字非法：整組 sf 丟棄。
     } else {
       const filter: BuildingSearchFilterState = {
@@ -352,6 +372,12 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
         newSeismic: params.get('sfSeis') === '1',
         hasManagementOnly: params.get('sfMgmt') === '1',
         categories: [...ALL_BUILDING_CATEGORIES],
+        mrtMaxM: sfDist.sfMrt,
+        busMaxM: sfDist.sfBus,
+        facilities: parseFacilities(params.get('sfFac')),
+        facilityDistanceM: sfDist.sfFacDist ?? DEFAULT_FACILITY_DISTANCE_M,
+        excludeNimby: params.get('sfNimby') === '1',
+        excludeHazard: params.get('sfHaz') === '1',
       };
       if (validateSearchFilter(filter) === null) searchFilter = filter;
     }

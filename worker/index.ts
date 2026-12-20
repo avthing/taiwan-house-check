@@ -51,6 +51,7 @@ export const MAP_URL_PARAMS: readonly string[] = [
   'sfCats',
   'sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfScore', 'sf921', 'sfMgmt',
   'sfAgeMin', 'sfAgeMax', 'sfAgeCustom', 'sfSeis',
+  'sfMrt', 'sfBus', 'sfFac', 'sfFacDist', 'sfNimby', 'sfHaz',
   'cmpA', 'cmpB',
   'nimby', 'temple', 'national',
 ];

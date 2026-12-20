@@ -13,6 +13,7 @@ import type {
 import type { FinderLoadProgress, FinderSearchOutcome } from './conditionFinderData';
 import { FinderLoadingVisual, FinderResultList, FinderResultRow } from './motion/FinderMotion';
 import { BuildingAgeControls } from './FinderQuick';
+import { isEmbeddedFacilityId } from './livabilityConditions';
 import { formatBuildingAge, formatUnknownAgeNotice } from './buildingAgeFilter';
 
 export type FinderStatus = 'idle' | 'loading' | 'done' | 'error';
@@ -229,7 +230,7 @@ export function ConditionFinderPanel({
               </span>
             </label>
             <div className={styles.facilityGrid}>
-              {FINDER_FACILITY_LIST.map((facility) => (
+              {FINDER_FACILITY_LIST.filter((facility) => isEmbeddedFacilityId(facility.id)).map((facility) => (
                 <label key={facility.id} className={styles.checkRow}>
                   <input
                     type="checkbox"

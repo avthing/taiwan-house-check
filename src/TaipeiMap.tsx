@@ -114,9 +114,9 @@ import {
 import { ConditionFinderPanel } from './ConditionFinderPanel';
 import type { FinderStatus } from './ConditionFinderPanel';
 import { FinderQuick } from './FinderQuick';
+import { applyFinderCriteriaToSearchFilter, finderCriteriaFromSearchFilter } from './finderFilterBridge';
 import { VerdictCard } from './VerdictCard';
 import { loadNoviceAdvancedOpen, saveNoviceAdvancedOpen } from './noviceAdvanced';
-import { createDefaultFinderCriteria } from './conditionFinder';
 import type { FinderCriteria, FinderResultItem } from './conditionFinder';
 import {
   clearSavedFinderState,
@@ -259,12 +259,16 @@ export function TaipeiMap() {
    * Barry 實測回報重新整理後搜尋結果消失）；形狀不符的存檔視為無存檔。
    */
   const [savedFinderState] = useState<FinderPersistedState | null>(readSavedFinderState);
-  const [finderCriteria, setFinderCriteria] = useState<FinderCriteria>(
-    () =>
-      savedFinderState?.criteria ?? {
-        ...createDefaultFinderCriteria(),
-        cities: CITY_CONFIGS.map((c) => c.id),
-      },
+  /**
+   * 搜尋範圍（只影響「找地點」的推薦，不影響地圖顯示）。其餘條件與地圖即時篩選共用同一份
+   * searchFilter（2b-1），這裡只記縣市；預設搜全部九市（基隆無逐棟資料，引擎會跳過並提示）。
+   */
+  const [finderCities, setFinderCities] = useState<string[]>(
+    () => savedFinderState?.criteria.cities ?? CITY_CONFIGS.map((c) => c.id),
+  );
+  /** 產生目前結果的那組條件（存檔用；之後調整篩選不會讓存檔的條件與結果脫節）。 */
+  const [finderSearchedCriteria, setFinderSearchedCriteria] = useState<FinderCriteria | null>(
+    () => savedFinderState?.criteria ?? null,
   );
   const [finderStatus, setFinderStatus] = useState<FinderStatus>(
     () => (savedFinderState ? 'done' : 'idle'),
@@ -278,14 +282,6 @@ export function TaipeiMap() {
   );
   const [finderError, setFinderError] = useState<string | null>(null);
   const [finderSelectedRank, setFinderSelectedRank] = useState<number | null>(null);
-  /** 條件找房結果存 localStorage：搜尋完成即存、清除或失敗即刪，重新整理後恢復。 */
-  useEffect(() => {
-    if (finderStatus === 'done' && finderOutcome) {
-      saveFinderState({ criteria: finderCriteria, outcome: finderOutcome });
-    } else if (finderStatus === 'idle' || finderStatus === 'error') {
-      clearSavedFinderState();
-    }
-  }, [finderStatus, finderCriteria, finderOutcome]);
   /** 圖層狀態（Phase 3：改由 store 持有，見 src/store/mapStore.ts）。 */
   const enabledLayerIds = useMapStore((s) => s.enabledLayerIds);
   const showPriceFill = useMapStore((s) => s.showPriceFill);
@@ -343,6 +339,19 @@ export function TaipeiMap() {
   const scoreModeEnabled = enabledLayerIds.has('district-score');
   // 評分偏好：寺廟／宮廟是否列入嫌惡計分（設定頁開關，Phase 3 改由 store 持有；預設不列入）
   const includeTempleNimby = useMapStore((s) => s.includeTempleNimby);
+  /** 條件找房的條件：由統一篩選導出（同一份條件，不再另存一份表單狀態）。 */
+  const finderCriteria = useMemo(
+    () => finderCriteriaFromSearchFilter(searchFilter, finderCities, includeTempleNimby),
+    [searchFilter, finderCities, includeTempleNimby],
+  );
+  /** 條件找房結果存 localStorage：搜尋完成即存、清除或失敗即刪，重新整理後恢復。 */
+  useEffect(() => {
+    if (finderStatus === 'done' && finderOutcome) {
+      saveFinderState({ criteria: finderSearchedCriteria ?? finderCriteria, outcome: finderOutcome });
+    } else if (finderStatus === 'idle' || finderStatus === 'error') {
+      clearSavedFinderState();
+    }
+  }, [finderStatus, finderSearchedCriteria, finderCriteria, finderOutcome]);
   const showNationalScore = useMapStore((s) => s.showNationalScore);
   // 評分偏好：四面向權重（設定頁滑桿，2026-12-10 自檢視面板移入；預設 30／25／15／10）
   const livabilityWeights = useMapStore((s) => s.livabilityWeights);
@@ -634,7 +643,8 @@ export function TaipeiMap() {
     finderAbortRef.current = controller;
     // 二次搜尋（已有上一輪結果）才自動飛往新第 1 名；第一次搜尋維持現況（不自動飛往）。
     const wasResearch = finderResults.length > 0;
-    setFinderCriteria(criteria);
+    setFinderCities(criteria.cities);
+    setFinderSearchedCriteria(criteria);
     setFinderStatus('loading');
     setFinderError(null);
     setFinderOutcome(null);
@@ -821,6 +831,12 @@ export function TaipeiMap() {
   /** 圖層面板的金額範圍與房屋類型元件（單一金額基準檢視）讀寫同一份篩選狀態。 */
   function handlePriceFilterViewChange(next: PriceFilterState) {
     handleSearchFilterChange(applyPriceFilterView(mapStore.getState().searchFilter, next));
+  }
+
+  /** 條件找房表單的修改：條件寫進統一篩選（地圖即時套用），縣市留在搜尋範圍。 */
+  function handleFinderCriteriaChange(next: FinderCriteria) {
+    setFinderCities(next.cities);
+    handleSearchFilterChange(applyFinderCriteriaToSearchFilter(mapStore.getState().searchFilter, next));
   }
 
   /** 「清除全部篩選」：全部棟層級條件回到預設。 */
@@ -2135,7 +2151,7 @@ export function TaipeiMap() {
                 criteria={finderCriteria}
                 onCriteriaChange={(next) => {
                   recordFinderFilters('quick', next, finderCriteria);
-                  setFinderCriteria(next);
+                  handleFinderCriteriaChange(next);
                 }}
                 status={finderStatus}
                 progress={finderProgress}
@@ -2216,7 +2232,7 @@ export function TaipeiMap() {
               criteria={finderCriteria}
               onCriteriaChange={(next) => {
                 recordFinderFilters('finder', next, finderCriteria);
-                setFinderCriteria(next);
+                handleFinderCriteriaChange(next);
               }}
               status={finderStatus}
               progress={finderProgress}
