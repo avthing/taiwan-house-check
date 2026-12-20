@@ -7,6 +7,15 @@ export type WhatsNewEntry = {
 // 最新版本放最上面，只列使用者看得到的變化。
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '0.9.0',
+    date: '2026-12-20',
+    items: [
+      '左側的找房工具合併成一個「篩選條件」面板，改了條件地圖立刻跟著變，不用再按「找地點」。',
+      '新增「權狀坪數」篩選，可以快選常見坪數，或自己設定範圍。',
+      '點地圖上的建物，可以從成交明細直接開 Google 街景。',
+    ],
+  },
+  {
     version: '0.8.0',
     date: '2026-12-18',
     items: [
