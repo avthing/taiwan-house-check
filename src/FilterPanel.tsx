@@ -88,6 +88,31 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
+/** 區塊標題＋「ⓘ」：說明文字預設收起，有人點開才出現（Esc 先關說明）。 */
+function SectionTitle({ title, info }: { title: string; info: string }) {
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
+  useEscapeLayer(escapePriority.popover, infoOpen, () => setInfoOpen(false));
+  return (
+    <>
+      <div className={styles.titleRow}>
+        <h3 className={styles.sectionTitle}>{title}</h3>
+        <button
+          type="button"
+          className={styles.infoBtn}
+          aria-label={`說明：${title}`}
+          aria-expanded={infoOpen}
+          aria-controls={infoOpen ? infoId : undefined}
+          onClick={() => setInfoOpen((v) => !v)}
+        >
+          ⓘ
+        </button>
+      </div>
+      {infoOpen && <p id={infoId} className={styles.infoText}>{info}</p>}
+    </>
+  );
+}
+
 function Switch({ label, checked, onChange, info, disabled }: {
   label: string;
   checked: boolean;
@@ -469,7 +494,7 @@ export function FilterPanel({
         {validationError && <p className={styles.error} role="alert">{validationError}</p>}
 
         <section className={styles.section} aria-label="推薦前 10 名">
-          <h3 className={styles.sectionTitle}>推薦前 10 名</h3>
+          <SectionTitle title="推薦前 10 名" info="依上面的條件找出可買的「地點」，價格依最近一筆成交；再拿座標去 591 找房源。推薦的建物只是定位用的錨點，非待售物件。" />
           <Row label="搜尋範圍">
             <MultiSelect
               label="搜尋範圍"
@@ -480,7 +505,6 @@ export function FilterPanel({
               disabled={loading}
             />
           </Row>
-          <p className={styles.hint}>依上面的條件找出可買的「地點」，價格依最近一筆成交；再拿座標去 591 找房源。推薦的建物只是定位用的錨點，非待售物件。</p>
           {formError && <p className={styles.error} role="alert">{formError}</p>}
           {error && <p className={styles.error} role="alert">{error}</p>}
           <div className={styles.actionRow}>

@@ -269,6 +269,19 @@ describe('搜尋範圍與推薦前 10 名', () => {
     expect(vi.mocked(props.onFinderCitiesChange).mock.calls[0][0]).toEqual(['taipei', 'newtaipei']);
   });
 
+  it('推薦的說明收在標題旁的 ⓘ：預設不顯示，點開才出現，Esc 先關說明', () => {
+    render();
+    expect(host.textContent).not.toContain('非待售物件');
+    const info = host.querySelector<HTMLButtonElement>('button[aria-label="說明：推薦前 10 名"]')!;
+    expect(info.getAttribute('aria-expanded')).toBe('false');
+    click(info);
+    expect(info.getAttribute('aria-expanded')).toBe('true');
+    expect(host.textContent).toContain('推薦的建物只是定位用的錨點，非待售物件');
+    expect(host.textContent).toContain('價格依最近一筆成交');
+    escape();
+    expect(host.textContent).not.toContain('非待售物件');
+  });
+
   it('Esc 先關下拉，不連帶關掉其他東西；點外面也會關', () => {
     render();
     const trigger = host.querySelector<HTMLButtonElement>('button[aria-label^="搜尋範圍："]')!;
