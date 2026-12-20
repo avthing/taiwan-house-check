@@ -7,6 +7,8 @@ import styles from './WhatsNewDialog.module.css';
 
 const seenKey = 'taiwan-house-check.whats-new-seen';
 const currentVersion = WHATS_NEW[0].version;
+/** 只連 main：那裡才是已發布的內容，develop 的「未發布」不給使用者看。 */
+const DEV_CHANGELOG_URL = 'https://github.com/avthing/taiwan-house-check/blob/main/CHANGELOG.md';
 
 export function WhatsNewDialog() {
   const consent = useConsent();
@@ -110,6 +112,11 @@ function UpdateDialog({ unseen, onClose }: { unseen?: WhatsNewEntry[]; onClose: 
             }}>
               看全部更新紀錄
             </button>
+          )}
+          {!preview && (
+            <a className={styles.devLink} href={DEV_CHANGELOG_URL} target="_blank" rel="noreferrer noopener">
+              開發者版完整紀錄（GitHub）
+            </a>
           )}
           <button type="button" className={styles.done} ref={done} onClick={onClose}>知道了</button>
         </footer>

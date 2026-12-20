@@ -111,6 +111,17 @@
   background: var(--surface-selected);
 }
 
+.devLink {
+  margin-inline-end: auto;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  text-decoration: underline;
+}
+
+.devLink:hover {
+  color: var(--accent);
+}
+
 .done {
   min-height: var(--primary-control-height);
   padding-inline: var(--space-6);

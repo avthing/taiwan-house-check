@@ -78,8 +78,13 @@ it('落後一版只顯示該版，可原地展開全部，按「知道了」才�
   expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('網站更新了');
   expectEntries(WHATS_NEW.slice(0, 1));
   expect(document.activeElement).toBe(button('知道了'));
+  expect(host.querySelector('a[href*="CHANGELOG"]')).toBeNull();
   act(() => button('看全部更新紀錄').click());
   expectEntries(WHATS_NEW);
+  const dev = host.querySelector<HTMLAnchorElement>('a[href*="CHANGELOG"]')!;
+  expect(dev.href).toBe('https://github.com/avthing/taiwan-house-check/blob/main/CHANGELOG.md');
+  expect(dev.target).toBe('_blank');
+  expect(dev.rel).toBe('noreferrer noopener');
   expect(localStorage.getItem(seenKey)).toBe(previous);
   act(() => button('知道了').click());
   expect(host.querySelector('dialog')).toBeNull();
