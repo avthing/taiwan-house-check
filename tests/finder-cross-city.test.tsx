@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Map, NavigationControl, Popup, addProtocol, removeProtocol } from 'maplibre-gl';
 import { TaipeiMap } from '../src/TaipeiMap';
 import { LAYER_GROUP_COLLAPSED_STORAGE_KEY } from '../src/layerGroupCollapsed';
-import { FINDER_STATE_STORAGE_KEY, clearFinderCaches } from '../src/conditionFinderData';
+import { FINDER_STATE_STORAGE_KEY, clearFinderCaches, readSavedFinderState } from '../src/conditionFinderData';
 import { resetMapStore } from '../src/store/mapStore';
 import { MODE_STORAGE_KEY } from '../src/modePreference';
 import type { LivabilityMeasurements } from '../src/livabilityScore';
@@ -138,6 +138,11 @@ function makeFeature(
   score: number,
   mrtDistanceM: number | null = (score >= 90 ? 50 : score >= 80 ? 200 : score >= 75 ? 500 : 1200),
 ) {
+  const transaction = {
+    floor: '5樓', totalFloors: 12, buildingType: '住宅大樓', buildingCategory: 'highrise',
+    hasElevator: true, builtYearMonth: '11001', ageYears: 5, hasParking: false, parkingType: null,
+    special: false, unitPriceWan: unitPrice, totalPriceWan: unitPrice * 30,
+  };
   return {
     type: 'Feature',
     properties: {
@@ -166,7 +171,10 @@ function makeFeature(
         }),
         weights: { transit: 30, living: 25, medical: 15, park: 10 },
       },
-      transactions: [],
+      transactions: [
+        { ...transaction, date: '2026-01-19', areaPing: id === 't3' ? 25 : 35 },
+        { ...transaction, date: '2025-12-01', areaPing: 24 },
+      ],
     },
     geometry: { type: 'Point', coordinates: [lng, lat] },
   };
@@ -565,6 +573,16 @@ describe('條件找房結果持久化（重新整理後恢復）', () => {
     await mountApp();
   }
 
+  it('舊推薦快取可缺少坪數，但不接受非數字的坪數', () => {
+    seedSavedState();
+    const saved = readSavedFinderState();
+    expect(saved?.outcome.results).toHaveLength(2);
+    expect(saved?.outcome.results[0].building.areaPing).toBeUndefined();
+    Object.assign(saved!.outcome.results[0].building, { areaPing: '25' });
+    window.localStorage.setItem(FINDER_STATE_STORAGE_KEY, JSON.stringify(saved));
+    expect(readSavedFinderState()).toBeNull();
+  });
+
   it('重新整理後：預先存好的結果直接顯示，不用重新搜尋', async () => {
     seedSavedState();
     await mountApp();
@@ -657,6 +675,23 @@ describe('條件找房二次搜尋回饋', () => {
     }
     throw new Error(`逾時等待檢視面板文字：${text}`);
   }
+
+  it('只推薦最近成交符合坪數的棟，改坪數後立刻清除結果和快取', async () => {
+    await mountApp();
+    await openFinderTab();
+    await limitFinderCities(['臺北市']);
+    const max = host.querySelector<HTMLInputElement>('input[aria-label="權狀坪數上限"]')!;
+    await act(async () => { setInputValue(max, '30'); });
+    await searchFinder();
+    await waitForText('Top 1 推薦地點');
+    await waitForSearchButton();
+    expect(readSavedFinderState()?.outcome.results.map((r) => r.building.id)).toEqual(['t3']);
+    expect(host.querySelector('button[aria-label^="第 1 名"]')?.getAttribute('aria-label')).toContain('中山區');
+    await act(async () => { setInputValue(max, '40'); });
+    expect(host.textContent).not.toContain('推薦地點');
+    expect(host.querySelector('button[aria-label^="第 1 名"]')).toBeNull();
+    expect(window.localStorage.getItem(FINDER_STATE_STORAGE_KEY)).toBeNull();
+  });
 
   it('改條件後上一輪推薦立刻清掉（含地圖編號點），再按一次才出現；快取命中也看得到搜尋中狀態', async () => {
     await mountApp();

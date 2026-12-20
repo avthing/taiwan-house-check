@@ -4,7 +4,7 @@ import { BUILDING_CATEGORY_LIST } from '../src/buildingPointsTypes';
 import { CITY_CONFIGS } from '../src/cityConfig';
 import { FINDER_FACILITY_LIST } from '../src/conditionFinder';
 import { NIMBY_SUBCATEGORIES } from '../src/nimbyDisplayFilter';
-import { AGE_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
+import { AGE_BANDS, AREA_BANDS, DISTANCE_BANDS, SCORE_BANDS, TOTAL_PRICE_BANDS, UNIT_PRICE_BANDS, sortedList } from '../src/analytics/bands';
 import { DISTRICTS_BY_CITY } from '../src/analytics/districts';
 import { VISITOR_ID_PATTERN } from '../src/analytics/events';
 import { COMPARISON_SOURCES } from '../src/placeComparison';
@@ -40,6 +40,8 @@ const explore = z.strictObject({
   totalMax: z.enum(TOTAL_PRICE_BANDS).optional(),
   unitMin: z.enum(UNIT_PRICE_BANDS).optional(),
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
+  areaMin: z.enum(AREA_BANDS).optional(),
+  areaMax: z.enum(AREA_BANDS).optional(),
   score: z.enum(SCORE_BANDS).optional(),
   ageMin: z.enum(AGE_BANDS).optional(),
   ageMax: z.enum(AGE_BANDS).optional(),
@@ -165,6 +167,8 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
         cities: finder?.cities,
         ageMin: explore?.ageMin ?? finder?.ageMin,
         ageMax: explore?.ageMax ?? finder?.ageMax,
+        areaMin: explore?.areaMin,
+        areaMax: explore?.areaMax,
       }) : '',
     ],
     doubles: [

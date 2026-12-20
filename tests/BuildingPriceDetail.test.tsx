@@ -6,6 +6,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBuildingMarkerElement, updateBuildingMarkerLabel } from '../src/BuildingMarker';
 import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
+import { createDefaultSearchFilter } from '../src/searchFilter';
 import {
   BUILDING_CATEGORY_LIST,
   BUILDING_PRICE_TIERS,
@@ -115,6 +116,19 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
+  });
+
+  it('權狀坪數只淡化不在範圍的交易列', () => {
+    const building = sampleBuilding();
+    building.transactions[0].areaPing = 40;
+    const searchFilter = { ...createDefaultSearchFilter(), areaMax: 30 };
+    act(() => root.render(<BuildingPriceDetail building={building} period="測試" onClose={vi.fn()} searchFilter={searchFilter} />));
+    const rows = [...host.querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(3);
+    const faded = rows.filter((row) => row.textContent?.includes('不在篩選範圍'));
+    expect(faded).toHaveLength(1);
+    expect(faded[0].textContent).toContain('40.0 坪');
+    expect(faded[0].className).toContain('isFilteredOut');
   });
 
   it('BuildingPriceDetail：顯示完整明細表格、特殊交易標示、表尾非特殊均價，並支援 Esc 與關閉按鈕', async () => {

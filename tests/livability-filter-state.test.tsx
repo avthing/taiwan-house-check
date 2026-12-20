@@ -37,6 +37,39 @@ function shareState(searchFilter = createDefaultSearchFilter()): UrlShareState {
 }
 const DEFAULTS = { defaultOpacities: {}, defaultScenarios: {} };
 
+describe('權狀坪數的狀態與網址', () => {
+  it('上下限顛倒、負數或非有限數字會標明權狀坪數', () => {
+    for (const bounds of [{ areaMin: 30, areaMax: 20 }, { areaMin: -1 }, { areaMax: NaN }]) {
+      expect(validateSearchFilter({ ...createDefaultSearchFilter(), ...bounds })).toContain('權狀坪數');
+    }
+  });
+
+  it('舊存檔預設不限，保留合法坪數，捨棄非數字', () => {
+    const load = (data: object) => loadSearchFilterFromStorage({
+      getItem: (key) => key === SEARCH_FILTER_STORAGE_KEY ? JSON.stringify(data) : null,
+    });
+    expect(load({ unitMax: 75 })).toMatchObject({ areaMin: null, areaMax: null, unitMax: 75 });
+    expect(load({ areaMin: 20.5, areaMax: 35 })).toMatchObject({ areaMin: 20.5, areaMax: 35 });
+    expect(load({ areaMin: '25', areaMax: 35 })).toMatchObject({ areaMin: null, areaMax: 35 });
+  });
+
+  it('只有坪數也能編解碼，空白端點不輸出，非法值比照單價整組丟棄', () => {
+    const filter = { ...createDefaultSearchFilter(), areaMin: 20.5, areaMax: 30 };
+    const encoded = encodeUrlState(shareState(filter), DEFAULTS);
+    expect(encoded).toContain('sfAreaMin=20.5');
+    expect(encoded).toContain('sfAreaMax=30');
+    expect(decodeUrlSearch('?' + encoded).searchFilter).toEqual(filter);
+    expect(encodeUrlState(shareState({ ...filter, areaMin: null }), DEFAULTS)).not.toContain('sfAreaMin');
+    expect(decodeUrlSearch('?sfAreaMin=25').searchFilter?.areaMin).toBe(25);
+    expect(decodeUrlSearch('?sfAreaMax=30').searchFilter?.areaMax).toBe(30);
+    for (const key of ['sfAreaMin', 'sfAreaMax', 'sfUnitMin']) {
+      for (const bad of ['abc', '-1']) {
+        expect(decodeUrlSearch(`?sfTotalMax=3000&${key}=${bad}`).searchFilter).toBeUndefined();
+      }
+    }
+  });
+});
+
 describe('環境條件的網址', () => {
   it('預設不輸出任何環境參數', () => {
     expect(encodeUrlState(shareState(), DEFAULTS)).toBe('');
@@ -134,6 +167,7 @@ describe('ActiveFilterBar 環境條件標籤', () => {
   let host: HTMLDivElement;
   let root: Root;
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -141,6 +175,7 @@ describe('ActiveFilterBar 環境條件標籤', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    vi.unstubAllGlobals();
   });
 
   const full: BuildingSearchFilterState = {
@@ -159,6 +194,16 @@ describe('ActiveFilterBar 環境條件標籤', () => {
   }
   const chipButton = (label: string) =>
     host.querySelector<HTMLButtonElement>(`button[aria-label="移除篩選：${label}"]`)!;
+
+  it.each([[20, 30, '20–30'], [null, 20, '≤20'], [60, null, '≥60']] as const)(
+    '權狀標籤 %s 至 %s 只清除坪數', async (areaMin, areaMax, label) => {
+      const onChange = await render({ ...full, areaMin, areaMax });
+      const button = chipButton(`權狀 ${label} 坪`);
+      expect(button.textContent).toContain(`權狀 ${label} 坪`);
+      act(() => button.click());
+      expect(onChange).toHaveBeenCalledWith(full);
+    },
+  );
 
   it('每個條件一枚標籤', async () => {
     await render();

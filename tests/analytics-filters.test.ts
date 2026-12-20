@@ -3,7 +3,7 @@ import { CITY_CONFIGS } from '../src/cityConfig';
 import { createDefaultFinderCriteria } from '../src/conditionFinder';
 import { createDefaultNimbyDisplayFilter } from '../src/nimbyDisplayFilter';
 import { createDefaultSearchFilter } from '../src/searchFilter';
-import { ageBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
+import { ageBand, areaBand, distanceBand, scoreBand, sortedList, totalPriceBand, unitPriceBand } from '../src/analytics/bands';
 import { createFilterReporter, exploreFilterKey, finderFilterKey, serializeExploreFilters, serializeFinderFilters } from '../src/analytics/filters';
 
 const defaultExplore = () => ({
@@ -18,6 +18,11 @@ const defaultFinder = () => ({
 afterEach(() => vi.useRealTimers());
 
 describe('篩選分級', () => {
+  it.each([[0, '<=20'], [20, '<=20'], [20.01, '<=30'], [30, '<=30'], [40, '<=40'], [60, '<=60'],
+    [80, '<=80'], [80.01, '>80'], [-1, undefined], [NaN, undefined], [null, undefined]] as const)(
+    '權狀坪數 %s → %s', (input, expected) => expect(areaBand(input)).toBe(expected),
+  );
+
   it.each([[0, '0-500'], [499, '0-500'], [500, '500-1000'], [1523, '1500-2000'],
     [4999, '4500-5000'], [5000, '5000+'], [9900, '5000+'], [null, undefined],
     [-1, undefined], [Infinity, undefined]] as const)('總價 %s → %s', (input, expected) => {
@@ -50,6 +55,22 @@ describe('只序列化分級與白名單條件', () => {
     expect(serializeExploreFilters(defaultExplore())).toBeNull();
     expect(serializeFinderFilters(defaultFinder(), 'finder')).toBeNull();
     expect(serializeFinderFilters(defaultFinder(), 'quick')).toBeNull();
+  });
+
+  it('只有探索傳送坪數級距，精確數值只參與本機比較', () => {
+    const filters = defaultExplore();
+    expect(serializeExploreFilters(filters)).toBeNull();
+    const bounds = { areaMin: 23.45, areaMax: 37.89 };
+    Object.assign(filters.searchFilter, bounds);
+    const event = serializeExploreFilters(filters);
+    expect(event).toStrictEqual({ surface: 'explore', areaMin: '<=30', areaMax: '<=40' });
+    expect(JSON.stringify(event)).not.toMatch(/23[.]45|37[.]89/);
+    const key = exploreFilterKey(filters);
+    filters.searchFilter.areaMin = 24;
+    expect(exploreFilterKey(filters)).not.toBe(key);
+    for (const surface of ['finder', 'quick'] as const) {
+      expect(serializeFinderFilters({ ...defaultFinder(), ...bounds }, surface)).toBeNull();
+    }
   });
 
   it('探索傳送屋齡級距與新耐震條件，沿用 post921Only', () => {

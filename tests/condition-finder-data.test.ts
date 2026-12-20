@@ -186,6 +186,29 @@ afterEach(() => {
 });
 
 describe('loadFinderCityBuildings', () => {
+  it('坪數依日期、總價、單價對回 latest，缺 latest 才取 latestAny，對不到回傳 null', async () => {
+    installFetchMock((feature) => {
+      const { id, latest } = feature.properties;
+      const latestAny = { ...latest, date: '2026-02-01', special: true };
+      Object.assign(feature.properties, {
+        latest: id === 't2' ? null : latest,
+        latestAny,
+        transactions: [
+          { ...latestAny, areaPing: 42 },
+          { ...latest, totalPriceWan: 1, areaPing: 5 },
+          { ...latest, unitPriceWan: 1, areaPing: 8 },
+          ...(id === 't1' ? [{ ...latest, areaPing: 23.5 }] : []),
+        ],
+      });
+      return feature;
+    });
+    const { buildings } = await loadFinderCityBuildings('taipei', false, new AbortController().signal);
+    expect(Object.fromEntries(buildings.map((b) => [b.id, b.areaPing]))).toEqual({ t1: 23.5, t2: 42, t3: null });
+    const criteria = { ...createDefaultFinderCriteria(), cities: ['taipei'], areaMin: 43, totalPriceMax: 3000 };
+    const empty = await runFinderSearch(criteria, { onProgress: () => {} }, new AbortController().signal);
+    expect(empty.results).toEqual([]);
+  });
+
   it('載入全部分檔並投影為輕量紀錄', async () => {
     const { status, buildings } = await loadFinderCityBuildings('taipei', false, new AbortController().signal);
     expect(status).toBe('ok');

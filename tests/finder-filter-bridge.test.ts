@@ -20,6 +20,17 @@ function building(over: Partial<FinderBuilding> = {}): FinderBuilding {
 }
 
 describe('finderCriteriaFromSearchFilter', () => {
+  it('依最近成交坪數含端點比對，只有啟用時才排除缺資料的棟', () => {
+    const criteria = { ...createDefaultFinderCriteria(), areaMin: 20, areaMax: 30 };
+    for (const areaPing of [20, 30]) {
+      expect(matchesFinderCriteria(building({ areaPing }), criteria, EMPTY_POI)).toBe(true);
+    }
+    for (const b of [building(), building({ areaPing: null }), building({ areaPing: 19 }), building({ areaPing: 31 })]) {
+      expect(matchesFinderCriteria(b, criteria, EMPTY_POI)).toBe(false);
+      expect(matchesFinderCriteria(b, createDefaultFinderCriteria(), EMPTY_POI)).toBe(true);
+    }
+  });
+
   it('預設篩選導出的條件等於不限（只有縣市與寺廟偏好）', () => {
     const criteria = finderCriteriaFromSearchFilter(createDefaultSearchFilter(), ['taipei'], false);
     expect(criteria).toMatchObject({
@@ -32,7 +43,7 @@ describe('finderCriteriaFromSearchFilter', () => {
   it('篩選的每個欄位都帶到條件裡', () => {
     const filter = {
       ...createDefaultSearchFilter(),
-      unitMin: 50, unitMax: 90, totalMin: 1000, totalMax: 3000, minScore: 70,
+      unitMin: 50, unitMax: 90, areaMin: 20, areaMax: 30, totalMin: 1000, totalMax: 3000, minScore: 70,
       categories: ['highrise' as const], hasManagementOnly: true,
       mrtMaxM: 500, busMaxM: 200, facilities: ['park' as const], facilityDistanceM: 800,
       ageMin: 5, ageMax: 20, post921Only: true, newSeismic: true, excludeNimby: true, excludeHazard: true,
@@ -40,7 +51,7 @@ describe('finderCriteriaFromSearchFilter', () => {
     const criteria = finderCriteriaFromSearchFilter(filter, ['taipei', 'newtaipei'], true);
     expect(criteria).toMatchObject({
       cities: ['taipei', 'newtaipei'], unitPriceMin: 50, unitPriceMax: 90, totalPriceMin: 1000, totalPriceMax: 3000,
-      minScore: 70, categories: ['highrise'], hasManagementOnly: true, mrtMaxM: 500, busMaxM: 200,
+      areaMin: 20, areaMax: 30, minScore: 70, categories: ['highrise'], hasManagementOnly: true, mrtMaxM: 500, busMaxM: 200,
       facilities: ['park'], facilityDistanceM: 800, ageMin: 5, ageMax: 20, post921: true, newSeismic: true,
       excludeNimby: true, excludeHazard: true, includeTempleNimby: true,
     });

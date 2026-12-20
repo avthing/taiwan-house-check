@@ -41,7 +41,7 @@ export function applyBuildingFilters(
 }
 
 /**
- * 有任何條件啟用時，以「通過全部條件的棟」與其「符合金額條件的交易」
+ * 有任何條件啟用時，以「通過全部條件的棟」與其「符合金額與坪數條件的交易」
  * 重算行政區均價與樣本數（隱藏 YoY）；沒有條件時回傳原卡片。
  * `filteredFeatures` 為 `applyBuildingFilters` 的結果（已含棟層級條件）。
  */

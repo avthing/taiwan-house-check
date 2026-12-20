@@ -1,6 +1,6 @@
 /**
  * 左側「搜尋與篩選」面板的建物篩選（2026-12-09 Barry 拍板，純前端）：
- * - 房價：單價（萬／坪）與總價（萬）上下限同時生效（AND，交易層級比對，比照 priceFilter 慣例）。
+ * - 交易範圍：單價（萬／坪）、總價（萬）與權狀坪數上下限同時生效（AND，交易層級比對，比照 priceFilter 慣例）。
  * - 環境評分：總分下限；以縣市分數為主（2026-12-11 雙分數拍板），
  *   跟隨設定頁寺廟開關；基隆或舊資料包 fallback 全國分數。
  * - 建物條件：屋齡、921 後完工、新耐震規範世代（推估）、有管理組織。
@@ -34,6 +34,8 @@ export { isPost921Built } from './buildingAgeFilter';
 export type BuildingSearchFilterState = AgeSelection & {
   unitMin: number | null;
   unitMax: number | null;
+  areaMin: number | null;
+  areaMax: number | null;
   totalMin: number | null;
   totalMax: number | null;
   /** 環境評分總分下限（0–100）；null 為不限。 */
@@ -60,6 +62,8 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
   return {
     unitMin: null,
     unitMax: null,
+    areaMin: null,
+    areaMax: null,
     totalMin: null,
     totalMax: null,
     minScore: null,
@@ -78,8 +82,7 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
 }
 
 export function isSearchFilterActive(filter: BuildingSearchFilterState): boolean {
-  return filter.unitMin !== null || filter.unitMax !== null
-    || filter.totalMin !== null || filter.totalMax !== null
+  return hasPriceCondition(filter)
     || filter.minScore !== null || hasBuildingAgeCondition(searchFilterAgeCriteria(filter)) || filter.hasManagementOnly
     || isCategoryFilterActive(filter) || hasLivabilityConditions(filter);
 }
@@ -105,17 +108,21 @@ export function searchFilterAgeCriteria(filter: BuildingSearchFilterState): Buil
   return { ageMin: filter.ageMin, ageMax: filter.ageMax, post921: filter.post921Only, newSeismic: filter.newSeismic };
 }
 
+/** 交易層級的範圍條件，包含單價、總價與權狀坪數。 */
 export function hasPriceCondition(filter: BuildingSearchFilterState): boolean {
   return filter.unitMin !== null || filter.unitMax !== null
-    || filter.totalMin !== null || filter.totalMax !== null;
+    || filter.totalMin !== null || filter.totalMax !== null
+    || filter.areaMin !== null || filter.areaMax !== null;
 }
 
-/** 交易層級的單價＋總價上下限（含端點；null 為不限；兩組同時生效）。 */
+/** 交易層級的單價、總價與坪數上下限（含端點，null 為不限，同一筆須全部符合）。 */
 export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSearchFilterState): boolean {
   if (filter.unitMin !== null && tx.unitPriceWan < filter.unitMin) return false;
   if (filter.unitMax !== null && tx.unitPriceWan > filter.unitMax) return false;
   if (filter.totalMin !== null && tx.totalPriceWan < filter.totalMin) return false;
   if (filter.totalMax !== null && tx.totalPriceWan > filter.totalMax) return false;
+  if (filter.areaMin !== null && (tx.areaPing == null || tx.areaPing < filter.areaMin)) return false;
+  if (filter.areaMax !== null && (tx.areaPing == null || tx.areaPing > filter.areaMax)) return false;
   return true;
 }
 
@@ -137,6 +144,7 @@ export function validateSearchFilter(filter: BuildingSearchFilterState): string 
   };
   return checkRange(filter.unitMin, filter.unitMax, '單價')
     ?? checkRange(filter.totalMin, filter.totalMax, '總價')
+    ?? checkRange(filter.areaMin, filter.areaMax, '權狀坪數')
     ?? validateAgeRange(filter)
     ?? validateLivabilityConditions(filter)
     ?? (filter.minScore !== null && (!Number.isFinite(filter.minScore) || filter.minScore < 0 || filter.minScore > 100)
@@ -167,7 +175,7 @@ export type SearchFilterResult = {
 
 /**
  * 套用面板篩選：
- * - 價格條件（單價＋總價 AND）在交易層級比對；棟內無符合交易者隱藏，
+ * - 範圍條件（單價＋總價＋坪數 AND）在交易層級比對；棟內無符合交易者隱藏，
  *   顯示用 count／latest／avgUnitPriceWan 依符合交易重算（原始 transactions 陣列保留供明細）。
  * - 評分下限、屋齡、完工年月、有管理組織在棟層級比對。
  */
@@ -281,6 +289,8 @@ export function loadSearchFilterFromStorage(
     const next: BuildingSearchFilterState = {
       unitMin: num(parsed.unitMin),
       unitMax: num(parsed.unitMax),
+      areaMin: num(parsed.areaMin),
+      areaMax: num(parsed.areaMax),
       totalMin: num(parsed.totalMin),
       totalMax: num(parsed.totalMax),
       minScore: typeof parsed.minScore === 'number' && Number.isFinite(parsed.minScore) && parsed.minScore >= 0 && parsed.minScore <= 100

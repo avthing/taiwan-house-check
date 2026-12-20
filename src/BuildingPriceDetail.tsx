@@ -24,7 +24,7 @@ import { usePanelEntrance } from './motion/usePanelEntrance';
 export type BuildingPriceDetailProps = {
   building: BuildingPointProperties | null;
   period?: string | null;
-  /** 篩選中的單價／總價範圍：不在範圍內的交易會被淡化、不計入符合筆數。 */
+  /** 篩選中的單價／總價／坪數範圍：不在範圍內的交易會被淡化、不計入符合筆數。 */
   searchFilter?: BuildingSearchFilterState | null;
   showScore?: boolean;
   /** 使用者設定：寺廟／宮廟是否列入嫌惡設施計分（傳給評分面板切換顯示分數）。 */

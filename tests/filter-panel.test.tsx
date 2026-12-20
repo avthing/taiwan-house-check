@@ -146,6 +146,61 @@ describe('版面：新手與專家', () => {
   });
 });
 
+describe('權狀坪數', () => {
+  it('新手的五組快選寫回上下限，重新載入能辨識，不限會清空', () => {
+    let props = render({ mode: 'novice' });
+    const presets = [
+      ['≤20 坪', null, 20], ['20–30 坪', 20, 30], ['30–40 坪', 30, 40],
+      ['40–60 坪', 40, 60], ['≥60 坪', 60, null],
+    ] as const;
+    expect([...selectFor('權狀坪數').options].map((o) => o.textContent))
+      .toEqual(['不限', ...presets.map(([label]) => label), '自訂…']);
+    for (const [label, areaMin, areaMax] of presets) {
+      choose('權狀坪數', label);
+      const filter = lastFilter(props);
+      expect(filter).toMatchObject({ areaMin, areaMax });
+      props = render({ mode: 'novice', filter });
+      expect(selectFor('權狀坪數').selectedOptions[0].textContent).toBe(label);
+    }
+    choose('權狀坪數', '不限');
+    expect(lastFilter(props)).toMatchObject({ areaMin: null, areaMax: null });
+  });
+
+  it('新手自訂才出現輸入欄，說明預設收起且 Esc 可先關', () => {
+    const props = render({ mode: 'novice' });
+    const button = host.querySelector('[aria-label="說明：權狀坪數"]')!;
+    expect(host.textContent).not.toContain('含公設');
+    click(button);
+    expect(host.textContent).toContain('含公設');
+    expect(host.textContent).toContain('僅供參考');
+    escape();
+    expect(host.textContent).not.toContain('含公設');
+    expect(host.querySelector('input[aria-label^="權狀坪數"]')).toBeNull();
+    choose('權狀坪數', '自訂…');
+    typeInto('權狀坪數下限', '20.5');
+    expect(lastFilter(props).areaMin).toBe(20.5);
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="權狀坪數下限"]')?.step).toBe('any');
+    typeInto('權狀坪數上限', '35');
+    expect(lastFilter(props).areaMax).toBe(35);
+    expect(host.querySelector('input[type="range"]')).toBeNull();
+  });
+
+  it('專家直接輸入或拖動雙滑桿，上下限顛倒時提示且不寫回', () => {
+    const props = render({ mode: 'expert', filter: { ...createDefaultSearchFilter(), areaMax: 30 } });
+    typeInto('權狀坪數下限', '31');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('權狀坪數');
+    expect(props.onFilterChange).not.toHaveBeenCalled();
+    typeInto('權狀坪數上限', '35');
+    expect(lastFilter(props).areaMax).toBe(35);
+    for (const bound of ['下限', '上限']) {
+      const name = `權狀坪數${bound}滑桿`;
+      expect(host.querySelector(`input[aria-label="${name}"]`)).toMatchObject({ type: 'range', min: '0', max: '100', step: '1' });
+      typeInto(name, '22');
+      expect(lastFilter(props)[bound === '下限' ? 'areaMin' : 'areaMax']).toBe(22);
+    }
+  });
+});
+
 describe('金額、屋齡與完工', () => {
   it('快選與「不限」寫回同一份篩選', () => {
     const props = render();

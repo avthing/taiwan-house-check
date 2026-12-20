@@ -2,6 +2,7 @@ export const TOTAL_PRICE_BANDS = [...priceBands(500, 5000), '5000+'];
 export const UNIT_PRICE_BANDS = [...priceBands(10, 100), '100+'];
 export const SCORE_BANDS = [...priceBands(10, 100), '100+'];
 export const DISTANCE_BANDS = ['<=300', '<=500', '<=800', '<=1000', '>1000'] as const;
+export const AREA_BANDS = ['<=20', '<=30', '<=40', '<=60', '<=80', '>80'] as const;
 export const AGE_BANDS = ['<=5', '<=10', '<=20', '<=30', '>30'] as const;
 
 function priceBands(step: number, ceiling: number): string[] {
@@ -32,6 +33,16 @@ export function distanceBand(value: number | null): (typeof DISTANCE_BANDS)[numb
   if (value <= 800) return '<=800';
   if (value <= 1000) return '<=1000';
   return '>1000';
+}
+
+export function areaBand(value: number | null): (typeof AREA_BANDS)[number] | undefined {
+  if (value === null || !Number.isFinite(value) || value < 0) return undefined;
+  if (value <= 20) return '<=20';
+  if (value <= 30) return '<=30';
+  if (value <= 40) return '<=40';
+  if (value <= 60) return '<=60';
+  if (value <= 80) return '<=80';
+  return '>80';
 }
 
 export function ageBand(value: number | null): (typeof AGE_BANDS)[number] | undefined {

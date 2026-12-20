@@ -21,6 +21,7 @@ import { MultiSelect } from './MultiSelect';
 import type { UiMode } from './modePreference';
 import {
   ALL_BUILDING_CATEGORIES,
+  AREA_PRESETS,
   PRICE_SLIDER_BOUNDS,
   TOTAL_PRICE_PRESETS,
   UNIT_PRICE_PRESETS,
@@ -79,10 +80,13 @@ function numberOptions(fixed: readonly number[], current: number | null, format:
   return values.map((n) => ({ value: String(n), label: format(n) }));
 }
 
-function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+function Row({ label, htmlFor, infoButton, children }: { label: string; htmlFor?: string; infoButton?: ReactNode; children: ReactNode }) {
   return (
     <div className={styles.row}>
-      <label className={styles.rowLabel} htmlFor={htmlFor}>{label}</label>
+      <div className={styles.rowLabel}>
+        <label htmlFor={htmlFor}>{label}</label>
+        {infoButton}
+      </div>
       <div className={styles.rowControl}>{children}</div>
     </div>
   );
@@ -113,6 +117,26 @@ function SectionTitle({ title, info }: { title: string; info: string }) {
   );
 }
 
+function useRowInfo(label: string, info?: string) {
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
+  useEscapeLayer(escapePriority.popover, infoOpen, () => setInfoOpen(false));
+  const button = info && (
+    <button
+      type="button"
+      className={styles.infoBtn}
+      aria-label={`說明：${label}`}
+      aria-expanded={infoOpen}
+      aria-controls={infoOpen ? infoId : undefined}
+      onClick={() => setInfoOpen((v) => !v)}
+    >
+      ⓘ
+    </button>
+  );
+  const text = info && infoOpen && <p id={infoId} className={styles.infoText}>{info}</p>;
+  return { button, text };
+}
+
 function Switch({ label, checked, onChange, info, disabled }: {
   label: string;
   checked: boolean;
@@ -121,9 +145,7 @@ function Switch({ label, checked, onChange, info, disabled }: {
   info?: string;
   disabled?: boolean;
 }) {
-  const [infoOpen, setInfoOpen] = useState(false);
-  const infoId = useId();
-  useEscapeLayer(escapePriority.popover, infoOpen, () => setInfoOpen(false));
+  const { button, text } = useRowInfo(label, info);
   return (
     <div className={styles.switchBlock}>
       <div className={styles.switchRow}>
@@ -137,41 +159,35 @@ function Switch({ label, checked, onChange, info, disabled }: {
           />
           <span>{label}</span>
         </label>
-        {info && (
-          <button
-            type="button"
-            className={styles.infoBtn}
-            aria-label={`說明：${label}`}
-            aria-expanded={infoOpen}
-            aria-controls={infoOpen ? infoId : undefined}
-            onClick={() => setInfoOpen((v) => !v)}
-          >
-            ⓘ
-          </button>
-        )}
+        {button}
       </div>
-      {info && infoOpen && <p id={infoId} className={styles.infoText}>{info}</p>}
+      {text}
     </div>
   );
 }
 
 type RangeKeys = {
-  minKey: 'unitMin' | 'totalMin';
-  maxKey: 'unitMax' | 'totalMax';
+  minKey: 'unitMin' | 'totalMin' | 'areaMin';
+  maxKey: 'unitMax' | 'totalMax' | 'areaMax';
   label: string;
   unit: string;
+  info?: string;
   bounds: { min: number; max: number; step: number };
   presets: readonly PriceQuickPreset[];
 };
 
-const RANGE_META: Record<'total' | 'unit', RangeKeys> = {
+const RANGE_META: Record<'total' | 'unit' | 'area', RangeKeys> = {
   total: { minKey: 'totalMin', maxKey: 'totalMax', label: '總價', unit: '萬', bounds: PRICE_SLIDER_BOUNDS.total, presets: TOTAL_PRICE_PRESETS },
   unit: { minKey: 'unitMin', maxKey: 'unitMax', label: '單價', unit: '萬／坪', bounds: PRICE_SLIDER_BOUNDS.unit, presets: UNIT_PRICE_PRESETS },
+  area: {
+    minKey: 'areaMin', maxKey: 'areaMax', label: '權狀坪數', unit: '坪', bounds: { min: 0, max: 100, step: 1 }, presets: AREA_PRESETS,
+    info: '來自實價登錄的建物移轉總面積，含公設，約等於權狀坪數；有車位的交易可能含車位面積，僅供參考。',
+  },
 };
 
-/** 一個金額條件：下拉選快選，選「自訂」（專家一律）顯示上下限輸入與滑桿。 */
+/** 一個範圍條件：下拉選快選，選「自訂」（專家一律）顯示上下限輸入與滑桿。 */
 function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
-  rangeKey: 'total' | 'unit';
+  rangeKey: keyof typeof RANGE_META;
   filter: BuildingSearchFilterState;
   expert: boolean;
   disabled: boolean;
@@ -179,6 +195,7 @@ function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
   onError: (message: string | null) => void;
 }) {
   const meta = RANGE_META[rangeKey];
+  const { button, text } = useRowInfo(meta.label, meta.info);
   const selectId = useId();
   const [forceCustom, setForceCustom] = useState(false);
   const min = filter[meta.minKey];
@@ -186,6 +203,7 @@ function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
   const matched = meta.presets.find((p) => p.minPrice === min && p.maxPrice === max);
   const value = min === null && max === null ? (forceCustom ? 'custom' : '') : matched && !forceCustom ? matched.id : 'custom';
   const showInputs = expert || value === 'custom';
+  const inputStep = rangeKey === 'area' ? 'any' : undefined;
 
   function apply(nextMin: number | null, nextMax: number | null) {
     const next = { ...filter, [meta.minKey]: nextMin, [meta.maxKey]: nextMax };
@@ -217,20 +235,21 @@ function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
 
   return (
     <>
-      <Row label={meta.label} htmlFor={selectId}>
+      <Row label={meta.label} htmlFor={selectId} infoButton={button}>
         <select id={selectId} className={styles.select} value={value} disabled={disabled} onChange={(e) => handleSelect(e.target.value)}>
           <option value="">不限</option>
           {meta.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           <option value="custom">自訂…</option>
         </select>
       </Row>
+      {text}
       {showInputs && (
         <div className={styles.rangeBlock}>
           <div className={styles.rangeInputs}>
-            <input type="number" inputMode="numeric" min={0} placeholder="不限" aria-label={`${meta.label}下限`} disabled={disabled}
+            <input type="number" inputMode="numeric" min={0} step={inputStep} placeholder="不限" aria-label={`${meta.label}下限`} disabled={disabled}
               value={min ?? ''} onChange={(e) => handleInput('min', e.target.value)} />
             <span aria-hidden="true">–</span>
-            <input type="number" inputMode="numeric" min={0} placeholder="不限" aria-label={`${meta.label}上限`} disabled={disabled}
+            <input type="number" inputMode="numeric" min={0} step={inputStep} placeholder="不限" aria-label={`${meta.label}上限`} disabled={disabled}
               value={max ?? ''} onChange={(e) => handleInput('max', e.target.value)} />
             <span className={styles.unit}>{meta.unit}</span>
           </div>
@@ -412,6 +431,7 @@ export function FilterPanel({
             <h3 className={styles.sectionTitle}>常用</h3>
             <PriceRow rangeKey="total" filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
             <PriceRow rangeKey="unit" filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
+            <PriceRow rangeKey="area" filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
             <AgeRow filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
           </section>
 
