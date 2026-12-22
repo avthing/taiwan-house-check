@@ -328,3 +328,52 @@ describe('runFinderSearch', () => {
     expect(outcome.results.map((r) => r.building.id).sort()).toEqual(['t1']);
   });
 });
+
+describe('暫時性失敗與不完整結果（#78）', () => {
+  const signal = () => new AbortController().signal;
+  const search = () => runFinderSearch(
+    { ...createDefaultFinderCriteria(), cities: ['taipei'] },
+    { onProgress: () => {} },
+    signal(),
+  );
+
+  /** 第一次請求到符合 pattern 的網址時回 503，之後恢復正常。 */
+  function failOnce(pattern: string) {
+    const real = fetch;
+    let failed = false;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit): Promise<unknown> => {
+      if (!failed && String(input).includes(pattern)) {
+        failed = true;
+        return { ok: false, status: 503, text: async () => '', json: async () => null };
+      }
+      return real(input, init);
+    }));
+  }
+
+  it('圖層清單 503 視為載入失敗而非無資料，重試會重新請求', async () => {
+    failOnce('/api/layers');
+    expect((await loadFinderCityBuildings('taipei', false, signal())).status).toBe('error');
+    expect((await loadFinderCityBuildings('taipei', false, signal())).status).toBe('ok');
+  });
+
+  it('設施資料 503 後重試會重新請求', async () => {
+    failOnce('poi/schools.geojson');
+    expect(await loadFinderPoiIndex('taipei', 'school', signal())).toBeNull();
+    expect(await loadFinderPoiIndex('taipei', 'school', signal())).not.toBeNull();
+  });
+
+  it('單一行政區 503 時提示不完整，重試後納入該區', async () => {
+    failOnce('price-points/zhongshan.geojson');
+    const first = await search();
+    expect(first.searchedBuildings).toBe(2);
+    expect(first.incompleteWarnings).toEqual(['臺北市中山區資料載入失敗，結果不完整，請再搜尋一次。']);
+    const second = await search();
+    expect(second.searchedBuildings).toBe(3);
+    expect(second.incompleteWarnings).toEqual([]);
+  });
+
+  it('整市載入失敗時在結果中提示', async () => {
+    failOnce('price-points/index.json');
+    expect((await search()).incompleteWarnings).toEqual(['臺北市資料載入失敗，本次搜尋未納入，請再搜尋一次。']);
+  });
+});
