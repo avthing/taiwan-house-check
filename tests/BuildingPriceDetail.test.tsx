@@ -146,6 +146,9 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     const header = host.querySelector('header')!;
     const link = header.querySelector('a[aria-label*="Google 街景"]')!;
     expect(link.textContent).toBe('看街景 ↗');
+    const shade = header.querySelector('a[aria-label*="ShadeMap"]')!;
+    expect(shade.getAttribute('href')).toMatch(/^https:\/\/shademap\.app\/@25\.040668,121\.547782,17z,\d+t,0b,0p$/);
+    expect(shade.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.getAttribute('href')).toBe('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=25.040668,121.547782');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
