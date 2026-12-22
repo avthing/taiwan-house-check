@@ -8,7 +8,6 @@ import release from '../release.json';
 import { IntroPage } from '../src/intro/IntroPage';
 import { SourcesPage } from '../src/sources/SourcesPage';
 import { cities, otherAssets, packages, RELEASE_DATE, topics } from '../src/sources/sourcesData';
-import { TopBar } from '../src/TopBar';
 
 function parse(markup: string): Document {
   return new DOMParser().parseFromString(markup, 'text/html');
@@ -113,10 +112,4 @@ describe('資料來源頁與站內入口', () => {
     expect(intro.querySelector('#stop-4 article a[href="/sources"]')?.textContent).toBe('看完整來源');
   });
 
-  it.each(['novice', 'expert'] as const)('地圖 %s 模式在介紹連結旁顯示資料來源', (mode) => {
-    const map = parse(renderToStaticMarkup(<TopBar cityId="taipei" mode={mode} addressSearchSlot={null}
-      onCityChange={vi.fn()} onOpenSettings={vi.fn()} onOpenFeedback={vi.fn()}
-      onOpenGuide={vi.fn()} onModeChange={vi.fn()} />));
-    expect(map.querySelector('a[href="/intro"] + a[href="/sources"]')?.textContent).toBe('資料來源');
-  });
 });

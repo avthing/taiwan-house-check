@@ -37,7 +37,7 @@ export function GuideTour({ state, onEnd, onStepEnter }: GuideTourProps) {
       <div className={styles.card} role="status" aria-label="引導完成">
         <p className={styles.title}>引導完成</p>
         <p className={styles.hint}>
-          三個基本操作都跑過了。之後想重看，點上方問號就可以再來一次。
+          三個基本操作都跑過了。之後想重看，點上方「更多」裡的「使用說明」就可以再來一次。
         </p>
         <div className={styles.actions}>
           <button type="button" className={styles.primaryBtn} onClick={onEnd}>

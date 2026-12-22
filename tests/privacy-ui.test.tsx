@@ -78,7 +78,8 @@ describe('匿名統計介面', () => {
     const control = settings.querySelector<HTMLInputElement>('[role="switch"]')!;
     expect(settings.textContent).toContain('尚未選擇');
     expect(settings.querySelector('a')?.getAttribute('href')).toBe('/privacy');
-    expect(node.querySelector('header a[href="/privacy"]')?.textContent).toBe('隱私');
+    act(() => node.querySelector<HTMLButtonElement>('header [aria-haspopup="menu"]')!.click());
+    expect(node.querySelector('header a[href="/privacy"]')?.textContent).toBe('隱私聲明');
     act(() => control.click());
     expect(control.checked).toBe(true);
     expect(node.querySelector('[role="region"]')).toBeNull();
