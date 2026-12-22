@@ -4,7 +4,7 @@ import { ALL_BUILDING_CATEGORIES, formatPriceRangeLabel, formatRangeLabel, isCat
 import { formatUnknownAgeNotice, hasBuildingAgeCondition, readAgeSelection, SEISMIC_OPTIONS } from './buildingAgeFilter';
 import { createDefaultSearchFilter, isSearchFilterActive, searchFilterAgeCriteria } from './searchFilter';
 import { roomLabel } from './searchFilter';
-import { EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
+import { FINDER_FACILITY_MAP } from './livabilityConditions';
 import type { BuildingSearchFilterState } from './searchFilter';
 
 export type ActiveFilterBarProps = {
@@ -74,7 +74,7 @@ export function ActiveFilterBar({
   if (filter.busMaxM !== null) chip(`公車 ${filter.busMaxM} 公尺內`, () => onChange({ ...filter, busMaxM: null }));
   for (const facility of filter.facilities) {
     chip(
-      `${EMBEDDED_FACILITY_LABELS[facility]} ${filter.facilityDistanceM} 公尺內`,
+      `${FINDER_FACILITY_MAP[facility].label} ${filter.facilityDistanceM} 公尺內`,
       () => onChange({ ...filter, facilities: filter.facilities.filter((id) => id !== facility) }),
     );
   }

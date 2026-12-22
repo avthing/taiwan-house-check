@@ -20,7 +20,11 @@ import {
   computeScoreTotalFromMeasurements,
   formatHazardSummary,
 } from './livabilityScore';
-import { livabilityFactsFromMeasurements, matchesLivabilityConditions } from './livabilityConditions';
+import { FINDER_FACILITY_LIST, FINDER_FACILITY_MAP, livabilityFactsFromMeasurements, matchesLivabilityConditions } from './livabilityConditions';
+import type { FinderFacilityId } from './livabilityConditions';
+
+export { FINDER_FACILITY_LIST, FINDER_FACILITY_MAP };
+export type { FinderFacilityId };
 import { isCategoryFilterActive } from './priceFilter';
 import type { BuildingCategory } from './buildingPointsTypes';
 import {
@@ -33,40 +37,6 @@ import { haversineMeters } from './focusMode';
 import type { LngLat } from './focusMode';
 import { DEFAULT_AGE_RANGE, matchBuildingAge, validateAgeRange } from './buildingAgeFilter';
 import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
-
-/** 條件找房可勾選的附近設施（逐項勾，勾了表示該設施須在設施距離內）。 */
-export type FinderFacilityId =
-  | 'school'
-  | 'park'
-  | 'market'
-  | 'hospital'
-  | 'clinic'
-  | 'pharmacy'
-  | 'store';
-
-export const FINDER_FACILITY_LIST: readonly {
-  id: FinderFacilityId;
-  label: string;
-  /** 距離來源：'embedded' 取逐棟量測；'poi' 取各市 POI GeoJSON 現算。 */
-  source: 'embedded' | 'poi';
-  /** POI 來源的圖層 id（source 為 'poi' 時）。 */
-  poiLayerId?: string;
-  /** POI GeoJSON 內 subcategory 須等於此值才算該設施（未指定則全取）。 */
-  poiSubcategory?: string;
-}[] = [
-  { id: 'school', label: '學校', source: 'poi', poiLayerId: 'poi-schools', poiSubcategory: '學校' },
-  { id: 'park', label: '公園', source: 'embedded' },
-  { id: 'market', label: '市場', source: 'poi', poiLayerId: 'poi-stores', poiSubcategory: '傳統市場' },
-  { id: 'hospital', label: '醫院', source: 'embedded' },
-  { id: 'clinic', label: '診所', source: 'embedded' },
-  { id: 'pharmacy', label: '藥局', source: 'poi', poiLayerId: 'poi-pharmacy' },
-  { id: 'store', label: '超商', source: 'poi', poiLayerId: 'poi-stores', poiSubcategory: '便利商店' },
-] as const;
-
-export const FINDER_FACILITY_MAP: Readonly<Record<FinderFacilityId, (typeof FINDER_FACILITY_LIST)[number]>> =
-  Object.fromEntries(FINDER_FACILITY_LIST.map((f) => [f.id, f])) as Readonly<
-    Record<FinderFacilityId, (typeof FINDER_FACILITY_LIST)[number]>
-  >;
 
 /** 條件找房表單條件（空值＝不限）。 */
 export type FinderCriteria = BuildingAgeCriteria & AgeSelection & {

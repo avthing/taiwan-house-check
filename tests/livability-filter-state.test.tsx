@@ -99,9 +99,9 @@ describe('環境條件的網址', () => {
     expect(noFacilities).not.toContain('sfFacDist');
   });
 
-  it('不認得的設施丟掉、認得的保留（周邊資料型設施暫不支援）', () => {
-    expect(decodeUrlSearch('?v=1&sfFac=park,school,hospital,unknown').searchFilter?.facilities).toEqual(['park', 'hospital']);
-    expect(decodeUrlSearch('?v=1&sfFac=school').searchFilter?.facilities).toEqual([]);
+  it('不認得的設施丟掉、認得的保留', () => {
+    expect(decodeUrlSearch('?v=1&sfFac=park,school,hospital,unknown').searchFilter?.facilities).toEqual(['school', 'park', 'hospital']);
+    expect(decodeUrlSearch('?v=1&sfFac=school').searchFilter?.facilities).toEqual(['school']);
   });
 
   it('非法或為 0 的距離整組丟棄，不拋錯', () => {
@@ -150,7 +150,7 @@ describe('環境條件的本機儲存與驗證', () => {
 
   it('壞值不拋錯：距離 0／負數、未知設施', () => {
     const loaded = loadSearchFilterFromStorage(storageWith({
-      categories: ['highrise'], mrtMaxM: 0, busMaxM: -1, facilities: ['school', 'park'], facilityDistanceM: 0, excludeNimby: 'yes',
+      categories: ['highrise'], mrtMaxM: 0, busMaxM: -1, facilities: ['bar', 'park'], facilityDistanceM: 0, excludeNimby: 'yes',
     }));
     expect(loaded).toMatchObject({ mrtMaxM: null, busMaxM: null, facilities: ['park'], facilityDistanceM: 500, excludeNimby: false });
   });

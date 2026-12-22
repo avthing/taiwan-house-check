@@ -22,7 +22,7 @@ import { normalizeRooms } from '../searchFilter';
 import { createDefaultSearchFilter, mergeLegacyPriceFilter, validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
 import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
-import { DEFAULT_FACILITY_DISTANCE_M, EMBEDDED_FACILITY_IDS } from '../livabilityConditions';
+import { DEFAULT_FACILITY_DISTANCE_M, FACILITY_IDS } from '../livabilityConditions';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
 import { COMPARISON_SLOTS, comparisonSlotFor, encodeComparisonCoordinates, isWithinCityBounds } from '../placeComparison';
 import type { ComparisonPlaces } from '../placeComparison';
@@ -319,7 +319,7 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   const parseFacilities = (raw: string | null) => {
     if (raw === null) return [];
     const wanted = new Set(raw.split(',').map((s) => s.trim()));
-    return EMBEDDED_FACILITY_IDS.filter((id) => wanted.has(id));
+    return FACILITY_IDS.filter((id) => wanted.has(id));
   };
 
   // 舊分享連結的獨立金額篩選（pf*）：非法整組丟棄；合法者之後併入同一份 searchFilter。
