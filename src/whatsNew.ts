@@ -7,6 +7,15 @@ export type WhatsNewEntry = {
 // 最新版本放最上面，只列使用者看得到的變化。
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '0.10.0',
+    date: '2026-12-22',
+    items: [
+      '可以用「幾房」篩選，看的是近一年有該房數成交的建物；成交明細也會顯示格局。',
+      '「附近要有」新增學校、市場、超商和藥局。',
+      '成交明細多了「看日照」連結；地圖上方的次要按鈕收進「更多」選單。',
+    ],
+  },
+  {
     version: '0.9.0',
     date: '2026-12-20',
     items: [
