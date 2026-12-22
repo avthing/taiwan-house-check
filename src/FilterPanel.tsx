@@ -16,7 +16,7 @@ import {
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import { FinderResults } from './FinderResults';
 import type { FinderStatus } from './FinderResults';
-import { EMBEDDED_FACILITY_IDS, EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
+import { FINDER_FACILITY_LIST } from './livabilityConditions';
 import { MultiSelect } from './MultiSelect';
 import { ROOM_OPTIONS, roomLabel } from './searchFilter';
 import type { UiMode } from './modePreference';
@@ -39,6 +39,8 @@ export type FilterPanelProps = {
   pricePointsAvailable: boolean;
   /** 有勾幾房但載入的資料沒有格局欄位（舊資料包）。 */
   layoutMissing?: boolean;
+  /** 周邊地點資料載入中或失敗的提示。 */
+  facilityNotice?: string | null;
   filter: BuildingSearchFilterState;
   onFilterChange: (next: BuildingSearchFilterState) => void;
   onClearAll: () => void;
@@ -76,7 +78,7 @@ const CITY_OPTIONS = CITY_CONFIGS.map((city) => ({
 }));
 const CATEGORY_OPTIONS = BUILDING_CATEGORY_LIST.map((c) => ({ value: c.id, label: c.shortLabel }));
 const ROOM_SELECT_OPTIONS = ROOM_OPTIONS.map((n) => ({ value: String(n), label: roomLabel(n) }));
-const FACILITY_OPTIONS = EMBEDDED_FACILITY_IDS.map((id) => ({ value: id, label: EMBEDDED_FACILITY_LABELS[id] }));
+const FACILITY_OPTIONS = FINDER_FACILITY_LIST.map(({ id, label }) => ({ value: id, label }));
 
 /** 數字下拉：固定選項，外加「目前值不在固定選項內」（來自網址或舊存檔）的那一項。 */
 function numberOptions(fixed: readonly number[], current: number | null, format: (n: number) => string) {
@@ -363,6 +365,8 @@ export function FilterPanel({
   pricePointsAvailable,
 
   layoutMissing = false,
+
+  facilityNotice,
   filter,
   onFilterChange,
   onClearAll,
@@ -508,6 +512,7 @@ export function FilterPanel({
                   disabled={disabled}
                 />
               </Row>
+              {facilityNotice && <p className={styles.hint} role="status">{facilityNotice}</p>}
               {filter.facilities.length > 0 && (
                 <Row label="設施距離" htmlFor={distId}>
                   <select id={distId} className={styles.select} value={String(filter.facilityDistanceM)} disabled={disabled}

@@ -8,8 +8,11 @@ import { DISTRICT_CARD_MIN_SAMPLES } from './districtCardConfig';
 import type { DistrictCardData } from './districtCardConfig';
 import { applyBuildingSearchFilter, hasPriceCondition, isSearchFilterActive, matchesSearchPrice } from './searchFilter';
 import type { BuildingSearchFilterState } from './searchFilter';
+import type { FacilityIndexes } from './livabilityConditions';
 
 export type BuildingFilterOptions = {
+  /** 學校、市場、超商、藥局的周邊索引；缺的項目不套用。 */
+  facilityIndexes?: FacilityIndexes;
   includeTempleNimby: boolean;
   /** 評分下限以縣市分數為主；缺 cityId 會退回全國門檻，呼叫端務必一致傳入。 */
   cityId?: string | null;

@@ -12,16 +12,50 @@ import {
 } from './livabilityScore';
 import type { LivabilityMeasurements } from './livabilityScore';
 
-/** 即時篩選目前支援的附近設施（逐棟量測已內嵌；學校、市場、藥局、超商要查周邊資料，另案處理）。 */
+/** 可勾選的附近設施（地圖即時篩選與推薦前 10 名共用）（逐項勾，勾了表示該設施須在設施距離內）。 */
+export type FinderFacilityId =
+  | 'school'
+  | 'park'
+  | 'market'
+  | 'hospital'
+  | 'clinic'
+  | 'pharmacy'
+  | 'store';
+
+export const FINDER_FACILITY_LIST: readonly {
+  id: FinderFacilityId;
+  label: string;
+  /** 距離來源：'embedded' 取逐棟量測；'poi' 取各市 POI GeoJSON 現算。 */
+  source: 'embedded' | 'poi';
+  /** POI 來源的圖層 id（source 為 'poi' 時）。 */
+  poiLayerId?: string;
+  /** POI GeoJSON 內 subcategory 須等於此值才算該設施（未指定則全取）。 */
+  poiSubcategory?: string;
+}[] = [
+  { id: 'school', label: '學校', source: 'poi', poiLayerId: 'poi-schools', poiSubcategory: '學校' },
+  { id: 'park', label: '公園', source: 'embedded' },
+  { id: 'market', label: '市場', source: 'poi', poiLayerId: 'poi-stores', poiSubcategory: '傳統市場' },
+  { id: 'hospital', label: '醫院', source: 'embedded' },
+  { id: 'clinic', label: '診所', source: 'embedded' },
+  { id: 'pharmacy', label: '藥局', source: 'poi', poiLayerId: 'poi-pharmacy' },
+  { id: 'store', label: '超商', source: 'poi', poiLayerId: 'poi-stores', poiSubcategory: '便利商店' },
+] as const;
+
+export const FINDER_FACILITY_MAP: Readonly<Record<FinderFacilityId, (typeof FINDER_FACILITY_LIST)[number]>> =
+  Object.fromEntries(FINDER_FACILITY_LIST.map((f) => [f.id, f])) as Readonly<
+    Record<FinderFacilityId, (typeof FINDER_FACILITY_LIST)[number]>
+  >;
+
+/** 距離已內嵌在逐棟量測的設施；其餘要載入周邊地點資料現算。 */
 export type EmbeddedFacilityId = 'park' | 'hospital' | 'clinic';
 
-export const EMBEDDED_FACILITY_IDS: readonly EmbeddedFacilityId[] = ['park', 'hospital', 'clinic'];
+export const FACILITY_IDS: readonly FinderFacilityId[] = FINDER_FACILITY_LIST.map((f) => f.id);
 
-export const EMBEDDED_FACILITY_LABELS: Readonly<Record<EmbeddedFacilityId, string>> = {
-  park: '公園',
-  hospital: '醫院',
-  clinic: '診所',
-};
+/** 周邊地點索引：回傳 maxDistanceM 內最近距離，沒有則 null（PoiGridIndex 即符合）。 */
+export type FacilityIndexes = ReadonlyMap<
+  FinderFacilityId,
+  { nearestDistanceM(center: [number, number], maxDistanceM: number): number | null }
+>;
 
 /** 附近設施距離的預設值（公尺）。 */
 export const DEFAULT_FACILITY_DISTANCE_M = 500;
@@ -30,7 +64,7 @@ export const DEFAULT_FACILITY_DISTANCE_M = 500;
 export const HAZARD_EXCLUDE_THRESHOLD = 8;
 
 export function isEmbeddedFacilityId(value: unknown): value is EmbeddedFacilityId {
-  return typeof value === 'string' && (EMBEDDED_FACILITY_IDS as readonly string[]).includes(value);
+  return value === 'park' || value === 'hospital' || value === 'clinic';
 }
 
 /** 由逐棟量測取出的環境事實（距離單位公尺；缺資料為 null）。 */

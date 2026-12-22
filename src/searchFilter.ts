@@ -11,14 +11,15 @@
 import type { BuildingCategory, BuildingPointFeature, BuildingPointProperties, BuildingTransaction } from './buildingPointsTypes';
 import { primaryScoreTotal } from './livabilityScore';
 import {
+  isEmbeddedFacilityId,
   DEFAULT_FACILITY_DISTANCE_M,
-  EMBEDDED_FACILITY_IDS,
+  FACILITY_IDS,
   embeddedFacilityDistanceM,
   hasLivabilityConditions,
   livabilityFactsFromMeasurements,
   matchesLivabilityConditions,
 } from './livabilityConditions';
-import type { EmbeddedFacilityId } from './livabilityConditions';
+import type { FacilityIndexes, FinderFacilityId } from './livabilityConditions';
 import { DEFAULT_AGE_RANGE, hasBuildingAgeCondition, matchBuildingAge, readAgeSelection, validateAgeRange } from './buildingAgeFilter';
 import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
 import {
@@ -67,7 +68,7 @@ export type BuildingSearchFilterState = AgeSelection & {
   /** 公車站距離上限（公尺），null＝不限。 */
   busMaxM: number | null;
   /** 附近要有的設施（每一項都須在 facilityDistanceM 內）。 */
-  facilities: EmbeddedFacilityId[];
+  facilities: FinderFacilityId[];
   facilityDistanceM: number;
   excludeNimby: boolean;
   excludeHazard: boolean;
@@ -202,7 +203,7 @@ export type SearchFilterResult = {
 export function applyBuildingSearchFilter(
   features: readonly BuildingPointFeature[],
   filter: BuildingSearchFilterState,
-  options: { includeTempleNimby: boolean; cityId?: string | null },
+  options: { includeTempleNimby: boolean; cityId?: string | null; facilityIndexes?: FacilityIndexes },
 ): SearchFilterResult {
   if (!isSearchFilterActive(filter)) {
     let txTotal = 0;
@@ -213,7 +214,12 @@ export function applyBuildingSearchFilter(
   const priceActive = hasPriceCondition(filter);
   const ageCriteria = searchFilterAgeCriteria(filter);
   const categoryActive = isCategoryFilterActive(filter);
-  const livabilityActive = hasLivabilityConditions(filter);
+  // 周邊資料還沒到（或載入失敗）的設施先不套用，由面板提示使用者。
+  const conditions = {
+    ...filter,
+    facilities: filter.facilities.filter((id) => isEmbeddedFacilityId(id) || options.facilityIndexes?.has(id)),
+  };
+  const livabilityActive = hasLivabilityConditions(conditions);
   const selectedCategories = new Set<BuildingCategory>(filter.categories);
   const out: BuildingPointFeature[] = [];
   let matchedTransactionCount = 0;
@@ -234,7 +240,10 @@ export function applyBuildingSearchFilter(
       const measurements = props.livability?.measurements;
       if (!measurements) continue;
       const facts = livabilityFactsFromMeasurements(measurements, options.includeTempleNimby);
-      if (!matchesLivabilityConditions(facts, filter, (facility) => embeddedFacilityDistanceM(facts, facility))) continue;
+      const distanceM = (facility: FinderFacilityId) => (isEmbeddedFacilityId(facility)
+        ? embeddedFacilityDistanceM(facts, facility)
+        : options.facilityIndexes!.get(facility)!.nearestDistanceM(f.geometry.coordinates, filter.facilityDistanceM));
+      if (!matchesLivabilityConditions(facts, conditions, distanceM)) continue;
     }
 
     const matchingTxs = priceActive ? props.transactions.filter((tx) => matchesSearchPrice(tx, filter)) : null;
@@ -325,7 +334,7 @@ export function loadSearchFilterFromStorage(
       mrtMaxM: positiveNum(parsed.mrtMaxM),
       busMaxM: positiveNum(parsed.busMaxM),
       facilities: Array.isArray(parsed.facilities)
-        ? EMBEDDED_FACILITY_IDS.filter((id) => (parsed.facilities as unknown[]).includes(id))
+        ? FACILITY_IDS.filter((id) => (parsed.facilities as unknown[]).includes(id))
         : [],
       facilityDistanceM: positiveNum(parsed.facilityDistanceM) ?? DEFAULT_FACILITY_DISTANCE_M,
       excludeNimby: parsed.excludeNimby === true,
