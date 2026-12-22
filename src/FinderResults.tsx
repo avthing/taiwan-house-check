@@ -68,7 +68,7 @@ export function FinderResults({ status, progress, results, outcome, selectedRank
       {outcome && outcome.excludedUnknownAgeCount > 0 && (
         <p className={styles.noticeText} role="note">{formatUnknownAgeNotice(outcome.excludedUnknownAgeCount)}</p>
       )}
-      {outcome?.poiWarnings.map((warning) => (
+      {outcome && [...outcome.incompleteWarnings, ...outcome.poiWarnings].map((warning) => (
         <p key={warning} className={styles.noticeText} role="note">{warning}</p>
       ))}
 
