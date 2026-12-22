@@ -232,6 +232,7 @@ export async function loadFinderCityBuildings(
                 latest: f.properties.latest,
                 latestAny: f.properties.latestAny ?? null,
                 areaPing: transaction?.areaPing ?? null,
+                rooms: transaction?.layout?.rooms ?? null,
                 buildingCategory: f.properties.buildingCategory,
                 hasManagementOrg: f.properties.hasManagementOrg,
                 livability: f.properties.livability,
@@ -515,6 +516,7 @@ function isFinderBuilding(value: unknown): value is FinderBuilding {
     isNumberOrNull(b.unitPrice) &&
     isNumberOrNull(b.totalPrice) &&
     (b.areaPing === undefined || isNumberOrNull(b.areaPing)) &&
+    (b.rooms === undefined || isNumberOrNull(b.rooms)) &&
     typeof b.priceIsSpecial === 'boolean' &&
     isNumberOrNull(b.score) &&
     (b.scoreLocal === undefined || isNumberOrNull(b.scoreLocal)) &&
@@ -558,6 +560,7 @@ function isFinderCriteria(value: unknown): value is Omit<FinderCriteria, 'ageMin
     isNumberOrNull(c.totalPriceMax) &&
     (c.areaMin === undefined || isNumberOrNull(c.areaMin)) &&
     (c.areaMax === undefined || isNumberOrNull(c.areaMax)) &&
+    (c.rooms === undefined || (Array.isArray(c.rooms) && c.rooms.every((n) => typeof n === 'number'))) &&
     isNumberOrNull(c.mrtMaxM) &&
     isNumberOrNull(c.busMaxM) &&
     typeof c.facilityDistanceM === 'number' &&

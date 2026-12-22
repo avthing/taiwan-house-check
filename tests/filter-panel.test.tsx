@@ -120,7 +120,7 @@ describe('版面：新手與專家', () => {
       expect(host.textContent).toContain(label);
     }
     expect(host.textContent).not.toContain('學校');
-    expect(host.textContent).not.toContain('幾房');
+    expect(host.textContent).toContain('幾房');
 
     act(() => root.render(<FilterPanel {...makeProps({ mode: 'expert' })} />));
     expect(host.textContent).not.toContain('地圖立刻跟著篩');

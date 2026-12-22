@@ -50,7 +50,7 @@ export const MAP_URL_PARAMS: readonly string[] = [
   'pfBasis', 'pfMin', 'pfMax', 'pfCats', // 舊分享連結：解碼仍接受，新連結改用 sf*
   'sfCats',
   'sfUnitMin', 'sfUnitMax', 'sfTotalMin', 'sfTotalMax', 'sfScore', 'sf921', 'sfMgmt',
-  'sfAreaMin', 'sfAreaMax',
+  'sfAreaMin', 'sfAreaMax', 'sfRooms',
   'sfAgeMin', 'sfAgeMax', 'sfAgeCustom', 'sfSeis',
   'sfMrt', 'sfBus', 'sfFac', 'sfFacDist', 'sfNimby', 'sfHaz',
   'cmpA', 'cmpB',

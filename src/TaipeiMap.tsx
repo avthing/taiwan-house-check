@@ -108,6 +108,7 @@ import {
   createDefaultSearchFilter,
   isSearchFilterActive,
 } from './searchFilter';
+import { hasLayoutData } from './searchFilter';
 import { finderFilterKey } from './analytics/filters';
 import { FilterPanel } from './FilterPanel';
 import type { FinderStatus } from './FinderResults';
@@ -2146,6 +2147,7 @@ export function TaipeiMap() {
               mode={mode}
               cityName={activeCity.name}
               pricePointsAvailable={Boolean(pricePointsIndex)}
+              layoutMissing={searchFilter.rooms.length > 0 && allLoadedFeatures.length > 0 && !hasLayoutData(allLoadedFeatures)}
               filter={searchFilter}
               onFilterChange={handleSearchFilterChange}
               onClearAll={handleClearAllFilters}

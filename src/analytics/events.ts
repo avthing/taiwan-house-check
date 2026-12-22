@@ -15,6 +15,8 @@ export type ExploreFilterEvent = {
   unitMax?: string;
   areaMin?: AreaBand;
   areaMax?: AreaBand;
+  /** 幾房（1–4，4＝4 房以上），逗號分隔。 */
+  rooms?: string;
   score?: string;
   ageMin?: AgeBand;
   ageMax?: AgeBand;

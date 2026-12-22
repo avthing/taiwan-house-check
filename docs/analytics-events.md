@@ -37,6 +37,7 @@
 | 探索 `explore` | `ageMin`、`ageMax` | 屋齡下限、上限級距 |
 | 探索 `explore` | `post921Only`、`hasManagementOnly` | 布林 |
 | 探索 `explore` | `newSeismic` | 布林，勾選新耐震規範世代（推估） |
+| 探索 `explore` | `rooms` | 勾選的房數（1–4，4＝4 房以上），逗號分隔 |
 | 探索 `explore` | `categories`、`nimbyHidden` | 已知建物分類 ID、已知嫌惡設施類別名稱 |
 | 探索 `explore` | `mrt`、`bus` | 捷運、公車的距離級距 |
 | 探索 `explore` | `facilities`、`facilityDistance` | 已知找房設施 ID（公園、醫院、診所）；設施距離級距，只在有勾設施時送 |
@@ -76,7 +77,7 @@
 | `blob11` | `surface` |
 | `blob12`－`blob15` | 依序為 `totalMin`、`totalMax`、`unitMin`、`unitMax` |
 | `blob16`－`blob19` | 依序為 `mrt`、`bus`、`facilityDistance`、`facilities` |
-| `blob20` | 固定鍵的篩選補充 JSON，依序為 `score`、`priceBasis`、`priceMin`、`priceMax`、`categories`、`nimbyHidden`、`cities`、`ageMin`、`ageMax`、`areaMin`、`areaMax`。缺少的鍵會省略 |
+| `blob20` | 固定鍵的篩選補充 JSON，依序為 `score`、`priceBasis`、`priceMin`、`priceMax`、`categories`、`nimbyHidden`、`cities`、`ageMin`、`ageMax`、`areaMin`、`areaMax`、`rooms`。缺少的鍵會省略 |
 | `double1` | 臺灣時間小時，0－23 |
 | `double2` | 臺灣時間星期，0 為星期日，6 為星期六 |
 | `double3`－`double4` | 依序為 `on`、`ok` |
