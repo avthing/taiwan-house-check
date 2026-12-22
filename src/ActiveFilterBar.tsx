@@ -3,6 +3,7 @@ import { BUILDING_CATEGORY_MAP } from './buildingPointsTypes';
 import { ALL_BUILDING_CATEGORIES, formatPriceRangeLabel, formatRangeLabel, isCategoryFilterActive } from './priceFilter';
 import { formatUnknownAgeNotice, hasBuildingAgeCondition, readAgeSelection, SEISMIC_OPTIONS } from './buildingAgeFilter';
 import { createDefaultSearchFilter, isSearchFilterActive, searchFilterAgeCriteria } from './searchFilter';
+import { roomLabel } from './searchFilter';
 import { EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
 import type { BuildingSearchFilterState } from './searchFilter';
 
@@ -49,6 +50,10 @@ export function ActiveFilterBar({
   }
   if (areaLabel) {
     chips.push({ label: areaLabel, aria: `移除篩選：${areaLabel}`, remove: () => onChange({ ...filter, areaMin: null, areaMax: null }) });
+  }
+  if (filter.rooms.length > 0) {
+    const label = `近一年有 ${filter.rooms.map(roomLabel).join('、')} 成交`;
+    chips.push({ label, aria: `移除篩選：${label}`, remove: () => onChange({ ...filter, rooms: [] }) });
   }
   if (catActive) {
     chips.push({

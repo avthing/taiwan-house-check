@@ -31,7 +31,24 @@ import type { PriceFilterState } from './priceFilter';
 
 export { isPost921Built } from './buildingAgeFilter';
 
+/** 幾房選項；4 代表「4 房以上」。房數 0（未填或開放式）不屬於任何選項。 */
+export const ROOM_OPTIONS = [1, 2, 3, 4] as const;
+export const roomLabel = (n: number): string => (n >= 4 ? '4 房以上' : `${n} 房`);
+export const normalizeRooms = (values: readonly unknown[]): number[] => ROOM_OPTIONS.filter((n) => values.includes(n));
+
+export function matchesRooms(rooms: number | null | undefined, selected: readonly number[]): boolean {
+  if (selected.length === 0) return true;
+  return rooms != null && rooms > 0 && selected.includes(Math.min(rooms, 4));
+}
+
+/** 資料包是否帶格局欄位（舊資料包沒有，需在介面說明）。 */
+export function hasLayoutData(features: readonly BuildingPointFeature[]): boolean {
+  return features.some((f) => f.properties.transactions.some((tx) => tx.layout !== undefined));
+}
+
 export type BuildingSearchFilterState = AgeSelection & {
+  /** 要保留的房數（複選為「或」）；空陣列＝不限。 */
+  rooms: number[];
   unitMin: number | null;
   unitMax: number | null;
   areaMin: number | null;
@@ -67,6 +84,7 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
     totalMin: null,
     totalMax: null,
     minScore: null,
+    rooms: [],
     ...DEFAULT_AGE_RANGE,
     post921Only: false,
     newSeismic: false,
@@ -108,14 +126,15 @@ export function searchFilterAgeCriteria(filter: BuildingSearchFilterState): Buil
   return { ageMin: filter.ageMin, ageMax: filter.ageMax, post921: filter.post921Only, newSeismic: filter.newSeismic };
 }
 
-/** 交易層級的範圍條件，包含單價、總價與權狀坪數。 */
+/** 交易層級的條件，包含單價、總價、權狀坪數與幾房。 */
 export function hasPriceCondition(filter: BuildingSearchFilterState): boolean {
   return filter.unitMin !== null || filter.unitMax !== null
     || filter.totalMin !== null || filter.totalMax !== null
-    || filter.areaMin !== null || filter.areaMax !== null;
+    || filter.areaMin !== null || filter.areaMax !== null
+    || filter.rooms.length > 0;
 }
 
-/** 交易層級的單價、總價與坪數上下限（含端點，null 為不限，同一筆須全部符合）。 */
+/** 交易層級的單價、總價、坪數上下限與幾房（含端點，null 為不限，同一筆須全部符合）。 */
 export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSearchFilterState): boolean {
   if (filter.unitMin !== null && tx.unitPriceWan < filter.unitMin) return false;
   if (filter.unitMax !== null && tx.unitPriceWan > filter.unitMax) return false;
@@ -123,6 +142,7 @@ export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSear
   if (filter.totalMax !== null && tx.totalPriceWan > filter.totalMax) return false;
   if (filter.areaMin !== null && (tx.areaPing == null || tx.areaPing < filter.areaMin)) return false;
   if (filter.areaMax !== null && (tx.areaPing == null || tx.areaPing > filter.areaMax)) return false;
+  if (!matchesRooms(tx.layout?.rooms, filter.rooms)) return false;
   return true;
 }
 
@@ -297,6 +317,7 @@ export function loadSearchFilterFromStorage(
         ? parsed.minScore
         : null,
       ...readAgeSelection(parsed),
+      rooms: Array.isArray(parsed.rooms) ? normalizeRooms(parsed.rooms) : [],
       post921Only: parsed.post921Only === true,
       newSeismic: parsed.newSeismic === true,
       hasManagementOnly: parsed.hasManagementOnly === true,

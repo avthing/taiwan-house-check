@@ -201,6 +201,7 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
               <th scope="col" className={styles.isNum}>總價（萬）</th>
               <th scope="col" className={styles.isNum}>單價（萬／坪）</th>
               <th scope="col" className={styles.isNum}>建坪</th>
+              <th scope="col">格局</th>
               <th scope="col" className={styles.isNum}>屋齡</th>
               <th scope="col">車位</th>
               <th scope="col">交易性質</th>
@@ -224,6 +225,7 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
                 <td className={`${styles.isNum} ${styles.isStrong}`}>{tx.totalPriceWan.toLocaleString('zh-TW', { maximumFractionDigits: 1 })}</td>
                 <td className={`${styles.isNum} ${styles.isStrong}`}>{tx.unitPriceWan.toFixed(1)}</td>
                 <td className={`${styles.isNum} ${styles.isNowrap}`}>{tx.areaPing !== null ? `${tx.areaPing.toFixed(1)} 坪` : '—'}</td>
+                <td className={styles.isNowrap}>{tx.layout ? `${tx.layout.rooms} 房 ${tx.layout.halls} 廳 ${tx.layout.baths} 衛` : '—'}</td>
                 <td className={`${styles.isNum} ${styles.isNowrap}`}>{tx.ageYears !== null ? `${tx.ageYears.toFixed(1)} 年` : '—'}</td>
                 <td className={styles.isNowrap}>{tx.hasParking ? (tx.parkingType ?? '含車位') : '無'}</td>
                 <td>

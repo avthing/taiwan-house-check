@@ -15,6 +15,7 @@
  *   跟隨寺廟計分偏好版本；基隆／舊資料包 fallback 全國分數）。
  */
 
+import { matchesRooms } from './searchFilter';
 import {
   computeScoreTotalFromMeasurements,
   formatHazardSummary,
@@ -83,6 +84,8 @@ export type FinderCriteria = BuildingAgeCriteria & AgeSelection & {
   totalPriceMin?: number | null;
   areaMin?: number | null;
   areaMax?: number | null;
+  /** 幾房（4＝4 房以上）；以最近一筆成交比對。 */
+  rooms?: number[];
   /** 環境評分總分下限（縣市分數為主，與地圖同口徑）。 */
   minScore?: number | null;
   /** 要保留的房屋類型；缺省或全選＝不限。 */
@@ -155,6 +158,8 @@ export type FinderBuilding = {
   totalPrice: number | null;
   /** 與最近成交價格同一筆的權狀坪數，舊快取可能缺少。 */
   areaPing?: number | null;
+
+  rooms?: number | null;
   /** 價格是否來自特殊交易（latestAny），顯示時加 ※。 */
   priceIsSpecial: boolean;
   /** 主顯示總分：縣市分數（基隆／舊包 fallback 全國分數）；無評分資料為 null（不列入結果）。 */
@@ -201,6 +206,8 @@ export function projectFinderBuilding(
     builtYearMonth?: string | null;
     ageYears?: number | null;
     areaPing?: number | null;
+
+    rooms?: number | null;
     latest: { unitPriceWan: number; totalPriceWan: number } | null;
     latestAny: { unitPriceWan: number; totalPriceWan: number } | null;
     buildingCategory?: BuildingCategory;
@@ -256,6 +263,8 @@ export function projectFinderBuilding(
     unitPrice: priceSource?.unitPriceWan ?? null,
     totalPrice: priceSource?.totalPriceWan ?? null,
     areaPing: input.areaPing ?? null,
+
+    rooms: input.rooms ?? null,
     priceIsSpecial: input.latest === null && input.latestAny !== null,
     score: scoreLocal ?? scoreNational,
     scoreLocal,
@@ -371,6 +380,7 @@ function matchesOtherFinderCriteria(b: FinderBuilding, criteria: FinderCriteria,
     if (price === null || (min !== null && price < min) || (max !== null && price > max)) return false;
   }
   if (criteria.minScore != null && b.score < criteria.minScore) return false;
+  if (!matchesRooms(b.rooms, criteria.rooms ?? [])) return false;
   if (criteria.categories && isCategoryFilterActive({ categories: criteria.categories })
     && !criteria.categories.includes(b.buildingCategory ?? 'other')) return false;
   if (criteria.hasManagementOnly && b.hasManagementOrg !== true) return false;
