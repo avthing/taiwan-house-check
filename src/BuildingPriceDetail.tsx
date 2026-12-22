@@ -16,7 +16,7 @@ import { LivabilityScorePanel } from './LivabilityScorePanel';
 import type { LivabilityWeights } from './livabilityScore';
 import type { UiMode } from './modePreference';
 import type { LngLat, PoiRadiusSummary } from './focusMode';
-import { streetViewUrl } from './streetView';
+import { shadeMapUrl, streetViewUrl } from './streetView';
 import { PoiRadiusTable } from './PoiRadiusTable';
 import headerStyles from './BuildingPriceDetailHeader.module.css';
 import styles from './BuildingDetail.module.css';
@@ -114,6 +114,15 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
                 aria-label="看街景：在新分頁開啟 Google 街景（座標為建物錨點，畫面可能偏幾棟）"
               >
                 看街景 ↗
+              </a>
+              <a
+                className={headerStyles.streetView}
+                href={shadeMapUrl(coordinates)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="看日照：在新分頁開啟 ShadeMap 陰影模擬（當天上午 9 點，非本站資料）"
+              >
+                看日照 ↗
               </a>
               <span className={headerStyles.streetViewNote}>座標為建物錨點，畫面可能偏幾棟。</span>
             </p>
