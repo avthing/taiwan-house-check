@@ -18,10 +18,11 @@ import { ALL_BUILDING_CATEGORIES, isCategoryFilterActive, validatePriceRange } f
 import type { PriceFilterBasis, PriceFilterState } from '../priceFilter';
 import { createDefaultNimbyDisplayFilter, NIMBY_SUBCATEGORIES } from '../nimbyDisplayFilter';
 import type { NimbyDisplayFilterState } from '../nimbyDisplayFilter';
+import { normalizeRooms } from '../searchFilter';
 import { createDefaultSearchFilter, mergeLegacyPriceFilter, validateSearchFilter } from '../searchFilter';
 import type { BuildingSearchFilterState } from '../searchFilter';
 import { MAX_AGE_BOUND, readAgeSelection } from '../buildingAgeFilter';
-import { DEFAULT_FACILITY_DISTANCE_M, EMBEDDED_FACILITY_IDS } from '../livabilityConditions';
+import { DEFAULT_FACILITY_DISTANCE_M, FACILITY_IDS } from '../livabilityConditions';
 import type { BuildingCategory, PriceDisplayMode } from '../buildingPointsTypes';
 import { COMPARISON_SLOTS, comparisonSlotFor, encodeComparisonCoordinates, isWithinCityBounds } from '../placeComparison';
 import type { ComparisonPlaces } from '../placeComparison';
@@ -195,6 +196,7 @@ export function encodeUrlState(state: UrlShareState, defaults: UrlEncodeDefaults
   if (sf.unitMax !== null) push('sfUnitMax', String(sf.unitMax));
   if (sf.areaMin !== null) push('sfAreaMin', String(sf.areaMin));
   if (sf.areaMax !== null) push('sfAreaMax', String(sf.areaMax));
+  if (sf.rooms.length > 0) push('sfRooms', sf.rooms.join(','));
   if (sf.totalMin !== null) push('sfTotalMin', String(sf.totalMin));
   if (sf.totalMax !== null) push('sfTotalMax', String(sf.totalMax));
   if (sf.minScore !== null) push('sfScore', String(sf.minScore));
@@ -317,7 +319,7 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   const parseFacilities = (raw: string | null) => {
     if (raw === null) return [];
     const wanted = new Set(raw.split(',').map((s) => s.trim()));
-    return EMBEDDED_FACILITY_IDS.filter((id) => wanted.has(id));
+    return FACILITY_IDS.filter((id) => wanted.has(id));
   };
 
   // 舊分享連結的獨立金額篩選（pf*）：非法整組丟棄；合法者之後併入同一份 searchFilter。
@@ -342,7 +344,7 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
   let searchFilter: BuildingSearchFilterState | null = null;
   const hasSf = params.has('sfUnitMin') || params.has('sfUnitMax') || params.has('sfTotalMin')
     || params.has('sfTotalMax') || params.has('sfScore') || params.has('sf921') || params.has('sfMgmt')
-    || params.has('sfAreaMin') || params.has('sfAreaMax')
+    || params.has('sfAreaMin') || params.has('sfAreaMax') || params.has('sfRooms')
     || params.has('sfAgeMin') || params.has('sfAgeMax') || params.has('sfSeis')
     || params.has('sfMrt') || params.has('sfBus') || params.has('sfFac') || params.has('sfFacDist')
     || params.has('sfNimby') || params.has('sfHaz');
@@ -365,6 +367,7 @@ export function decodeUrlSearch(search: string): DecodedUrlState {
         unitMax: sfNums.sfUnitMax,
         areaMin: sfNums.sfAreaMin,
         areaMax: sfNums.sfAreaMax,
+        rooms: normalizeRooms((params.get('sfRooms') ?? '').split(',').map(Number)),
         totalMin: sfNums.sfTotalMin,
         totalMax: sfNums.sfTotalMax,
         minScore: sfScore.sfScore,

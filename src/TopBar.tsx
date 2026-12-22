@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { CITY_CONFIGS } from './cityConfig';
+import { escapePriority, useEscapeLayer } from './escapeLayers';
 import type { UiMode } from './modePreference';
 import styles from './TopBar.module.css';
 
@@ -17,6 +19,92 @@ export type TopBarProps = {
   mode: UiMode;
   onModeChange: (mode: UiMode) => void;
 };
+
+const MENU_LINKS = [
+  { href: '/intro', label: '網站介紹' },
+  { href: '/sources', label: '資料來源' },
+  { href: '/privacy', label: '隱私聲明' },
+];
+
+/** 低頻項目收進「更多」：方向鍵移動、Enter 選取、Esc／點外面／焦點移出即關閉。 */
+function MoreMenu({ onOpenGuide }: { onOpenGuide: () => void }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const items = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+  useEscapeLayer(escapePriority.popover, open, () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    items()[0]?.focus();
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  function handleKeyDown(event: KeyboardEvent) {
+    const list = items();
+    const index = list.indexOf(document.activeElement as HTMLElement);
+    const next = {
+      ArrowDown: (index + 1) % list.length,
+      ArrowUp: (index - 1 + list.length) % list.length,
+      Home: 0,
+      End: list.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    list[next]?.focus();
+  }
+
+  return (
+    <div
+      className={styles.moreWrap}
+      ref={rootRef}
+      onBlur={(event) => {
+        if (event.relatedTarget && !rootRef.current?.contains(event.relatedTarget as Node)) setOpen(false);
+      }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        className={styles.moreBtn}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        更多 <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div ref={menuRef} className={styles.menu} role="menu" aria-label="更多" onKeyDown={handleKeyDown}>
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className={styles.menuItem}
+            onClick={() => {
+              setOpen(false);
+              onOpenGuide();
+            }}
+          >
+            使用說明
+          </button>
+          {MENU_LINKS.map((link) => (
+            <a key={link.href} role="menuitem" tabIndex={-1} className={styles.menuItem} href={link.href}>
+              {link.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** 頂部指令列（Phase 4，依 ui-draft）：品牌＋地址搜尋＋城市切換＋模式切換＋回饋＋設定。 */
 export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, onOpenGuide, addressSearchSlot, mode, onModeChange }: TopBarProps) {
@@ -80,38 +168,7 @@ export function TopBar({ cityId, onCityChange, onOpenSettings, onOpenFeedback, o
         </svg>
         回饋
       </button>
-      <a
-        className={styles.introLink}
-        href="/intro"
-        aria-label="網站介紹"
-        title="網站介紹"
-      >
-        介紹
-      </a>
-      <a className={styles.introLink} href="/sources">
-        資料來源
-      </a>
-      <a className={`${styles.introLink} ${styles.privacyLink}`} href="/privacy">
-        隱私
-      </a>
-      <button
-        type="button"
-        className={styles.guideBtn}
-        aria-label="新手引導"
-        title="新手引導"
-        onClick={onOpenGuide}
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
-          <path
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            d="M9.2 9a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1-1.5 2.1"
-          />
-          <circle cx="12" cy="17.4" r="1.15" fill="currentColor" />
-        </svg>
-      </button>
+      <MoreMenu onOpenGuide={onOpenGuide} />
       <button
         type="button"
         className={styles.gearBtn}

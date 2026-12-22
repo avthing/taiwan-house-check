@@ -136,6 +136,16 @@ describe('encodeUrlState', () => {
 });
 
 describe('decodeUrlSearch', () => {
+  it('幾房寫進 sfRooms，預設不寫，不合法值丟棄', () => {
+    const state = defaultState();
+    expect(encodeUrlState(state, EMPTY_DEFAULTS)).not.toContain('sfRooms');
+    state.searchFilter = { ...state.searchFilter, rooms: [2, 4] };
+    const encoded = encodeUrlState(state, EMPTY_DEFAULTS);
+    expect(new URLSearchParams(encoded).get('sfRooms')).toBe('2,4');
+    expect(decodeUrlSearch(encoded).searchFilter).toEqual(state.searchFilter);
+    expect(decodeUrlSearch('?sfRooms=0,9,x,3').searchFilter?.rooms).toEqual([3]);
+  });
+
   it('屋齡、完成時間與手填狀態可分享，只有 sf921 的舊網址仍可還原', () => {
     const state = defaultState();
     state.searchFilter = { ...state.searchFilter, ageMin: 0, ageMax: 60, post921Only: true, newSeismic: true };

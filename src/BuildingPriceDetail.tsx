@@ -16,7 +16,7 @@ import { LivabilityScorePanel } from './LivabilityScorePanel';
 import type { LivabilityWeights } from './livabilityScore';
 import type { UiMode } from './modePreference';
 import type { LngLat, PoiRadiusSummary } from './focusMode';
-import { streetViewUrl } from './streetView';
+import { shadeMapUrl, streetViewUrl } from './streetView';
 import { PoiRadiusTable } from './PoiRadiusTable';
 import headerStyles from './BuildingPriceDetailHeader.module.css';
 import styles from './BuildingDetail.module.css';
@@ -115,6 +115,15 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
               >
                 看街景 ↗
               </a>
+              <a
+                className={headerStyles.streetView}
+                href={shadeMapUrl(coordinates)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="看日照：在新分頁開啟 ShadeMap 陰影模擬（當天上午 9 點，非本站資料）"
+              >
+                看日照 ↗
+              </a>
               <span className={headerStyles.streetViewNote}>座標為建物錨點，畫面可能偏幾棟。</span>
             </p>
           )}
@@ -201,6 +210,7 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
               <th scope="col" className={styles.isNum}>總價（萬）</th>
               <th scope="col" className={styles.isNum}>單價（萬／坪）</th>
               <th scope="col" className={styles.isNum}>建坪</th>
+              <th scope="col">格局</th>
               <th scope="col" className={styles.isNum}>屋齡</th>
               <th scope="col">車位</th>
               <th scope="col">交易性質</th>
@@ -224,6 +234,7 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
                 <td className={`${styles.isNum} ${styles.isStrong}`}>{tx.totalPriceWan.toLocaleString('zh-TW', { maximumFractionDigits: 1 })}</td>
                 <td className={`${styles.isNum} ${styles.isStrong}`}>{tx.unitPriceWan.toFixed(1)}</td>
                 <td className={`${styles.isNum} ${styles.isNowrap}`}>{tx.areaPing !== null ? `${tx.areaPing.toFixed(1)} 坪` : '—'}</td>
+                <td className={styles.isNowrap}>{tx.layout ? `${tx.layout.rooms} 房 ${tx.layout.halls} 廳 ${tx.layout.baths} 衛` : '—'}</td>
                 <td className={`${styles.isNum} ${styles.isNowrap}`}>{tx.ageYears !== null ? `${tx.ageYears.toFixed(1)} 年` : '—'}</td>
                 <td className={styles.isNowrap}>{tx.hasParking ? (tx.parkingType ?? '含車位') : '無'}</td>
                 <td>

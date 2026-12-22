@@ -3,7 +3,8 @@ import { BUILDING_CATEGORY_MAP } from './buildingPointsTypes';
 import { ALL_BUILDING_CATEGORIES, formatPriceRangeLabel, formatRangeLabel, isCategoryFilterActive } from './priceFilter';
 import { formatUnknownAgeNotice, hasBuildingAgeCondition, readAgeSelection, SEISMIC_OPTIONS } from './buildingAgeFilter';
 import { createDefaultSearchFilter, isSearchFilterActive, searchFilterAgeCriteria } from './searchFilter';
-import { EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
+import { roomLabel } from './searchFilter';
+import { FINDER_FACILITY_MAP } from './livabilityConditions';
 import type { BuildingSearchFilterState } from './searchFilter';
 
 export type ActiveFilterBarProps = {
@@ -50,6 +51,10 @@ export function ActiveFilterBar({
   if (areaLabel) {
     chips.push({ label: areaLabel, aria: `移除篩選：${areaLabel}`, remove: () => onChange({ ...filter, areaMin: null, areaMax: null }) });
   }
+  if (filter.rooms.length > 0) {
+    const label = `近一年有 ${filter.rooms.map(roomLabel).join('、')} 成交`;
+    chips.push({ label, aria: `移除篩選：${label}`, remove: () => onChange({ ...filter, rooms: [] }) });
+  }
   if (catActive) {
     chips.push({
       label: catLabels.length > 0 ? catLabels.join(' ') : '未選型態',
@@ -69,7 +74,7 @@ export function ActiveFilterBar({
   if (filter.busMaxM !== null) chip(`公車 ${filter.busMaxM} 公尺內`, () => onChange({ ...filter, busMaxM: null }));
   for (const facility of filter.facilities) {
     chip(
-      `${EMBEDDED_FACILITY_LABELS[facility]} ${filter.facilityDistanceM} 公尺內`,
+      `${FINDER_FACILITY_MAP[facility].label} ${filter.facilityDistanceM} 公尺內`,
       () => onChange({ ...filter, facilities: filter.facilities.filter((id) => id !== facility) }),
     );
   }

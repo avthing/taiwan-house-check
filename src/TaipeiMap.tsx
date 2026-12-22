@@ -94,6 +94,8 @@ import {
   registerPoiIconsOnMap,
 } from './poiIconSprites';
 import { applyBuildingFilters, recomputeFilteredDistrictCards } from './buildingFilters';
+import { FINDER_FACILITY_MAP } from './livabilityConditions';
+import { useFacilityIndexes } from './useFacilityIndexes';
 import { mountMapRuntime } from './mapRuntime';
 import { useMapAnalytics } from './analytics/useMapAnalytics';
 import { ConsentBanner } from './consent/ConsentControls';
@@ -108,6 +110,7 @@ import {
   createDefaultSearchFilter,
   isSearchFilterActive,
 } from './searchFilter';
+import { hasLayoutData } from './searchFilter';
 import { finderFilterKey } from './analytics/filters';
 import { FilterPanel } from './FilterPanel';
 import type { FinderStatus } from './FinderResults';
@@ -791,13 +794,21 @@ export function TaipeiMap() {
     }
   }, [buildingPriceTiers]);
 
+  const facility = useFacilityIndexes(cityId, searchFilter.facilities);
+  const facilityIndexesRef = useRef(facility.indexes);
+  facilityIndexesRef.current = facility.indexes;
+  const facilityNames = (ids: typeof facility.loading) => ids.map((id) => FINDER_FACILITY_MAP[id].label).join('、');
+  const facilityNotice = facility.failed.length > 0
+    ? `${facilityNames(facility.failed)}資料載入失敗，這項條件沒有套用。`
+    : facility.loading.length > 0 ? `${facilityNames(facility.loading)}資料載入中…` : null;
+
   const globalFilterSummary = useMemo(() => {
     const t0 = performance.now();
     // 與地圖視窗同步共用 applyBuildingFilters；cityId 兩處一致，評分下限才不會口徑不同
-    const res = applyBuildingFilters(allLoadedFeatures, searchFilter, { includeTempleNimby, cityId });
+    const res = applyBuildingFilters(allLoadedFeatures, searchFilter, { includeTempleNimby, cityId, facilityIndexes: facility.indexes });
     const recomputeMs = Math.round((performance.now() - t0) * 100) / 100;
     return { ...res, recomputeMs };
-  }, [allLoadedFeatures, searchFilter, includeTempleNimby, cityId]);
+  }, [allLoadedFeatures, searchFilter, includeTempleNimby, cityId, facility.indexes]);
 
   // 行政區卡片隨全部條件重算（金額、房屋類型、評分、屋齡、管理組織）
   const displayedDistrictCards = useMemo(() => {
@@ -1025,7 +1036,11 @@ export function TaipeiMap() {
     const { filteredFeatures } = applyBuildingFilters(
       rawInIntersecting,
       storeState.searchFilter,
-      { includeTempleNimby: storeState.includeTempleNimby, cityId: storeState.cityId },
+      {
+        includeTempleNimby: storeState.includeTempleNimby,
+        cityId: storeState.cityId,
+        facilityIndexes: facilityIndexesRef.current,
+      },
     );
     const filterRecomputeMs = Math.round((performance.now() - filterT0) * 100) / 100;
 
@@ -1607,7 +1622,7 @@ export function TaipeiMap() {
   // 逐棟成交圖層開關、篩選條件、索引載入完成或地圖就緒時同步叢集、WebGL 圖示與價格標籤
   useEffect(() => {
     void syncPricePointsViewport();
-  }, [pricePointsEnabled, pricePointsIndex, searchFilter, includeTempleNimby, mapReadyTick, syncPricePointsViewport]);
+  }, [pricePointsEnabled, pricePointsIndex, searchFilter, includeTempleNimby, mapReadyTick, syncPricePointsViewport, facility.indexes]);
 
   // 專注模式：選取建物時畫 500／1000／1500m 距離圈並把建物圖層篩到只剩該棟；
   // 取消選取（關閉面板或 Esc）時清掉圈圈並還原全部建物，狀態不留半套。
@@ -2146,6 +2161,9 @@ export function TaipeiMap() {
               mode={mode}
               cityName={activeCity.name}
               pricePointsAvailable={Boolean(pricePointsIndex)}
+              layoutMissing={searchFilter.rooms.length > 0 && allLoadedFeatures.length > 0 && !hasLayoutData(allLoadedFeatures)}
+
+              facilityNotice={facilityNotice}
               filter={searchFilter}
               onFilterChange={handleSearchFilterChange}
               onClearAll={handleClearAllFilters}

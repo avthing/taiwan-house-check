@@ -11,14 +11,15 @@
 import type { BuildingCategory, BuildingPointFeature, BuildingPointProperties, BuildingTransaction } from './buildingPointsTypes';
 import { primaryScoreTotal } from './livabilityScore';
 import {
+  isEmbeddedFacilityId,
   DEFAULT_FACILITY_DISTANCE_M,
-  EMBEDDED_FACILITY_IDS,
+  FACILITY_IDS,
   embeddedFacilityDistanceM,
   hasLivabilityConditions,
   livabilityFactsFromMeasurements,
   matchesLivabilityConditions,
 } from './livabilityConditions';
-import type { EmbeddedFacilityId } from './livabilityConditions';
+import type { FacilityIndexes, FinderFacilityId } from './livabilityConditions';
 import { DEFAULT_AGE_RANGE, hasBuildingAgeCondition, matchBuildingAge, readAgeSelection, validateAgeRange } from './buildingAgeFilter';
 import type { AgeSelection, BuildingAgeCriteria } from './buildingAgeFilter';
 import {
@@ -31,7 +32,24 @@ import type { PriceFilterState } from './priceFilter';
 
 export { isPost921Built } from './buildingAgeFilter';
 
+/** 幾房選項；4 代表「4 房以上」。房數 0（未填或開放式）不屬於任何選項。 */
+export const ROOM_OPTIONS = [1, 2, 3, 4] as const;
+export const roomLabel = (n: number): string => (n >= 4 ? '4 房以上' : `${n} 房`);
+export const normalizeRooms = (values: readonly unknown[]): number[] => ROOM_OPTIONS.filter((n) => values.includes(n));
+
+export function matchesRooms(rooms: number | null | undefined, selected: readonly number[]): boolean {
+  if (selected.length === 0) return true;
+  return rooms != null && rooms > 0 && selected.includes(Math.min(rooms, 4));
+}
+
+/** 資料包是否帶格局欄位（舊資料包沒有，需在介面說明）。 */
+export function hasLayoutData(features: readonly BuildingPointFeature[]): boolean {
+  return features.some((f) => f.properties.transactions.some((tx) => tx.layout !== undefined));
+}
+
 export type BuildingSearchFilterState = AgeSelection & {
+  /** 要保留的房數（複選為「或」）；空陣列＝不限。 */
+  rooms: number[];
   unitMin: number | null;
   unitMax: number | null;
   areaMin: number | null;
@@ -50,7 +68,7 @@ export type BuildingSearchFilterState = AgeSelection & {
   /** 公車站距離上限（公尺），null＝不限。 */
   busMaxM: number | null;
   /** 附近要有的設施（每一項都須在 facilityDistanceM 內）。 */
-  facilities: EmbeddedFacilityId[];
+  facilities: FinderFacilityId[];
   facilityDistanceM: number;
   excludeNimby: boolean;
   excludeHazard: boolean;
@@ -67,6 +85,7 @@ export function createDefaultSearchFilter(): BuildingSearchFilterState {
     totalMin: null,
     totalMax: null,
     minScore: null,
+    rooms: [],
     ...DEFAULT_AGE_RANGE,
     post921Only: false,
     newSeismic: false,
@@ -108,14 +127,15 @@ export function searchFilterAgeCriteria(filter: BuildingSearchFilterState): Buil
   return { ageMin: filter.ageMin, ageMax: filter.ageMax, post921: filter.post921Only, newSeismic: filter.newSeismic };
 }
 
-/** 交易層級的範圍條件，包含單價、總價與權狀坪數。 */
+/** 交易層級的條件，包含單價、總價、權狀坪數與幾房。 */
 export function hasPriceCondition(filter: BuildingSearchFilterState): boolean {
   return filter.unitMin !== null || filter.unitMax !== null
     || filter.totalMin !== null || filter.totalMax !== null
-    || filter.areaMin !== null || filter.areaMax !== null;
+    || filter.areaMin !== null || filter.areaMax !== null
+    || filter.rooms.length > 0;
 }
 
-/** 交易層級的單價、總價與坪數上下限（含端點，null 為不限，同一筆須全部符合）。 */
+/** 交易層級的單價、總價、坪數上下限與幾房（含端點，null 為不限，同一筆須全部符合）。 */
 export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSearchFilterState): boolean {
   if (filter.unitMin !== null && tx.unitPriceWan < filter.unitMin) return false;
   if (filter.unitMax !== null && tx.unitPriceWan > filter.unitMax) return false;
@@ -123,6 +143,7 @@ export function matchesSearchPrice(tx: BuildingTransaction, filter: BuildingSear
   if (filter.totalMax !== null && tx.totalPriceWan > filter.totalMax) return false;
   if (filter.areaMin !== null && (tx.areaPing == null || tx.areaPing < filter.areaMin)) return false;
   if (filter.areaMax !== null && (tx.areaPing == null || tx.areaPing > filter.areaMax)) return false;
+  if (!matchesRooms(tx.layout?.rooms, filter.rooms)) return false;
   return true;
 }
 
@@ -182,7 +203,7 @@ export type SearchFilterResult = {
 export function applyBuildingSearchFilter(
   features: readonly BuildingPointFeature[],
   filter: BuildingSearchFilterState,
-  options: { includeTempleNimby: boolean; cityId?: string | null },
+  options: { includeTempleNimby: boolean; cityId?: string | null; facilityIndexes?: FacilityIndexes },
 ): SearchFilterResult {
   if (!isSearchFilterActive(filter)) {
     let txTotal = 0;
@@ -193,7 +214,12 @@ export function applyBuildingSearchFilter(
   const priceActive = hasPriceCondition(filter);
   const ageCriteria = searchFilterAgeCriteria(filter);
   const categoryActive = isCategoryFilterActive(filter);
-  const livabilityActive = hasLivabilityConditions(filter);
+  // 周邊資料還沒到（或載入失敗）的設施先不套用，由面板提示使用者。
+  const conditions = {
+    ...filter,
+    facilities: filter.facilities.filter((id) => isEmbeddedFacilityId(id) || options.facilityIndexes?.has(id)),
+  };
+  const livabilityActive = hasLivabilityConditions(conditions);
   const selectedCategories = new Set<BuildingCategory>(filter.categories);
   const out: BuildingPointFeature[] = [];
   let matchedTransactionCount = 0;
@@ -214,7 +240,10 @@ export function applyBuildingSearchFilter(
       const measurements = props.livability?.measurements;
       if (!measurements) continue;
       const facts = livabilityFactsFromMeasurements(measurements, options.includeTempleNimby);
-      if (!matchesLivabilityConditions(facts, filter, (facility) => embeddedFacilityDistanceM(facts, facility))) continue;
+      const distanceM = (facility: FinderFacilityId) => (isEmbeddedFacilityId(facility)
+        ? embeddedFacilityDistanceM(facts, facility)
+        : options.facilityIndexes!.get(facility)!.nearestDistanceM(f.geometry.coordinates, filter.facilityDistanceM));
+      if (!matchesLivabilityConditions(facts, conditions, distanceM)) continue;
     }
 
     const matchingTxs = priceActive ? props.transactions.filter((tx) => matchesSearchPrice(tx, filter)) : null;
@@ -297,6 +326,7 @@ export function loadSearchFilterFromStorage(
         ? parsed.minScore
         : null,
       ...readAgeSelection(parsed),
+      rooms: Array.isArray(parsed.rooms) ? normalizeRooms(parsed.rooms) : [],
       post921Only: parsed.post921Only === true,
       newSeismic: parsed.newSeismic === true,
       hasManagementOnly: parsed.hasManagementOnly === true,
@@ -304,7 +334,7 @@ export function loadSearchFilterFromStorage(
       mrtMaxM: positiveNum(parsed.mrtMaxM),
       busMaxM: positiveNum(parsed.busMaxM),
       facilities: Array.isArray(parsed.facilities)
-        ? EMBEDDED_FACILITY_IDS.filter((id) => (parsed.facilities as unknown[]).includes(id))
+        ? FACILITY_IDS.filter((id) => (parsed.facilities as unknown[]).includes(id))
         : [],
       facilityDistanceM: positiveNum(parsed.facilityDistanceM) ?? DEFAULT_FACILITY_DISTANCE_M,
       excludeNimby: parsed.excludeNimby === true,

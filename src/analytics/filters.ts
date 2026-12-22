@@ -22,6 +22,7 @@ export function serializeExploreFilters({ searchFilter, nimbyDisplayFilter }: Ex
   const maxAreaBand = areaBand(searchFilter.areaMax);
   if (minAreaBand !== undefined) props.areaMin = minAreaBand;
   if (maxAreaBand !== undefined) props.areaMax = maxAreaBand;
+  if (searchFilter.rooms.length > 0) props.rooms = sortedList(searchFilter.rooms.map(String));
   if (minScore !== null) props.score = scoreBand(minScore);
   const minAgeBand = ageBand(ageMin);
   const maxAgeBand = ageBand(ageMax);

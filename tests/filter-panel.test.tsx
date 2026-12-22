@@ -120,7 +120,7 @@ describe('版面：新手與專家', () => {
       expect(host.textContent).toContain(label);
     }
     expect(host.textContent).not.toContain('學校');
-    expect(host.textContent).not.toContain('幾房');
+    expect(host.textContent).toContain('幾房');
 
     act(() => root.render(<FilterPanel {...makeProps({ mode: 'expert' })} />));
     expect(host.textContent).not.toContain('地圖立刻跟著篩');
@@ -276,14 +276,14 @@ describe('更多條件', () => {
     expect(selectFor('捷運站').selectedOptions[0].textContent).toBe('200 公尺內');
   });
 
-  it('附近要有只有公園、醫院、診所；勾了才出現設施距離', () => {
+  it('附近要有列出七種設施；勾了才出現設施距離', () => {
     const props = openMore();
     expect(host.textContent).not.toContain('設施距離');
     click(host.querySelector<HTMLButtonElement>('button[aria-label^="附近要有："]')!);
     const labels = [...host.querySelectorAll('[role="group"][aria-label="附近要有"] label')].map((l) => l.textContent);
-    expect(labels).toEqual(['公園', '醫院', '診所']);
+    expect(labels).toEqual(['學校', '公園', '市場', '醫院', '診所', '藥局', '超商']);
     click(host.querySelector('[role="group"][aria-label="附近要有"] input')!);
-    expect(lastFilter(props).facilities).toEqual(['park']);
+    expect(lastFilter(props).facilities).toEqual(['school']);
 
     const withFacility = { ...createDefaultSearchFilter(), facilities: ['park' as const] };
     const props2 = makeProps({ filter: withFacility, mode: 'expert' });

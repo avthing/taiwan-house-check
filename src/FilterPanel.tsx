@@ -16,8 +16,9 @@ import {
 import { escapePriority, useEscapeLayer } from './escapeLayers';
 import { FinderResults } from './FinderResults';
 import type { FinderStatus } from './FinderResults';
-import { EMBEDDED_FACILITY_IDS, EMBEDDED_FACILITY_LABELS } from './livabilityConditions';
+import { FINDER_FACILITY_LIST } from './livabilityConditions';
 import { MultiSelect } from './MultiSelect';
+import { ROOM_OPTIONS, roomLabel } from './searchFilter';
 import type { UiMode } from './modePreference';
 import {
   ALL_BUILDING_CATEGORIES,
@@ -36,6 +37,10 @@ export type FilterPanelProps = {
   cityName: string;
   /** 目前城市是否有逐棟成交資料（基隆沒有時，條件區停用並顯示說明）。 */
   pricePointsAvailable: boolean;
+  /** 有勾幾房但載入的資料沒有格局欄位（舊資料包）。 */
+  layoutMissing?: boolean;
+  /** 周邊地點資料載入中或失敗的提示。 */
+  facilityNotice?: string | null;
   filter: BuildingSearchFilterState;
   onFilterChange: (next: BuildingSearchFilterState) => void;
   onClearAll: () => void;
@@ -72,7 +77,8 @@ const CITY_OPTIONS = CITY_CONFIGS.map((city) => ({
   hint: city.id === 'keelung' ? '無逐棟資料' : undefined,
 }));
 const CATEGORY_OPTIONS = BUILDING_CATEGORY_LIST.map((c) => ({ value: c.id, label: c.shortLabel }));
-const FACILITY_OPTIONS = EMBEDDED_FACILITY_IDS.map((id) => ({ value: id, label: EMBEDDED_FACILITY_LABELS[id] }));
+const ROOM_SELECT_OPTIONS = ROOM_OPTIONS.map((n) => ({ value: String(n), label: roomLabel(n) }));
+const FACILITY_OPTIONS = FINDER_FACILITY_LIST.map(({ id, label }) => ({ value: id, label }));
 
 /** 數字下拉：固定選項，外加「目前值不在固定選項內」（來自網址或舊存檔）的那一項。 */
 function numberOptions(fixed: readonly number[], current: number | null, format: (n: number) => string) {
@@ -357,6 +363,10 @@ export function FilterPanel({
   mode,
   cityName,
   pricePointsAvailable,
+
+  layoutMissing = false,
+
+  facilityNotice,
   filter,
   onFilterChange,
   onClearAll,
@@ -432,6 +442,17 @@ export function FilterPanel({
             <PriceRow rangeKey="total" filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
             <PriceRow rangeKey="unit" filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
             <PriceRow rangeKey="area" filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
+            <Row label="幾房">
+              <MultiSelect
+                label="幾房"
+                options={ROOM_SELECT_OPTIONS}
+                selected={filter.rooms.map(String)}
+                onChange={(next) => patch({ rooms: next.map(Number) })}
+                disabled={disabled}
+              />
+            </Row>
+            <p className={styles.hint}>看的是近一年成交紀錄，不代表現在有房在賣。</p>
+            {layoutMissing && <p className={styles.unavailable} role="note">此縣市資料尚無格局，無法依幾房篩選。</p>}
             <AgeRow filter={filter} expert={expert} disabled={disabled} onChange={onFilterChange} onError={setValidationError} />
           </section>
 
@@ -491,6 +512,7 @@ export function FilterPanel({
                   disabled={disabled}
                 />
               </Row>
+              {facilityNotice && <p className={styles.hint} role="status">{facilityNotice}</p>}
               {filter.facilities.length > 0 && (
                 <Row label="設施距離" htmlFor={distId}>
                   <select id={distId} className={styles.select} value={String(filter.facilityDistanceM)} disabled={disabled}

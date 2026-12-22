@@ -111,3 +111,5 @@
 ## 五、公開資料包雜湊
 
 九市公開資料包的 SHA-256 與大小以 [`release.json`](../release.json) 的 `cities[].publicBundle` 為唯一權威值，本文件不重抄。`docs/dev-log/2026-12-09/multi-city-rollout-seven-cities.md` 內的舊雜湊已因嫌惡設施補齊與電塔輕級距重組而過時，**請勿引用**。
+
+2026-12-22 起，八個有逐棟資料的城市改用 `data-<城市>-20261222` Release：內容是同名的 `20261206` 資料包加上成交紀錄的 `layout`，資料期別與 `releaseId` 不變（見 `docs/dev-log/2026-12-22/`）。

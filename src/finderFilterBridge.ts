@@ -21,6 +21,7 @@ export function finderCriteriaFromSearchFilter(
     unitPriceMax: filter.unitMax,
     areaMin: filter.areaMin,
     areaMax: filter.areaMax,
+    rooms: [...filter.rooms],
     totalPriceMin: filter.totalMin,
     totalPriceMax: filter.totalMax,
     minScore: filter.minScore,

@@ -42,6 +42,7 @@ const explore = z.strictObject({
   unitMax: z.enum(UNIT_PRICE_BANDS).optional(),
   areaMin: z.enum(AREA_BANDS).optional(),
   areaMax: z.enum(AREA_BANDS).optional(),
+  rooms: allowedList(['1', '2', '3', '4']).optional(),
   score: z.enum(SCORE_BANDS).optional(),
   ageMin: z.enum(AGE_BANDS).optional(),
   ageMax: z.enum(AGE_BANDS).optional(),
@@ -169,6 +170,7 @@ function dataPoint(event: z.infer<typeof eventSchema>, request: Request, url: UR
         ageMax: explore?.ageMax ?? finder?.ageMax,
         areaMin: explore?.areaMin,
         areaMax: explore?.areaMax,
+        rooms: explore?.rooms,
       }) : '',
     ],
     doubles: [
