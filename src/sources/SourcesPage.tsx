@@ -134,6 +134,7 @@ export function SourcesPage() {
         <strong>{siteName}</strong>
         <p>本站程式碼採 <ExternalLink href="https://github.com/avthing/taiwan-house-check/blob/main/LICENSE" text="MIT 授權" />，資料依各來源的授權使用。</p>
         <p>發現資料有誤，請用地圖頁回饋按鈕。</p>
+        <p><ExternalLink href="https://barstudio.dev/" text="由 BarStudio 製作" /></p>
         <PageLinks label="頁尾導覽" introText="回介紹" showPrivacy showIntro />
       </footer>
       <ConsentBanner />

@@ -54,6 +54,7 @@ export function GuideLayout({ breadcrumbs, children }: GuideLayoutProps) {
         <a href="/guides/">買房環境指南</a>
         <a href="/sources">資料來源</a>
         <a href="/privacy">隱私聲明</a>
+        <a href="https://barstudio.dev/">由 BarStudio 製作</a>
         <span>圖資與評分僅供參考，非估價或買賣建議。</span>
       </footer>
       <ConsentBanner />
