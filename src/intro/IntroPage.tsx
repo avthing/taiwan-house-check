@@ -332,7 +332,7 @@ export function IntroPage() {
             </article>
           </div>
           <p className={styles.note} data-reveal>
-            地圖右上方有問號按鈕，點了會帶你實際操作一次：
+            地圖右上方「更多」裡有「使用說明」，點了會帶你實際操作一次：
             點建物、開圖層、給條件找地點。發現資料有誤，
             地圖頁也有回饋按鈕，送出就會開一筆公開的修正紀錄。
           </p>

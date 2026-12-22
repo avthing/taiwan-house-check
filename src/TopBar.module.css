@@ -136,65 +136,77 @@
   outline-offset: 2px;
 }
 
-.introLink {
+.moreWrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.moreBtn {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  gap: 0.35rem;
   height: var(--control-height);
   padding: 0 0.65rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  color: var(--text-muted);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.privacyLink {
-  display: none;
-}
-
-@media (min-width: 640px) {
-  .privacyLink {
-    display: inline-flex;
-  }
-}
-
-.introLink:hover {
-  background: var(--surface-muted);
-  color: var(--accent);
-}
-
-.introLink:focus-visible {
-  outline: 2px solid var(--accent);
-  box-shadow: 0 0 0 3px var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.guideBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: var(--control-height);
-  height: var(--control-height);
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: 50%;
   background: transparent;
   color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  line-height: 1.25;
   cursor: pointer;
 }
 
-.guideBtn:hover {
+.moreBtn:hover {
   background: var(--surface-muted);
   color: var(--accent);
 }
 
-.guideBtn:focus-visible {
+.moreBtn:focus-visible {
   outline: 2px solid var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
   outline-offset: 2px;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-1));
+  z-index: 30;
+  min-width: 10rem;
+  padding: var(--space-1);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem:focus {
+  background: var(--surface-selected);
+}
+
+.menuItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .gearBtn {
