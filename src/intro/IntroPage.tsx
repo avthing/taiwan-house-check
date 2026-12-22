@@ -353,6 +353,7 @@ export function IntroPage() {
         <a className={styles.sourcesLink} href="/guides/">買房環境指南</a>
         <a className={styles.sourcesLink} href="/sources">資料來源</a>
         <a className={styles.sourcesLink} href="/privacy">隱私聲明</a>
+        <a className={styles.sourcesLink} href="https://barstudio.dev/">由 BarStudio 製作</a>
         <span className={styles.footerNote}>
           環境參考分數不含價格資訊；發現資料有誤，地圖頁有回饋按鈕。
         </span>

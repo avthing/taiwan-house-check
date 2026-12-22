@@ -62,6 +62,10 @@ export function PrivacyPage() {
           <p>回饋表單用 Cloudflare Turnstile 確認是真人操作。送出後，回饋內容、你留下的聯絡方式和表單所列的畫面資訊，會送到本專案的 GitHub 問題列表，協助我們重現問題。請先確認內容適合公開。</p>
           <p>有問題請到<a href="/map">地圖頁</a>，使用頂欄的「回饋」。</p>
         </section>
+
+        <section>
+          <p><a href="https://barstudio.dev/">由 BarStudio 製作</a></p>
+        </section>
       </main>
     </div>
   );
