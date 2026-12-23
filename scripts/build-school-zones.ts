@@ -521,7 +521,7 @@ export async function writeSchoolZones(options: SchoolZoneOptions) {
       dataUrl: `/data/${releaseId}/school-zones/${level}.geojson`,
       status: 'available',
       reason: null,
-      usageNotice: '分區由門牌里鄰推估，僅為示意、非官方界線；設籍不代表一定能入學，請以教育局公告為準。',
+      usageNotice: '分區由門牌里鄰推估，僅為示意、非官方界線；設籍不代表一定能入學，請以教育局（處）公告為準。',
       coverage: {
         area: cityName,
         includedCategories: [`${schools.year} 學年度${title}（基本、共同、自由學區）`],

@@ -63,7 +63,7 @@ export type BuildingPointProperties = {
   };
   /** 建物生活機能參考分數（建置階段預算後嵌入；無評分資料時缺席）。 */
   livability?: BuildingLivabilityScore;
-  /** 國小、國中學區（#64；目前只有雙北，其他縣市與舊資料包沒有這個欄位）。 */
+  /** 國小、國中學區（#64；基隆市與舊資料包沒有這個欄位）。 */
   schools?: BuildingSchools;
   transactions: BuildingTransaction[];
 };
