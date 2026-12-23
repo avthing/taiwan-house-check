@@ -1,6 +1,7 @@
 import type { LayerEntry, LayerManifest, LayerScenario } from '../worker/manifest';
 import type { DistrictPriceTiers } from './districtPriceTiers';
 import type { BuildingPriceTiers } from './buildingPointsTypes';
+import { isSchoolLayerId } from './layerDefaults';
 
 export type { LayerEntry, LayerManifest, LayerScenario };
 
@@ -74,6 +75,15 @@ export type LayerLegendOptions = {
 /** 依圖層 ID 回傳對應圖例定義。 */
 export function getLayerLegend(layerId: string, options: LayerLegendOptions = {}): LayerLegend | null {
   switch (layerId) {
+    case 'school-elementary':
+    case 'school-junior':
+      return {
+        note: '分區由門牌推算，僅為示意（115 學年度）；設籍不代表一定能入學。顏色只用來區分相鄰區塊，沒有高低好壞；沒上色的地方是離門牌太遠、未推算。點色塊看校名；與另一個學區圖層一次只能開一個。',
+        items: [
+          { label: '學區交界（推算）', color: '#4a3b78', line: true },
+          { label: '學區範圍', color: 'rgba(78, 121, 167, 0.45)', border: '#4a3b78' },
+        ],
+      };
     case 'district-boundary':
       return {
         items: [
@@ -318,6 +328,7 @@ export function getLayerLegend(layerId: string, options: LayerLegendOptions = {}
 export function resolvePanelGroup(layer: LayerEntry): PanelCategoryId | null {
   if (layer.group === 'basemap' || layer.id === 'basemap') return null;
   if (layer.group === 'search' || layer.id === 'address-search') return null;
+  if (isSchoolLayerId(layer.id)) return 'district';
   if (layer.group === 'boundary' || layer.group === 'price') return 'district';
   if (layer.id === 'district-score') return 'district';
   if (layer.group === 'flood' || layer.group === 'geology') return 'hazard';
@@ -344,6 +355,8 @@ export function getLayerDisplayName(layer: LayerEntry): string {
     'landslide-sensitive-zone': '山崩與地滑地質敏感區',
     'flood-potential': '降雨積水模擬圖',
     'district-price': '各行政區住宅均價',
+    'school-elementary': '國小學區',
+    'school-junior': '國中學區',
     'price-points': '逐棟成交',
     'poi-mrt-exits': '捷運出入口',
     'poi-youbike': 'YouBike 2.0 站點',

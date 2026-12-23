@@ -17,7 +17,7 @@ import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { CITY_CONFIGS, DEFAULT_CITY_ID, getCityConfig } from '../cityConfig';
-import { defaultOpacityFor } from '../layerDefaults';
+import { SCHOOL_LAYER_IDS, defaultOpacityFor, exclusiveSchoolLayers, isSchoolLayerId } from '../layerDefaults';
 import type { LayerEntry } from '../layerTypes';
 import type { PriceDisplayMode } from '../buildingPointsTypes';
 import {
@@ -164,7 +164,7 @@ function buildInitialState(search: string): Omit<MapStoreState,
     comparisonNotice: decoded.invalidComparison ? COMPARISON_INVALID_NOTICE : null,
     mode: decoded.mode ?? loadModePreference() ?? DEFAULT_MODE,
     enabledLayerIds: decoded.enabledLayerIds !== undefined
-      ? new Set(decoded.enabledLayerIds)
+      ? exclusiveSchoolLayers(decoded.enabledLayerIds)
       : new Set(DEFAULT_LAYER_SET),
     showPriceFill: decoded.showPriceFill ?? false,
     priceDisplayMode: decoded.priceDisplayMode ?? 'unit',
@@ -239,12 +239,15 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
     toggleLayer: (layerId: string) => {
       const next = new Set(get().enabledLayerIds);
       if (next.has(layerId)) next.delete(layerId);
-      else next.add(layerId);
+      else {
+        if (isSchoolLayerId(layerId)) SCHOOL_LAYER_IDS.forEach((id) => next.delete(id));
+        next.add(layerId);
+      }
       set({ enabledLayerIds: next });
     },
 
     setEnabledLayerIds: (ids: Iterable<string>) => {
-      set({ enabledLayerIds: new Set(ids) });
+      set({ enabledLayerIds: exclusiveSchoolLayers(ids) });
     },
 
     setShowPriceFill: (show: boolean) => {
@@ -386,7 +389,7 @@ export function createMapStore(initialSearch?: string): StoreApi<MapStoreState> 
       else if (resetMissing) patch.mode = DEFAULT_MODE;
 
       if (decoded.enabledLayerIds !== undefined) {
-        patch.enabledLayerIds = new Set(decoded.enabledLayerIds);
+        patch.enabledLayerIds = exclusiveSchoolLayers(decoded.enabledLayerIds);
         patch.layersFromUrl = true;
       } else if (resetMissing) {
         patch.enabledLayerIds = new Set(state.defaultEnabledLayerIds);

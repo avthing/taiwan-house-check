@@ -114,11 +114,10 @@ export const topics: readonly Topic[] = [
       { name: '公園', provider: '臺北、新北與桃園市政府', sourceUrl: dataset(128366), sourceLabel: '臺北資料', ...government },
       { name: '公園、醫院、診所、超商、超市與市場', provider: `${osm}（經 Protomaps 底圖）`, sourceUrl: protomaps, ...odbl },
       { name: '學校、幼兒園、藥局、圖書館、郵局、運動中心、健身房、警察與消防據點', provider: `${osm}（經 Geofabrik 擷取）`, sourceUrl: geofabrik, ...odbl },
-      // 學區（#64）：雙北資料包重新發布後，請拿掉名稱裡的「資料包更新後顯示」。
-      { name: '臺北市國小學區（115 學年度，資料包更新後顯示）', provider: '臺北市政府教育局', sourceUrl: dataset(121151), ...government },
-      { name: '臺北市國中學區（115 學年度，資料包更新後顯示）', provider: '臺北市政府教育局', sourceUrl: dataset(121151), ...government },
-      { name: '新北市國小學區（115 學年度，資料包更新後顯示）', provider: '新北市政府教育局', sourceUrl: dataset(124829), ...government },
-      { name: '新北市國中學區（115 學年度，資料包更新後顯示）', provider: '新北市政府教育局', sourceUrl: dataset(172893), ...government },
+      { name: '臺北市國小學區（115 學年度）', provider: '臺北市政府教育局', sourceUrl: dataset(121151), ...government },
+      { name: '臺北市國中學區（115 學年度）', provider: '臺北市政府教育局', sourceUrl: dataset(121151), ...government },
+      { name: '新北市國小學區（115 學年度）', provider: '新北市政府教育局', sourceUrl: dataset(124829), ...government },
+      { name: '新北市國中學區（115 學年度）', provider: '新北市政府教育局', sourceUrl: dataset(172893), ...government },
     ],
     coverage: [
       { name: '公園', byCity: {
