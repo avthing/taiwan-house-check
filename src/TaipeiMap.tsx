@@ -473,6 +473,9 @@ export function TaipeiMap() {
     // 同一批就標成載入中，否則下方「切換完成」會拿前一城市的狀態，立刻把指示收掉。
     setManifestLoading(true);
     mapStore.getState().setCity(nextCityId);
+    // 舊地圖也先移到新城市：否則比較面板收合觸發的 resize 會用舊中心發 moveend，寫回網址（#124）。
+    const next = getCityConfig(mapStore.getState().cityId);
+    map.current?.jumpTo?.({ center: next.center, zoom: next.defaultZoom });
   }
 
 
