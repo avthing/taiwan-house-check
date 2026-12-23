@@ -24,6 +24,7 @@ const WMS_TILE_SIZE = 512;
 /** 疊加圖層顯示順序（由底層到頂層）。 */
 const OVERLAY_Z_ORDER = [
   'district-price-fill',
+  'school-zones',
   'soil-liquefaction',
   'fault-sensitive-zone',
   'flood-potential',
@@ -32,13 +33,14 @@ const OVERLAY_Z_ORDER = [
   'district-boundary',
   'district-highlight',
   'active-fault',
+  'school-labels',
   'poi-layers',
   'focus-circles',
   'price-points-clusters',
   'price-points-icons',
 ] as const;
 
-import { defaultOpacityFor } from './layerDefaults';
+import { SCHOOL_LAYER_IDS, defaultOpacityFor } from './layerDefaults';
 import { districtPriceFillColorExpression } from './districtPriceTiers';
 import type { DistrictPriceTiers } from './districtPriceTiers';
 
@@ -497,11 +499,158 @@ function syncPoiLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layer: Lay
   }
 }
 
+/** 學區分區配色（`value` 0–7）；只用來區分相鄰區塊，沒有高低之分。 */
+const SCHOOL_ZONE_COLORS = ['#4e79a7', '#f28e2b', '#59a14f', '#b07aa1', '#edc948', '#76b7b2', '#e15759', '#9c755f'];
+// shortcut: 資料契約沒有學年度欄位，換年度資料時要一起改這裡與圖例文字。
+const SCHOOL_YEAR = '115';
+const schoolPopups = new WeakMap<Popup, string>();
+
+/** 點位／建物畫在學區色塊上方，重疊時讓給它們。 */
+function hasPointFeatureAt(
+  instance: MapLibreMap,
+  ctx: OverlaySyncContext,
+  point: Parameters<MapLibreMap['queryRenderedFeatures']>[0],
+): boolean {
+  const layers = [
+    'overlay-price-points-icons',
+    'overlay-price-points-clusters',
+    'overlay-price-points-unclustered',
+    'overlay-finder-results',
+    ...ctx.manifestLayers.filter((l) => isPoiLayerId(l.id)).map((l) => `overlay-${l.id}-icons`),
+  ].filter((id) => instance.getLayer(id));
+  return layers.length > 0 && instance.queryRenderedFeatures(point, { layers }).length > 0;
+}
+
+function schoolPopupContent(props: Record<string, unknown>): HTMLDivElement {
+  const root = document.createElement('div');
+  root.className = 'poi-popup-content';
+  const add = (parent: HTMLElement, tag: string, className: string, text: string) => {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  const header = add(root, 'div', 'poi-popup-header', '');
+  add(header, 'strong', 'poi-popup-title', String(props.label || '僅自由學區'));
+  if (props.needsConfirm === true) add(header, 'span', 'poi-popup-badge', '需確認');
+  const meta = add(root, 'dl', 'poi-popup-meta', '');
+  const freeLabel = typeof props.freeLabel === 'string' ? props.freeLabel : '';
+  for (const [term, value] of [['自由學區', freeLabel], ['學年度', SCHOOL_YEAR]]) {
+    if (!value) continue;
+    add(meta, 'dt', '', term);
+    add(meta, 'dd', '', value);
+  }
+  add(root, 'div', '', '分區由門牌推算，僅為示意');
+  return root;
+}
+
+/**
+ * 學區圖層（zone 色塊、boundary 交界線、name 校名）。兩個 id 每次都同步，
+ * 目前城市 manifest 沒有該圖層時隱藏上一個城市留下的圖面。
+ * 校名層取名 `overlay-<id>`，讓既有的重試流程能一併移除。
+ */
+function syncSchoolLayer(instance: MapLibreMap, ctx: OverlaySyncContext, layerId: string): void {
+  const dataUrl = ctx.manifestLayers.find((l) => l.id === layerId)?.dataUrl;
+  const enabled = Boolean(dataUrl) && ctx.enabledLayerIds.has(layerId);
+  const opacity = ctx.opacities[layerId] ?? defaultOpacityFor(layerId);
+  const sourceId = sourceIdForLayerId(layerId);
+  const fillId = `overlay-${layerId}-fill`;
+  const lineId = `overlay-${layerId}-line`;
+  const labelId = `overlay-${layerId}`;
+  const fullUrl = dataUrl ? new URL(dataUrl, window.location.origin).href : null;
+
+  if (fullUrl && enabled && !instance.getSource(sourceId)) {
+    ctx.loadedPoiUrls.current.set(layerId, fullUrl);
+    instance.addSource(sourceId, { type: 'geojson', data: fullUrl });
+    ctx.markLayerLoading(layerId);
+    instance.addLayer({
+      id: fillId,
+      type: 'fill',
+      source: sourceId,
+      filter: ['==', ['get', 'kind'], 'zone'],
+      paint: {
+        'fill-color': ['match', ['get', 'value'], ...SCHOOL_ZONE_COLORS.flatMap((color, i) => [i, color]), '#9e9e9e'] as never,
+        'fill-opacity': opacity,
+      },
+    });
+    instance.addLayer({
+      id: lineId,
+      type: 'line',
+      source: sourceId,
+      filter: ['==', ['get', 'kind'], 'boundary'],
+      paint: {
+        'line-color': '#4a3b78',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 15, 2.5],
+        'line-opacity': 0.85,
+      },
+    });
+    instance.addLayer({
+      id: labelId,
+      type: 'symbol',
+      source: sourceId,
+      filter: ['==', ['get', 'kind'], 'name'],
+      layout: {
+        'text-field': ['get', 'label'],
+        // 底圖 glyphs（protomaps）提供的字型；中文字由 MapLibre 用本機字型繪製。
+        'text-font': ['Noto Sans Medium'],
+        'text-size': 13,
+        'text-max-width': 10,
+        // 全市視角下加大避讓範圍，只留大區塊的校名（資料已由大到小排序）。
+        'text-padding': ['interpolate', ['linear'], ['zoom'], 11, 18, 14, 4],
+      },
+      paint: { 'text-color': '#2e2352', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 },
+    });
+    if (!ctx.poiEventsBound.current.has(fillId) && typeof instance.on === 'function') {
+      ctx.poiEventsBound.current.add(fillId);
+      instance.on('click', fillId, (ev) => {
+        if (ctx.locationModeArmed.current) return;
+        // HTML 標記（價格標籤、搜尋點）的點擊也會冒泡到地圖。
+        if ((ev.originalEvent?.target as Element | null)?.closest?.('.maplibregl-marker')) return;
+        if (hasPointFeatureAt(instance, ctx, ev.point)) return;
+        const props = ev.features?.[0]?.properties;
+        if (!props || typeof Popup !== 'function') return;
+        ctx.poiPopup.current?.remove();
+        const popup = new Popup({ closeButton: true, closeOnClick: true, maxWidth: '280px' })
+          .setLngLat(ev.lngLat)
+          .setDOMContent(schoolPopupContent(props))
+          .addTo(instance);
+        schoolPopups.set(popup, layerId);
+        ctx.poiPopup.current = popup;
+      });
+    }
+  } else if (fullUrl && instance.getSource(sourceId) && ctx.loadedPoiUrls.current.get(layerId) !== fullUrl) {
+    ctx.loadedPoiUrls.current.set(layerId, fullUrl);
+    (instance.getSource(sourceId) as GeoJSONSource).setData(fullUrl);
+    if (enabled) ctx.markLayerLoading(layerId);
+  } else if (enabled) {
+    syncLoadFromSource(instance, ctx, layerId);
+  }
+
+  if (!enabled) {
+    ctx.clearLayerLoad(layerId);
+    const popup = ctx.poiPopup.current;
+    if (popup && schoolPopups.get(popup) === layerId) {
+      popup.remove();
+      ctx.poiPopup.current = null;
+    }
+  }
+
+  for (const id of [fillId, lineId, labelId]) {
+    if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none');
+  }
+  if (instance.getLayer(fillId)) instance.setPaintProperty(fillId, 'fill-opacity', opacity);
+}
+
 /** 維持正確疊加順序（斷層線在面狀之上、POI 在建物圖示之下以保價格清晰）。 */
 function maintainZOrder(instance: MapLibreMap, manifestLayers: LayerEntry[]): void {
   const orderedIds: string[] = [];
   for (const key of OVERLAY_Z_ORDER) {
     if (key === 'district-price-fill') orderedIds.push('overlay-district-price-fill');
+    else if (key === 'school-zones') {
+      for (const id of SCHOOL_LAYER_IDS) orderedIds.push(`overlay-${id}-fill`, `overlay-${id}-line`);
+    }
+    else if (key === 'school-labels') orderedIds.push(...SCHOOL_LAYER_IDS.map((id) => `overlay-${id}`));
     else if (key === 'flood-potential') orderedIds.push('overlay-flood-potential-fill', 'overlay-flood-potential-line');
     else if (key === 'debris-flow') orderedIds.push('overlay-debris-flow-fill', 'overlay-debris-flow-line');
     else if (key === 'landslide-sensitive-zone') orderedIds.push('overlay-landslide-sensitive-zone-fill', 'overlay-landslide-sensitive-zone-line');
@@ -530,6 +679,7 @@ function maintainZOrder(instance: MapLibreMap, manifestLayers: LayerEntry[]): vo
  */
 export function syncOverlayLayers(instance: MapLibreMap, ctx: OverlaySyncContext): void {
   syncDistrictBoundary(instance, ctx);
+  for (const id of SCHOOL_LAYER_IDS) syncSchoolLayer(instance, ctx, id);
 
   for (const layer of ctx.manifestLayers) {
     if (layer.id === 'basemap' || layer.id === 'district-boundary' || layer.id === 'address-search' || layer.id === 'price-points' || layer.id === 'district-score') continue;

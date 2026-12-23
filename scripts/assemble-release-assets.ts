@@ -67,6 +67,8 @@ import {
   TAOYUAN_DISTRICT_SLUG_MAP,
   generateLocalPricePoints,
 } from './build-price-points.ts';
+import { loadSchools } from './build-school-districts-io.ts';
+import { writeSchoolZones } from './build-school-zones.ts';
 import {
   HSINCHU_CITY_COUNTY_NAMES,
   HSINCHU_COUNTY_COUNTY_NAMES,
@@ -918,6 +920,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       districts: NEWTAIPEI_DISTRICTS,
       slugMap: NEWTAIPEI_DISTRICT_SLUG_MAP,
       cityName: '新北市',
+      schools: await loadSchools('newtaipei'),
     })
     : null;
 
@@ -1033,6 +1036,17 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
     sourceUpdatedAt: '2026-12-08',
     sourceVersion: '20261208',
   };
+
+  // 學區圖層（#98）
+  const schoolZones = await writeSchoolZones({
+    releaseDataDir,
+    releaseId,
+    cityName: '新北市',
+    doorplatePath: addressCsvPath,
+    lookupOptions: ntpcLookupOptions,
+    schools: hasAddressRaw ? await loadSchools('newtaipei') : undefined,
+    addressSource: ntpcAddressSource,
+  });
 
   const layers = [
     {
@@ -1290,6 +1304,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       serviceType: livabilitySummary ? 'static' : 'none',
       sources: [moi18703Source, osmSource],
     },
+    ...schoolZones.layers,
     {
       id: 'price-points',
       title: '逐棟成交',
@@ -2412,6 +2427,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
       csvFilename: descriptor.csvFilename,
       seasonSubdir: 'extracted',
       lookupOptions,
+      schools: await loadSchools(descriptor.cityId),
       districts: descriptor.districts,
       slugMap: addressCfg.slugMap,
       cityName,
@@ -2420,6 +2436,17 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
         : undefined,
     })
     : null;
+
+  const schoolZones = await writeSchoolZones({
+    releaseDataDir,
+    releaseId,
+    cityName,
+    doorplatePath: addressCsvPath,
+    lookupOptions,
+    schools: hasAddressRaw ? await loadSchools(descriptor.cityId) : undefined,
+    // 沒有門牌設定的城市 schools 一定是 undefined，來源不會被用到。
+    addressSource: descriptor.address?.source!,
+  });
 
   // 4. POI 圖層（YouBike／加油站用已備妥官方資料；公車／醫療／商店／嫌惡自該市底圖 OSM 抽取）
   const poiStagingDir = path.resolve(`data/cache/multi-city-rollout/${descriptor.cityId}-poi-raw`);
@@ -2525,6 +2552,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
     poiSummaryById,
     floodSummaries,
     hazardLayers,
+    schoolZoneLayers: schoolZones.layers,
   });
 
   const manifest = { schemaVersion: 1, releaseId, layers };
@@ -2621,6 +2649,7 @@ type GenericManifestContext = {
   poiSummaryById: Map<string, { taipeiCount: number; rawCount: number }>;
   floodSummaries: FloodShpConversionSummary[] | null;
   hazardLayers: HazardLayerStaging;
+  schoolZoneLayers: Awaited<ReturnType<typeof writeSchoolZones>>['layers'];
 };
 
 /** 七市共用 manifest 圖層組裝（結構比照新北 17 圖層；文字依各市資料現況自 descriptor 帶入）。 */
@@ -2926,6 +2955,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       serviceType: livabilitySummary ? 'static' : 'none',
       sources: [genericSource18703, genericSourceOsm],
     },
+    ...ctx.schoolZoneLayers,
     {
       id: 'price-points',
       title: '逐棟成交',
@@ -3188,6 +3218,7 @@ async function main() {
         outputDir: pricePointsDir,
         releaseId,
         urlSubdir: 'price-points',
+        schools: await loadSchools('taipei'),
       })
       : null;
 
@@ -3220,6 +3251,24 @@ async function main() {
       })
       : null;
     const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
+
+    const taipeiDoorplateSource = {
+      sourceName: '臺北市民政局 臺北市門牌位置數值資料（資料集 155472）',
+      sourceUrl: 'https://data.gov.tw/dataset/155472',
+      licenseId: 'OGDL-Taiwan-1.0',
+      licenseUrl: 'https://data.gov.tw/license',
+      sourceUpdatedAt: '2026-12-02',
+      sourceVersion: '20261202',
+    };
+    // 學區圖層（#98）
+    const schoolZones = await writeSchoolZones({
+      releaseDataDir,
+      releaseId,
+      cityName: '臺北市',
+      doorplatePath: addressCsvPath,
+      schools: hasAddressRaw ? await loadSchools('taipei') : undefined,
+      addressSource: taipeiDoorplateSource,
+    });
 
     const layers = [
       {
@@ -3515,6 +3564,7 @@ async function main() {
           },
         ],
       },
+      ...schoolZones.layers,
       {
         id: 'price-points',
         title: '逐棟成交',
@@ -3542,14 +3592,7 @@ async function main() {
             sourceUpdatedAt: '2026-12-07',
             sourceVersion: DEFAULT_CURRENT_WINDOW.seasons.join(','),
           },
-          {
-            sourceName: '臺北市民政局 臺北市門牌位置數值資料（資料集 155472）',
-            sourceUrl: 'https://data.gov.tw/dataset/155472',
-            licenseId: 'OGDL-Taiwan-1.0',
-            licenseUrl: 'https://data.gov.tw/license',
-            sourceUpdatedAt: '2026-12-02',
-            sourceVersion: '20261202',
-          },
+          taipeiDoorplateSource,
         ],
       },
       {

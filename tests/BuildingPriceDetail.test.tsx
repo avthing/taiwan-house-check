@@ -118,6 +118,33 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     localStorage.removeItem(LAYER_GROUP_COLLAPSED_STORAGE_KEY);
   });
 
+  it('TC-14 學區：列出校名與共同／自由／需確認／無資料、學年度與僅供參考', () => {
+    const building = sampleBuilding();
+    building.schools = {
+      year: 115,
+      elementary: [
+        { name: '甲國小', kind: 'basic', needsConfirm: false },
+        { name: '乙國小', kind: 'shared', needsConfirm: false },
+        { name: '丙國小', kind: 'free', needsConfirm: true },
+      ],
+      junior: [],
+    };
+    act(() => root.render(<BuildingPriceDetail building={building} mode="novice" onClose={vi.fn()} />));
+    const block = host.querySelector('[aria-label="學區"]')!;
+    expect(block.querySelector('h3')?.textContent).toBe('學區（115 學年度）');
+    expect([...block.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['國小學區', '國中學區']);
+    const [elementary, junior] = block.querySelectorAll('dd');
+    expect([...elementary.children].map((item) => item.textContent)).toEqual(['甲國小', '乙國小共同學區', '丙國小自由學區需確認']);
+    expect(junior.textContent).toBe('無資料');
+    expect(block.textContent).toContain('僅供參考，設籍不代表一定能入學');
+  });
+
+  it('TC-15 資料包沒有 schools 欄位時不顯示學區區塊', () => {
+    act(() => root.render(<BuildingPriceDetail building={sampleBuilding()} onClose={vi.fn()} />));
+    expect(host.querySelector('[aria-label="學區"]')).toBeNull();
+    expect(host.textContent).not.toContain('學區');
+  });
+
   it('權狀坪數只淡化不在範圍的交易列', () => {
     const building = sampleBuilding();
     building.transactions[0].areaPing = 40;

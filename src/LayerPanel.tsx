@@ -14,6 +14,7 @@ import {
 import type { LayerEntry, PanelCategoryId } from './layerTypes';
 import type { LayerLoadStatus } from './layerLoading';
 import { ScoringGuide } from './ScoringGuide';
+import { isSchoolLayerId } from './layerDefaults';
 import type { DistrictPriceTiers } from './districtPriceTiers';
 import type { BuildingPriceTiers } from './buildingPointsTypes';
 import { getPoiIconDataUrl } from './poiIconSprites';
@@ -648,11 +649,13 @@ export function LayerPanel({
         const collapsed = Boolean(collapsedGroups[cat.id]);
         const interactiveItems = displayItems.filter(isLayerInteractive);
         const hasSelectable = interactiveItems.length > 0 || nimbyLayer !== undefined;
+        // 學區圖層互斥，不可能「全部開啟」：全選不含它們，全不選仍會關掉。
         const allSelected = hasSelectable
-          && interactiveItems.every((l) => enabledLayerIds.has(l.id))
+          && interactiveItems.every((l) => isSchoolLayerId(l.id) || enabledLayerIds.has(l.id))
           && (nimbyLayer ? nimbyVisible.length === NIMBY_SUBCATEGORIES.length : true);
         function handleGroupSelectAll(selectAll: boolean) {
           for (const layer of interactiveItems) {
+            if (selectAll && isSchoolLayerId(layer.id)) continue;
             // onToggleLayer 為切換語義（父層翻轉）：只對狀態與目標不同的圖層呼叫。
             if (enabledLayerIds.has(layer.id) !== selectAll) onToggleLayer(layer.id);
           }

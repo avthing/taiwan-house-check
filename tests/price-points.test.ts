@@ -17,8 +17,10 @@ import {
   parseChineseFloorNumber,
   parseElevatorFlag,
   parseTransactionAddressToHouseNumber,
+  resolveBuildingSchools,
   type AddressCoordEntry,
 } from '../scripts/build-price-points.ts';
+import type { SchoolRule } from '../src/schoolDistrictTypes.ts';
 
 function buildCsv(rows: string[][]): string {
   const header = [
@@ -388,5 +390,29 @@ describe('build-price-points（建物現況格局）', () => {
     const serialized = JSON.stringify(feature);
     expect(serialized).not.toContain('隔間');
     expect(serialized).not.toContain('SERIAL');
+  });
+});
+
+describe('學區附加（#64）', () => {
+  const rule = (village: string, school: string): SchoolRule => ({
+    level: 'elementary', school, district: '大安區', village, lins: null, kind: 'basic', needsConfirm: false,
+  });
+
+  it('同一門牌跨里且結果不同時列出全部並標需確認', () => {
+    const places = new Map([['甲里', new Set([1])], ['乙里', new Set([2])]]);
+    const result = resolveBuildingSchools([rule('甲里', '共有'), rule('乙里', '共有'), { ...rule('乙里', '單邊'), kind: 'shared' }], '大安區', places, 115);
+    expect(result).toEqual({
+      year: 115,
+      elementary: [
+        { name: '共有', kind: 'basic', needsConfirm: false },
+        { name: '單邊', kind: 'shared', needsConfirm: true },
+      ],
+      junior: [],
+    });
+  });
+
+  it('沒有里鄰資料時為無資料', () => {
+    expect(resolveBuildingSchools([rule('甲里', '甲國小')], '大安區', undefined, 115))
+      .toEqual({ year: 115, elementary: [], junior: [] });
   });
 });

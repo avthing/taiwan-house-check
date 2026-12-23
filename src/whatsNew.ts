@@ -7,6 +7,15 @@ export type WhatsNewEntry = {
 // 最新版本放最上面，只列使用者看得到的變化。
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '0.11.0',
+    date: '2026-12-23',
+    items: [
+      '成交明細新增國小、國中學區（115 學年度，基隆市暫無資料）。',
+      '「全部圖層」可以打開學區地圖，一眼看出哪一區屬於哪所學校。',
+      '學區僅供參考，設籍不代表一定能入學，請以教育局（處）公告為準。',
+    ],
+  },
+  {
     version: '0.10.0',
     date: '2026-12-22',
     items: [
