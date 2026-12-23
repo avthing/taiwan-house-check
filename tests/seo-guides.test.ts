@@ -87,13 +87,20 @@ describe('Guide 元件與預渲染互動', () => {
     document.body.innerHTML = '';
   });
 
-  it('GuidesIndexPage SSR 輸出包含 6 篇指南連結與免責聲明', () => {
+  it('GuidesIndexPage SSR 輸出包含所有指南連結與免責聲明', () => {
     const html = renderToString(createElement(GuidesIndexPage));
     expect(html).toContain('買房環境指南');
     for (const guide of GUIDES) {
       expect(html).toContain(`/guides/${guide.slug}`);
     }
     expect(html).toContain('參考值');
+  });
+
+  it('學區指南的縣市快捷不含沒有學區資料的基隆市', () => {
+    const guide = GUIDES.find((g) => g.slug === 'school-district')!;
+    const html = renderToString(createElement(GuidePage, { guide }));
+    expect(html).toContain('city=hsinchucounty');
+    expect(html).not.toContain('city=keelung');
   });
 
   it('FaqAccordion 初始 HTML 直接暴露全部問題與答案', () => {
