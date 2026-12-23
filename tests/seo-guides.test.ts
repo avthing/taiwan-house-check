@@ -23,6 +23,7 @@ import {
   InteractiveChecklist,
 } from '../src/guides/GuidePage';
 import { GuidesIndexPage } from '../src/guides/GuidesIndexPage';
+import { GUIDE_INDEX_STEPS, GUIDE_STEPS } from '../src/guides/guideShots';
 import { decodeUrlSearch } from '../src/store/urlCodec';
 import { GUIDE_SLUGS } from '../worker';
 
@@ -62,6 +63,15 @@ describe('guidesData 單一資料來源', () => {
         expect(cityUrl.pathname).toBe('/map');
         const decoded = decodeUrlSearch(cityUrl.search);
         expect(decoded.cityId).toBe(city.id);
+      }
+    }
+  });
+
+  it('每篇指南都有操作步驟，且桌機與手機截圖檔都在', () => {
+    expect(Object.keys(GUIDE_STEPS).sort()).toEqual(GUIDES.map((g) => g.slug).sort());
+    for (const step of [...GUIDE_INDEX_STEPS, ...Object.values(GUIDE_STEPS).flat()]) {
+      for (const device of ['desktop', 'mobile']) {
+        expect(existsSync(path.resolve('public/guide-shots', `${step.shot}-${device}.webp`))).toBe(true);
       }
     }
   });

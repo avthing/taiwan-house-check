@@ -1,5 +1,7 @@
 import { GUIDE_DISCLAIMER, GUIDE_INDEX_META, GUIDES } from './guidesData';
 import { GuideLayout } from './GuideLayout';
+import { GuideSteps } from './GuidePage';
+import { GUIDE_INDEX_STEPS } from './guideShots';
 import styles from './Guides.module.css';
 
 export function GuidesIndexPage() {
@@ -18,6 +20,11 @@ export function GuidesIndexPage() {
           <span>共 {GUIDES.length} 篇主題指南</span>
         </p>
       </header>
+
+      <GuideSteps
+        steps={GUIDE_INDEX_STEPS}
+        href="/map?layers=district-boundary,district-price,price-points,soil-liquefaction"
+      />
 
       <section className={styles.grid} aria-label="主題指南清單">
         {GUIDES.map((guide) => (

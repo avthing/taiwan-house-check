@@ -7,6 +7,7 @@ import {
   type GuideFaq,
   type GuideMapCta,
 } from './guidesData';
+import { GUIDE_SHOT_MOBILE_QUERY, GUIDE_SHOT_SIZES, GUIDE_STEPS, type GuideShotStep } from './guideShots';
 import { GuideLayout } from './GuideLayout';
 import styles from './Guides.module.css';
 
@@ -64,6 +65,55 @@ export function MapLayerCta({ cta }: { cta: GuideMapCta }) {
         ))}
       </div>
     </aside>
+  );
+}
+
+function shotSize(device: keyof typeof GUIDE_SHOT_SIZES) {
+  const { cssWidth, cssHeight, scale } = GUIDE_SHOT_SIZES[device];
+  return { width: cssWidth * scale, height: cssHeight * scale };
+}
+
+/** 地圖操作步驟：手機與桌機各一組截圖，瀏覽器只下載符合寬度的那張。 */
+export function GuideSteps({ steps, href }: { steps: readonly GuideShotStep[]; href: string }) {
+  return (
+    <section className={styles.section} aria-labelledby="guide-steps-heading">
+      <h2 id="guide-steps-heading">在地圖上怎麼叫出來</h2>
+      <ol className={styles.stepList}>
+        {steps.map((step, index) => (
+          <li key={step.shot}>
+            <h3 className={styles.stepTitle}>
+              {index + 1}. {step.title}
+            </h3>
+            {step.mobileText ? (
+              <>
+                <p className={styles.desktopOnly}>{step.text}</p>
+                <p className={styles.mobileOnly}>{step.mobileText}</p>
+              </>
+            ) : (
+              <p>{step.text}</p>
+            )}
+            <picture>
+              <source
+                media={GUIDE_SHOT_MOBILE_QUERY}
+                srcSet={`/guide-shots/${step.shot}-mobile.webp`}
+                {...shotSize('mobile')}
+              />
+              <img
+                className={styles.stepShot}
+                src={`/guide-shots/${step.shot}-desktop.webp`}
+                alt={`步驟 ${index + 1} ${step.title}：地圖畫面以紅框標出要操作的位置`}
+                loading="lazy"
+                decoding="async"
+                {...shotSize('desktop')}
+              />
+            </picture>
+          </li>
+        ))}
+      </ol>
+      <a className={styles.primaryBtn} href={href}>
+        在地圖打開
+      </a>
+    </section>
   );
 }
 
@@ -175,6 +225,8 @@ export function GuidePage({ guide }: { guide: GuideEntry }) {
         </header>
 
         <MapLayerCta cta={guide.mapCta} />
+
+        <GuideSteps steps={GUIDE_STEPS[guide.slug] ?? []} href={guide.mapCta.href} />
 
         {guide.sections.map((section) => (
           <section key={section.id} id={section.id} className={styles.section}>
