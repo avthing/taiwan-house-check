@@ -7,6 +7,14 @@ export type WhatsNewEntry = {
 // 最新版本放最上面，只列使用者看得到的變化。
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '0.12.0',
+    date: '2026-12-23',
+    items: [
+      '手機版地圖修好了：搜尋框看得到字、「設定」按鈕點得到、篩選條件不再被按鈕蓋住。',
+      '新增「學區怎麼查」指南頁，說明查法、資料來源與限制。',
+    ],
+  },
+  {
     version: '0.11.0',
     date: '2026-12-23',
     items: [
