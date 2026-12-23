@@ -70,9 +70,9 @@
 
 「可用」表示 manifest 標示 available；未列覆蓋率者，來源紀錄未逐城寫出數值。
 
-### 學區（臺北市、新北市）
+### 學區（基隆市以外八縣市）
 
-115 學年度，政府資料開放授權條款第 1 版（OGDL-Taiwan-1.0）。原始檔放在 `data/raw/school/`。雙北資料包自 `data-*-20261223` 起包含學區。
+115 學年度，政府資料開放授權條款第 1 版（OGDL-Taiwan-1.0）。原始檔放在 `data/raw/school/`。雙北資料包自 `data-*-20261223` 起、其他六縣市自同一批次起包含學區。以下表格為雙北的開放資料。
 
 | 資料 | 提供單位與資料集 | 原始檔 |
 | --- | --- | --- |
@@ -80,6 +80,19 @@
 | 臺北市國中學區 | 臺北市政府教育局，[121151](https://data.gov.tw/dataset/121151) | `taipei-junior.csv` |
 | 新北市國小學區 | 新北市政府教育局，[124829](https://data.gov.tw/dataset/124829) | `newtaipei-elementary.csv` |
 | 新北市國中學區 | 新北市政府教育局，[172893](https://data.gov.tw/dataset/172893) | `newtaipei-junior.csv` |
+
+其他六縣市使用教育局（處）發布的 115 學年度公告 PDF。公文依[著作權法第 9 條](https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=J0070017&flno=9)不得為著作權之標的，不是開放授權條款。原始檔放在 `data/raw/school/<cityId>/`，先用 `scripts/school-counties/<cityId>-extract.py`（需 pdfplumber，裝在專案外的 venv）轉成 CSV。
+
+| 縣市 | 公告 | 門牌里鄰 | 限制 |
+| --- | --- | --- | --- |
+| 桃園市 | [各行政區學區一覽表](https://www.tyc.edu.tw/News.aspx?n=5208&sms=11286)（13 區） | 民政局 115 年 10 月 | 楊梅區上湖里 11、16–18 鄰與新竹縣公告不一致，兩邊學校都列出並標需確認 |
+| 臺中市 | [國小](https://tc.edu.tw/cms-file/699bb9e2bfbb033281097f8f.pdf)、[國中](https://www.east.taichung.gov.tw/media/1312171/%E6%9C%AC%E5%B8%82115%E5%AD%B8%E5%B9%B4%E5%BA%A6%E5%9C%8B%E6%B0%91%E4%B8%AD%E5%AD%B8%E5%AD%B8%E5%8D%80%E8%A1%A8.pdf) | 資料集 137998（110 年 2 月版） | 之後新編或調整的里鄰可能對不上 |
+| 臺南市 | [國小](https://www.tn.edu.tw/wp-content/plugins/download-attachments/includes/download.php?id=17755)、[國中](https://web.tainan.gov.tw/tnwcdo/News_Content.aspx?n=19944&sms=18797&s=8788064) | 民政局 114 年 | 中山、建興國中在中西區列了同一批里，兩校標需確認 |
+| 高雄市 | [國小](https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/223/RelFile/0/70200/0d39cbaa-62e4-4385-b4a3-e3d8e720280c.pdf)、[國中](https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/223/RelFile/0/63995/aecc9642-2a42-45c8-a01c-22868c56adc8.pdf) | 資料集 177859（115 年 6 月） | 橋頭區國中、小港區部分里因公告寫法標需確認 |
+| 新竹市 | [國小](https://www.hc.edu.tw/edub/basic/schoolarea/115ps.pdf)、[國中](https://www.hc.edu.tw/edub/basic/schoolarea/115jh.pdf) | 資料集 157547 | 公告漏列客雅里部分鄰，標無資料 |
+| 新竹縣 | [府授教國字第 1150651170C 號](https://serc.hcc.edu.tw/var/file/145/1145/img/796686478.pdf)（學校網站轉載） | 資料集 172380 | 公告漏列的鄰標無資料 |
+
+公告沒列到的里鄰一律標「無資料」，不推測。
 
 以門牌資料的里、鄰對照學區表，公開輸出只有校名、類別、「需確認」標記與學年度，不含里、鄰。以道路或門牌號碼分界者標「需確認」，查不到標「無資料」。僅供參考，設籍不代表一定能入學。
 
