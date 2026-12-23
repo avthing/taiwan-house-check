@@ -186,7 +186,8 @@ export function AddressSearch({ roadsIndexUrl, onSelectCandidate, cityName = '�
   }, [query, roadsData, roadsIndexUrl, districts, cityName]);
 
   function selectItem(candidate: SearchCandidate) {
-    suppressNextSearchRef.current = true;
+    // 文字沒變時 effect 不會跑，旗標清不掉會吃掉下一次輸入。
+    suppressNextSearchRef.current = candidate.label !== query;
     setQuery(candidate.label);
     setOpen(false);
     setNoResult(false);
