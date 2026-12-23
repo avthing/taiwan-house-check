@@ -3,7 +3,7 @@ import { collectLocationMeasureInput, createLocationScorer } from '../src/locati
 import type { BuildingLivabilityScore } from '../src/livabilityScore';
 import {
   addComparisonPlace, clearComparisonForCityChange, COMPARISON_CITY_NOTICE, EMPTY_COMPARISON,
-  omitComparisonFromUrl, removeComparisonPlace, swapComparisonPlaces,
+  encodeComparisonCoordinates, omitComparisonFromUrl, removeComparisonPlace, swapComparisonPlaces,
 } from '../src/placeComparison';
 import type { ComparisonPlace } from '../src/placeComparison';
 import { buildComparisonModel, scoreComparisonPlace } from '../src/placeComparisonScore';
@@ -83,4 +83,12 @@ describe('比較模型', () => {
     expect(building.score).toEqual(point.score);
     expect(point.score.items.find((item) => item.key === 'hazard')).toMatchObject({ scored: false, points: null });
   });
+});
+
+it('加入當下的座標和網址重整後完全相同，分數才不會變', () => {
+  const clicked = { lng: 121.543512345678, lat: 25.042087654321 };
+  const held = addComparisonPlace(EMPTY_COMPARISON, clicked, 'taipei').A!;
+  const [lng, lat] = encodeComparisonCoordinates(held).split(',').map(Number);
+  expect({ lng, lat }).toEqual({ lng: held.lng, lat: held.lat });
+  expect(Math.abs(held.lat - clicked.lat)).toBeLessThan(0.000001);
 });

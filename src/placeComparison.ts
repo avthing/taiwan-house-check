@@ -25,9 +25,15 @@ export function isWithinCityBounds(place: ComparisonPlace, cityId: string): bool
   return place.lng >= west && place.lng <= east && place.lat >= south && place.lat <= north;
 }
 
+// 約 0.1 公尺。加入比較時就以同一精度存座標，網址重整後分數才不會變。
+const URL_DECIMALS = 6;
+
 export function encodeComparisonCoordinates({ lng, lat }: ComparisonPlace): string {
-  return `${lng.toFixed(4)},${lat.toFixed(4)}`;
+  return `${lng.toFixed(URL_DECIMALS)},${lat.toFixed(URL_DECIMALS)}`;
 }
+
+/** 約 10 公尺內視為同一個地點。 */
+const samePlaceKey = ({ lng, lat }: ComparisonPlace) => `${lng.toFixed(4)},${lat.toFixed(4)}`;
 
 /** 回饋會建立公開 issue，略過專供使用者複製、分享的地點座標。 */
 export function omitComparisonFromUrl(href: string): string {
@@ -39,17 +45,20 @@ export function omitComparisonFromUrl(href: string): string {
 }
 
 export function comparisonSlotFor(places: ComparisonPlaces, place: ComparisonPlace) {
-  const coordinates = encodeComparisonCoordinates(place);
+  const key = samePlaceKey(place);
   return COMPARISON_SLOTS.find((slot) => {
     const held = places[slot];
-    return held && encodeComparisonCoordinates(held) === coordinates;
+    return held && samePlaceKey(held) === key;
   });
 }
 
 export function addComparisonPlace(places: ComparisonPlaces, place: ComparisonPlace, cityId: string) {
   if (!isWithinCityBounds(place, cityId) || comparisonSlotFor(places, place)) return places;
   const slot = COMPARISON_SLOTS.find((key) => !places[key]);
-  return slot ? { ...places, [slot]: place } : places;
+  if (!slot) return places;
+  const lng = Number(place.lng.toFixed(URL_DECIMALS));
+  const lat = Number(place.lat.toFixed(URL_DECIMALS));
+  return { ...places, [slot]: { ...place, lng, lat } };
 }
 
 export function removeComparisonPlace(places: ComparisonPlaces, slot: ComparisonSlot): ComparisonPlaces {

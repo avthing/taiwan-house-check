@@ -199,3 +199,37 @@ it('城市切換時 manifest 載入失敗，overlay 改顯示失敗卡，按重�
   expect(newTaipeiAttempts).toBe(2);
   expect(host.querySelector('[data-testid="city-loading-overlay"]')).toBeNull(); // Phase 4：改 CSS Module，以 role 查詢
 });
+
+it('地圖已載好後斷線切換城市：停止轉圈、不露內部代號、保留失敗卡，恢復連線可重試', async () => {
+  let offline = false;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (offline) throw new TypeError('Failed to fetch');
+    return Response.json(String(url).startsWith('/api/layers') ? liquefactionManifest : {});
+  }));
+  map.getLayer.mockReturnValue(undefined);
+
+  await act(async () => { root.render(<TaipeiMap />); });
+  await fireMapLoad();
+  const layersTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) => b.textContent === '全部圖層')!;
+  await act(async () => { layersTab.click(); });
+  await act(async () => {
+    host.querySelector<HTMLInputElement>('section[aria-label="自然現象"] input[type="checkbox"]')!.click();
+  });
+  expect(host.querySelector('.map-layer-loading')).toBeTruthy();
+
+  offline = true;
+  await changeCity('taichung');
+
+  expect(host.querySelector('.map-layer-loading')).toBeNull();
+  const overlay = host.querySelector('[data-testid="city-loading-overlay"][data-error="true"]');
+  expect(overlay?.textContent).toContain('切換到臺中市失敗');
+  const alert = host.querySelector('#layer-drawer [role="alert"]')!;
+  expect(alert.textContent).toContain('圖層清單載入失敗');
+  expect(alert.textContent).not.toContain('Worker');
+
+  offline = false;
+  await act(async () => { alert.querySelector('button')!.click(); });
+  await fireMapLoad();
+  expect(host.querySelector('#layer-drawer [role="alert"]')).toBeNull();
+  expect(host.querySelector('[data-testid="city-loading-overlay"]')).toBeNull();
+});
