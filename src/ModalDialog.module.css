@@ -1,0 +1,19 @@
+/* 只重置 <dialog> 的瀏覽器預設；版面與遮罩由各面板的 backdrop class 決定。 */
+.dialog {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.dialog::backdrop {
+  background: transparent;
+}
+
+.edge {
+  position: absolute;
+}

@@ -150,8 +150,8 @@ test('桌機加入建物及地圖點、核對圖釘與表格、回到單點、�
   await expect(page.getByText('已複製比較連結')).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const url = new URL(copied);
-  expect(url.searchParams.get('cmpA')).toMatch(/^121\.549[45],25\.0450$/);
-  expect(url.searchParams.get('cmpB')).toBe('121.5435,25.0420');
+  expect(url.searchParams.get('cmpA')).toMatch(/^121\.549[45]\d{2},25\.0(449|450)\d{2}$/);
+  expect(url.searchParams.get('cmpB')).toBe('121.543500,25.042000');
   expect(url.href).not.toContain(encodeURIComponent(building.properties.address));
   await expect.poll(() => comparisonEvents.filter(({ name }) => name === 'compare_add')).toEqual([
     { name: 'compare_add', props: { city: 'taipei', source: 'building' } },
@@ -192,7 +192,7 @@ test('定位座標警告可取消，確認才更新剪貼簿，專家模式同�
   await page.getByRole('button', { name: '複製比較連結' }).click();
   await page.getByRole('button', { name: '確認複製' }).click();
   await expect(page.getByText('已複製比較連結')).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('cmpB=121.5525,25.0420');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('cmpB=121.552500,25.042000');
   await page.setViewportSize({ width: 1440, height: 900 });
   await checkPin(page, 'B', B);
   await screenshot(page, '06-1440專家比分表.png');

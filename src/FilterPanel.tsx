@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useState } from 'react';
+import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react';
 import styles from './FilterPanel.module.css';
 import { BUILDING_CATEGORY_LIST } from './buildingPointsTypes';
 import { CITY_CONFIGS } from './cityConfig';
@@ -191,6 +191,39 @@ const RANGE_META: Record<'total' | 'unit' | 'area', RangeKeys> = {
   },
 };
 
+/**
+ * 上下限輸入的草稿：打字途中只留字串，離開欄位或按 Enter 才驗證套用，
+ * 否則「上限 2000」打到第一個「2」就會因小於下限被擋掉。兩邊草稿一起驗證，才能整組換範圍。
+ */
+function useRangeDraft(min: number | null, max: number | null, commit: (min: number | null, max: number | null) => boolean) {
+  const [draft, setDraft] = useState<{ min?: string; max?: string }>({});
+  // 套用值從別處改變（快選、滑桿、清除全部）時丟掉草稿。
+  useEffect(() => setDraft({}), [min, max]);
+
+  const parse = (raw: string | undefined, current: number | null) =>
+    raw === undefined ? current : raw.trim() === '' ? null : Number(raw);
+
+  function flush() {
+    if (draft.min === undefined && draft.max === undefined) return;
+    if (commit(parse(draft.min, min), parse(draft.max, max))) setDraft({});
+  }
+
+  return {
+    reset: () => setDraft({}),
+    inputProps: (side: 'min' | 'max') => ({
+      value: draft[side] ?? (side === 'min' ? min : max) ?? '',
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        const raw = e.target.value;
+        setDraft((d) => ({ ...d, [side]: raw }));
+      },
+      onBlur: flush,
+      onKeyDown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter') flush();
+      },
+    }),
+  };
+}
+
 /** 一個範圍條件：下拉選快選，選「自訂」（專家一律）顯示上下限輸入與滑桿。 */
 function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
   rangeKey: keyof typeof RANGE_META;
@@ -216,10 +249,20 @@ function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
     const err = validateSearchFilter(next);
     onError(err);
     if (!err) onChange(next);
+    return !err;
   }
+
+  const draft = useRangeDraft(min, max, (nextMin, nextMax) => {
+    if ([nextMin, nextMax].some((n) => n !== null && !(Number.isFinite(n) && n >= 0))) {
+      onError('請輸入 0 以上的有效數字。');
+      return false;
+    }
+    return apply(nextMin, nextMax);
+  });
 
   function handleSelect(raw: string) {
     onError(null);
+    draft.reset();
     if (raw === '') {
       setForceCustom(false);
       apply(null, null);
@@ -230,13 +273,6 @@ function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
       const preset = meta.presets.find((p) => p.id === raw);
       if (preset) apply(preset.minPrice, preset.maxPrice);
     }
-  }
-
-  function handleInput(which: 'min' | 'max', raw: string) {
-    if (raw.trim() === '') return apply(which === 'min' ? null : min, which === 'max' ? null : max);
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) return onError('請輸入 0 以上的有效數字。');
-    apply(which === 'min' ? parsed : min, which === 'max' ? parsed : max);
   }
 
   return (
@@ -253,10 +289,10 @@ function PriceRow({ rangeKey, filter, expert, disabled, onChange, onError }: {
         <div className={styles.rangeBlock}>
           <div className={styles.rangeInputs}>
             <input type="number" inputMode="numeric" min={0} step={inputStep} placeholder="不限" aria-label={`${meta.label}下限`} disabled={disabled}
-              value={min ?? ''} onChange={(e) => handleInput('min', e.target.value)} />
+              {...draft.inputProps('min')} />
             <span aria-hidden="true">–</span>
             <input type="number" inputMode="numeric" min={0} step={inputStep} placeholder="不限" aria-label={`${meta.label}上限`} disabled={disabled}
-              value={max ?? ''} onChange={(e) => handleInput('max', e.target.value)} />
+              {...draft.inputProps('max')} />
             <span className={styles.unit}>{meta.unit}</span>
           </div>
           {expert && (
@@ -292,8 +328,20 @@ function AgeRow({ filter, expert, disabled, onChange, onError }: {
     : presetIndex >= 0 && !filter.ageRangeCustom && !forceCustom ? `a${presetIndex}` : 'custom';
   const showInputs = expert || value === 'custom';
 
+  const draft = useRangeDraft(ageMin, ageMax, (nextMin, nextMax) => {
+    const finite = (n: number | null) => (n !== null && Number.isFinite(n) ? n : null);
+    const range = { ageMin: finite(nextMin), ageMax: finite(nextMax) };
+    const message = validateAgeRange(range);
+    onError(message);
+    if (!message) {
+      onChange({ ...filter, ...range, ageRangeCustom: AGE_PRESETS.some((p) => matchesAgeRangePreset(range, p)) || undefined });
+    }
+    return !message;
+  });
+
   function handleSelect(raw: string) {
     onError(null);
+    draft.reset();
     if (raw === '') {
       setForceCustom(false);
       onChange({ ...filter, ageMin: null, ageMax: null, ageRangeCustom: undefined });
@@ -303,16 +351,6 @@ function AgeRow({ filter, expert, disabled, onChange, onError }: {
       setForceCustom(false);
       const preset = AGE_PRESETS[Number(raw.slice(1))];
       onChange({ ...filter, ageMin: preset.ageMin, ageMax: preset.ageMax, ageRangeCustom: undefined });
-    }
-  }
-
-  function handleBound(key: 'ageMin' | 'ageMax', raw: string) {
-    const parsed = raw.trim() === '' ? null : Number(raw);
-    const range = { ageMin, ageMax, [key]: parsed !== null && Number.isFinite(parsed) ? parsed : null };
-    const message = validateAgeRange(range);
-    onError(message);
-    if (!message) {
-      onChange({ ...filter, ...range, ageRangeCustom: AGE_PRESETS.some((p) => matchesAgeRangePreset(range, p)) || undefined });
     }
   }
 
@@ -329,10 +367,10 @@ function AgeRow({ filter, expert, disabled, onChange, onError }: {
         <div className={styles.rangeBlock}>
           <div className={styles.rangeInputs} role="group" aria-label="屋齡範圍（年）">
             <input type="number" inputMode="numeric" min={0} max={MAX_AGE_BOUND} step={1} placeholder="不限" aria-label="最小屋齡（年）"
-              disabled={disabled} value={ageMin ?? ''} onChange={(e) => handleBound('ageMin', e.target.value)} />
+              disabled={disabled} {...draft.inputProps('min')} />
             <span aria-hidden="true">–</span>
             <input type="number" inputMode="numeric" min={0} max={MAX_AGE_BOUND} step={1} placeholder="不限" aria-label="最大屋齡（年）"
-              disabled={disabled} value={ageMax ?? ''} onChange={(e) => handleBound('ageMax', e.target.value)} />
+              disabled={disabled} {...draft.inputProps('max')} />
             <span className={styles.unit}>年</span>
           </div>
         </div>
@@ -432,7 +470,9 @@ export function FilterPanel({
         )}
         {!pricePointsAvailable && (
           <p className={styles.unavailable} role="note">
-            {cityName}目前無逐棟成交資料，條件篩選停用；地址搜尋依該市門牌資料提供情形為準。
+            {cityName === '基隆市'
+              ? `${cityName}目前無逐棟成交資料，條件篩選停用；地址搜尋依該市門牌資料提供情形為準。`
+              : `${cityName}的逐棟成交資料尚未載入，條件篩選暫時停用；若網路中斷，恢復後請按重試。`}
           </p>
         )}
 

@@ -656,6 +656,7 @@ describe('條件找房二次搜尋回饋', () => {
     if (setter) setter.call(input, value);
     else input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   }
 
   async function setTotalPriceMax(value: string) {

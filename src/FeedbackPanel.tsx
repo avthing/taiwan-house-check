@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
+import { ModalDialog } from './ModalDialog';
 import { track } from './analytics/track';
 import styles from './FeedbackPanel.module.css';
 
@@ -135,7 +136,7 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
   const widgetHostRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
-  useEscapeLayer(escapePriority.feedback, open, onClose);
+  useEscapeLayer(escapePriority.feedback, open, handleClose);
 
   // 開啟時渲染 Turnstile（explicit render）；關閉時移除 widget 並清 token。
   useEffect(() => {
@@ -165,10 +166,6 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
       setToken(null);
     };
   }, [open, status === 'success']);
-
-  useEffect(() => {
-    if (open) messageRef.current?.focus();
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -217,14 +214,8 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
   }
 
   return (
-    <div
-      className={styles.backdrop}
-      role="presentation"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) handleClose();
-      }}
-    >
-      <div className={styles.panel} role="dialog" aria-modal="true" aria-label="意見回饋">
+    <ModalDialog label="意見回饋" className={styles.backdrop} initialFocus={messageRef} onBackdropClick={handleClose}>
+      <div className={styles.panel}>
         <header className={styles.header}>
           <h2 className={styles.title}>意見回饋</h2>
           <button type="button" className={styles.closeBtn} aria-label="關閉回饋表單" onClick={handleClose}>
@@ -343,6 +334,6 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
           </form>
         )}
       </div>
-    </div>
+    </ModalDialog>
   );
 }
