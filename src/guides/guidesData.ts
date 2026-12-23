@@ -460,6 +460,8 @@ export const GUIDES: readonly GuideEntry[] = [
       description: '套用屋齡篩選條件，快速瀏覽各行政區符合條件的成屋建物。',
       href: '/map?sf921=1',
       cityQuery: 'sf921=1',
+      // 基隆沒有逐棟成交資料，篩選會停用。
+      excludeCityIds: ['keelung'],
     },
     sections: [
       {
