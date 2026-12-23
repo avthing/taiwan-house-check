@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { CITY_CONFIGS } from './cityConfig';
 import { formatYoyDisplay } from './districtCardConfig';
 import type { DistrictCardData } from './districtCardConfig';
+import { trendsPath } from './trends/trendsData';
 
 export type DistrictPriceCardProps = {
   data: DistrictCardData;
@@ -229,6 +231,21 @@ export function createDistrictMarkerElement(
   button.append(nameSpan, priceSpan, detailsSpan);
   wrapper.append(button);
 
+  // 「看走勢」是按鈕的兄弟節點（按鈕內不能放連結），只在卡片啟用時顯示。
+  const cityId = CITY_CONFIGS.find((c) => c.name === data.cityName)?.id;
+  let trendsLink: HTMLAnchorElement | null = null;
+  if (cityId) {
+    trendsLink = document.createElement('a');
+    trendsLink.className = 'district-card-trends';
+    trendsLink.href = trendsPath(cityId, data.district);
+    trendsLink.textContent = '看走勢';
+    trendsLink.setAttribute('aria-label', `看${data.district}房價走勢`);
+    // 不讓按鈕失焦，否則觸控裝置會在點到連結前就把它收起來。
+    trendsLink.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    trendsLink.addEventListener('click', (ev) => ev.stopPropagation());
+    wrapper.append(trendsLink);
+  }
+
   let touchTapped = false;
 
   function activate() {
@@ -238,7 +255,10 @@ export function createDistrictMarkerElement(
     callbacks.onHoverStart(data.district);
   }
 
-  function deactivate() {
+  function deactivate(ev?: Event) {
+    // 滑鼠或焦點在卡片與「看走勢」之間移動時不收起。
+    const next = (ev as MouseEvent | FocusEvent | undefined)?.relatedTarget;
+    if (next instanceof Node && wrapper.contains(next)) return;
     button.classList.remove('is-active');
     detailsSpan.setAttribute('aria-hidden', 'true');
     wrapper.style.zIndex = '';
@@ -250,6 +270,8 @@ export function createDistrictMarkerElement(
   button.addEventListener('mouseleave', deactivate);
   button.addEventListener('focus', activate);
   button.addEventListener('blur', deactivate);
+  trendsLink?.addEventListener('mouseleave', deactivate);
+  trendsLink?.addEventListener('blur', deactivate);
 
   button.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType === 'touch' && !button.classList.contains('is-active')) {

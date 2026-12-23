@@ -132,7 +132,7 @@ export function parseRocIsoDate(raw: string): string | null {
 }
 
 /** 判斷是否為「住宅用」成屋買賣交易（排除純車位、土地、商辦、工業等）。 */
-function isResidentialTransaction(target: string, mainUse: string): boolean {
+export function isResidentialTransaction(target: string, mainUse: string): boolean {
   const validTarget = target === '房地(土地+建物)' || target === '房地(土地+建物)+車位';
   if (!validTarget) return false;
   const normalizedUse = mainUse.trim();

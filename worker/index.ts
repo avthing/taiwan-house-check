@@ -124,7 +124,7 @@ export function createWorker(reference: unknown) {
   // 不經 free-quota 檢核（那是圖資閘門，頁面本身照常提供）。
   async function servePage(
     c: Context<{ Bindings: Bindings }>,
-    assetPath: '/' | '/intro.html' | '/sources.html' | '/privacy.html' | `/guides/${string}.html`,
+    assetPath: '/' | '/intro.html' | '/sources.html' | '/privacy.html' | `/guides/${string}.html` | `/trends/${string}.html`,
   ) {
     const assets = c.env?.ASSETS;
     if (!assets) return c.notFound();
@@ -153,6 +153,22 @@ export function createWorker(reference: unknown) {
     if (!GUIDE_SLUG_SET.has(slug)) return c.notFound();
     return servePage(c, `/guides/${slug}.html`);
   });
+
+  // 房價走勢：每區一個預渲染頁；沒有對應檔案（不存在的縣市或行政區）回 404。
+  async function serveTrends(c: Context<{ Bindings: Bindings }>, assetPath: `/trends/${string}.html`) {
+    const response = await servePage(c, assetPath);
+    return response.status === 404 ? c.notFound() : response;
+  }
+
+  app.on(['GET', 'HEAD'], ['/trends', '/trends/'], (c) => serveTrends(c, '/trends/index.html'));
+  app.on(['GET', 'HEAD'], ['/trends/:city/', '/trends/:city/:district/'], (c) => {
+    const url = new URL(c.req.url);
+    return c.redirect(`${url.pathname.slice(0, -1)}${url.search}`, 301);
+  });
+  app.on(['GET', 'HEAD'], '/trends/:city', (c) =>
+    serveTrends(c, `/trends/${encodeURIComponent(c.req.param('city'))}.html`));
+  app.on(['GET', 'HEAD'], '/trends/:city/:district', (c) =>
+    serveTrends(c, `/trends/${encodeURIComponent(c.req.param('city'))}/${encodeURIComponent(c.req.param('district'))}.html`));
 
   async function serveManifest(c: Context<{ Bindings: Bindings }>) {
     c.header('Cache-Control', 'no-store');

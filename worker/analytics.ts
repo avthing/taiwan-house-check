@@ -91,7 +91,7 @@ function event<Name extends string, Props extends z.ZodType>(name: Name, props: 
 }
 
 const eventSchema = z.discriminatedUnion('name', [
-  event('page_view', z.strictObject({ page: z.enum(['intro', 'map', 'sources', 'privacy', 'guides']) })),
+  event('page_view', z.strictObject({ page: z.enum(['intro', 'map', 'sources', 'privacy', 'guides', 'trends']) })),
   event('city_change', z.strictObject({ city })),
   event('mode_change', z.strictObject({ mode: z.enum(['novice', 'expert']) })),
   event('filter_apply', z.discriminatedUnion('surface', [explore, finder]).refine(

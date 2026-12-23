@@ -62,7 +62,7 @@ describe('POST /api/e', () => {
     }));
   });
 
-  it.each(['intro', 'map', 'sources', 'privacy', 'guides'] as const)('接受 page_view（page=%s）並寫入 EVENTS', async (page) => {
+  it.each(['intro', 'map', 'sources', 'privacy', 'guides', 'trends'] as const)('接受 page_view（page=%s）並寫入 EVENTS', async (page) => {
     const writeDataPoint = vi.fn();
     expect((await post({ id, name: 'page_view', props: { page } }, { EVENTS: { writeDataPoint } })).status).toBe(204);
     expect(writeDataPoint).toHaveBeenCalledTimes(1);

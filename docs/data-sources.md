@@ -24,6 +24,7 @@
 | 土石流潛勢溪流影響範圍 | 農業部農村發展及水土保持署，[115 年度 J73](https://data.moa.gov.tw/open_detail.aspx?id=J73) | OGDL-Taiwan-1.0 | 115 年度；2026-12-10 取得 | 向量範圍依縣市整理，用於圖層顯示與評分。114 年度 J25 為比對參考 |
 | 山崩與地滑地質敏感區 | 經濟部地質調查及礦業管理中心，資料集 [27744](https://data.gov.tw/dataset/27744) | OGDL-Taiwan-1.0 | 110 年 7 月修正公告 | 轉換成圖層與評分用向量範圍，法定範圍以主管機關公告為準 |
 | 實價登錄 | 內政部不動產交易實價查詢服務網 [批次開放下載](https://plvr.land.moi.gov.tw/DownloadOpenData)，資料集 [18703](https://data.gov.tw/dataset/18703)，歷史季別檔 | 下載頁標示 OGDL-Taiwan-1.0 | 近 4 季（114S4～115S3，交易日 2025-10-01～2026-09-30）與前一年同 4 季，下載日 2026-12-07 | 輸出行政區彙總與逐棟成交點位（不含交易編號、備註原文與完整地址），隨各城公開資料包一併提供；逐棟成交每筆含建物現況格局的房、廳、衛數量（三項全為 0 視為未填，任一項超過 20 視為登錄異常，兩者都不採用，欄位為 null；房為 0 但廳或衛不為 0 者照原值保留）；僅計入住宅交易，排除窗口外補登與異常單價；區樣本少於 30 筆標示「樣本少，僅供參考」 |
+| 實價登錄（房價走勢） | 同上，[歷史季別批次下載](https://plvr.land.moi.gov.tw/DownloadOpenData)（`/DownloadSeason?season=<季別>&type=zip&fileName=lvr_landcsv.zip`），資料集 [18703](https://data.gov.tw/dataset/18703) | OGDL-Taiwan-1.0 | 110S4～115S3 共 20 季（交易日 2021Q4～2026Q3）；113S4 起下載日 2026-12-07，110S4～113S3 下載日 2026-12-24 | `scripts/build-price-trends.ts` 合併各季檔、依交易日歸季、同一編號只採最新一季的版本，輸出 `public/trends/<城市>.json`（進 Git，不進資料包）：各縣市、各行政區的逐季單價中位數（元／坪）與成交筆數。只含住宅成屋，住宅認定同行政區均價，單價門檻為 3 萬～400 萬元／坪。**與地圖行政區卡片不同**：卡片是下限 15 萬元／坪的平均數，走勢是下限 3 萬元／坪的中位數，兩邊數字不能直接對照；原因是 15 萬下限會砍掉基隆、臺南、高雄大量正常的低價成交，讓走勢偏高、甚至方向相反。一季未滿 30 筆不給價格。2026Q3 申報未齊，標為未完整。新竹市實價檔不分區，僅一個全市項目 |
 | 行政區界 | 內政部國土測繪中心「鄉鎮市區界線（TWD97 經緯度）」，資料集 [7441](https://data.gov.tw/dataset/7441) | OGDL-Taiwan-1.0 | 114 年 3 月 18 日版（1140318） | 用於區界線、區均價著色與落點判定 |
 | 高壓電塔、變電所補漏、污水處理廠、垃圾掩埋場、瓦斯儲槽、納骨塔、寺廟宮廟 | OpenStreetMap 貢獻者，經由 [Geofabrik](https://download.geofabrik.de/) 全臺 PBF 以 osmium 離線擷取 | ODbL-1.0 | 2026-12-09 下載（檔案 `data/raw/osm/taiwan-latest.osm.pbf`；完整下載網址與 SHA-256 **未查到**） | 以 `nimby-supplement.geojson` 補入，寺廟為可選計分項。OSM 覆蓋不完整，缺漏不代表不存在；電塔登錄密度各地不一 |
 | 機場、矯正機關 | OpenStreetMap，由 Protomaps 底圖 `pois` 圖層 kind（`aerodrome`、`prison`）抽出 | ODbL-1.0 | 同底圖 `20261206` | 僅呈現，不計分 |
@@ -125,6 +126,18 @@
 | 實價登錄 114S2 | `9562aa1e268bb13698a3118bfaae366edf4499745a637456a953584e5ed2a23c` |
 | 實價登錄 114S1 | `c541074f34f4c5ecde81e4926823d664a9eb9d09c2b020ba7179604c88bdeb2a` |
 | 實價登錄 113S4 | `4bb63c1858d5bc6f821280a7d7dfa81b6daefa610e5dc47cb7f4fb53e330b913` |
+| 實價登錄 113S3 | `87ffdebbeb59c51b1bb9cbaddeeedac27fbecd57e9024e53615b5ae33b80e5e0` |
+| 實價登錄 113S2 | `e247d0f20365b790685b5e63a2197d40200e0f436ceb14f3ee88e16ecd095972` |
+| 實價登錄 113S1 | `7c010c79421225c5b96bb0607f4d3b40ec99cf51558616589784195519ae7863` |
+| 實價登錄 112S4 | `39fe69d8dc89ec905a4427ed3b5abad03e2b0b048fe37257018be67b1bfd6491` |
+| 實價登錄 112S3 | `4d9fa7be16bc9aba99e79c0f86ca27b32f46755de04e98e1dd2c8d8297b466c1` |
+| 實價登錄 112S2 | `fb02c7ab6969dfbf37c3307037f2b9eb7cb4799d5eab123bfa4d7f335eb38672` |
+| 實價登錄 112S1 | `bfce4e0256476e41bdc7245a8b574a0a9aca4f95c6d6d6e0f667a52a678c555e` |
+| 實價登錄 111S4 | `506fd6cffffde253223a531d85bd13f36b857bb729941d694a59f57b5f3862bc` |
+| 實價登錄 111S3 | `99d8bc596d64222e900bf1e584e2492455a29fca6cae171496ba3ff7c5dbad5e` |
+| 實價登錄 111S2 | `5840bb8fdb4872a560f318ae52fa698b8232b734104af4ec34ee6c27e31f1e4f` |
+| 實價登錄 111S1 | `5c624f4231b64a1735d405f1d0df44e77987e356ba59422cc7e3d208a4ade375` |
+| 實價登錄 110S4 | `092e4a221bd1e85c41c73a42c08e121e74751527f20a4e116fbee942956dc612` |
 | 捷運出入口 128428 CSV | `134d8488c240fb23e04535db6a94da73006f890c83617eeedaa9b26c9f120015` |
 | YouBike 137993 JSON | `b25a9b6f023669bdc8dc7525d5e841dd18c93109619d4528556fd2cfed4dfcd4` |
 | 臺北市公園 128366 JSON | `4302e2c01fb7359846cd1337276ddb690524909b6d8a654d4043aa4ecbdcd5a8` |
