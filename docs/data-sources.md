@@ -1,6 +1,6 @@
 # 資料來源與重現細節（實際採用版）
 
-最後更新：2026-12-13（臺北時間）
+最後更新：2026-12-23（臺北時間）
 
 本文件是 [README](../README.md)「資料來源」的完整版，記錄**實際採用**的資料集、授權、版本日期、限制，以及供重現與核對的雜湊值。每一項的依據都是程式碼（`scripts/assemble-release-assets.ts`、`scripts/build-poi-layers.ts`、`release.json`）或 `docs/dev-log/` 的紀錄；查不到的欄位一律寫「未查到」，不推測。
 
@@ -69,6 +69,19 @@
 | 基隆 | degraded：WMS 於基隆境內空白，崁腳斷層未描繪（`keelung-kanjiao-fault-not-mapped`），**不代表當地無活動斷層** | 可用 | 可用（覆蓋約 5.92%） |
 
 「可用」表示 manifest 標示 available；未列覆蓋率者，來源紀錄未逐城寫出數值。
+
+### 學區（臺北市、新北市）
+
+115 學年度，政府資料開放授權條款第 1 版（OGDL-Taiwan-1.0）。原始檔放在 `data/raw/school/`。**程式已支援，但公開資料包尚未重新打包發布，正式站目前不顯示學區。**
+
+| 資料 | 提供單位與資料集 | 原始檔 |
+| --- | --- | --- |
+| 臺北市國小學區 | 臺北市政府教育局，[121151](https://data.gov.tw/dataset/121151) | `taipei-elementary.csv` |
+| 臺北市國中學區 | 臺北市政府教育局，[121151](https://data.gov.tw/dataset/121151) | `taipei-junior.csv` |
+| 新北市國小學區 | 新北市政府教育局，[124829](https://data.gov.tw/dataset/124829) | `newtaipei-elementary.csv` |
+| 新北市國中學區 | 新北市政府教育局，[172893](https://data.gov.tw/dataset/172893) | `newtaipei-junior.csv` |
+
+以門牌資料的里、鄰對照學區表，公開輸出只有校名、類別、「需確認」標記與學年度，不含里、鄰。以道路或門牌號碼分界者標「需確認」，查不到標「無資料」。僅供參考，設籍不代表一定能入學。
 
 ## 三、評估後暫不採用
 

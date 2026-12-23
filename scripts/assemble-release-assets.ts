@@ -67,6 +67,7 @@ import {
   TAOYUAN_DISTRICT_SLUG_MAP,
   generateLocalPricePoints,
 } from './build-price-points.ts';
+import { loadSchools } from './build-school-districts-io.ts';
 import {
   HSINCHU_CITY_COUNTY_NAMES,
   HSINCHU_COUNTY_COUNTY_NAMES,
@@ -918,6 +919,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       districts: NEWTAIPEI_DISTRICTS,
       slugMap: NEWTAIPEI_DISTRICT_SLUG_MAP,
       cityName: '新北市',
+      schools: await loadSchools(),
     })
     : null;
 
@@ -3188,6 +3190,7 @@ async function main() {
         outputDir: pricePointsDir,
         releaseId,
         urlSubdir: 'price-points',
+        schools: await loadSchools(),
       })
       : null;
 

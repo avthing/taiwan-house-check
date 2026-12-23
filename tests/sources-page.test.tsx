@@ -69,6 +69,15 @@ describe('資料來源頁資料', () => {
     }
   });
 
+  it('列出雙北四項學區資料的資料集、授權與學年度', () => {
+    const schools = topics.flatMap(({ sources }) => sources).filter(({ name }) => name.includes('學區'));
+    expect(schools.map(({ sourceUrl }) => sourceUrl?.split('/').pop())).toEqual(['121151', '121151', '124829', '172893']);
+    for (const source of schools) {
+      expect(source.name).toContain('115 學年度');
+      expect(source.licenseId).toBe('政府資料開放授權第 1 版');
+    }
+  });
+
   it('技術文件列出 TDX 與程式採用的災害圖資', () => {
     const docs = readFileSync(resolve('docs/data-sources.md'), 'utf8');
     expect(docs).toMatch(/\|.*交通部.*TDX.*tdx\.transportdata\.tw.*\|/);
