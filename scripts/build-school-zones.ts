@@ -3,6 +3,8 @@
  * 作法：門牌點灌進方格（多數決）→ 向外擴一小段距離 → 清掉碎塊 → 沿格線描出多邊形（切角讓階梯變斜線）。
  * 輸出只有校名、需確認與配色序號，不含里、鄰、門牌。分區為示意，不是官方界線。
  */
+import { TAIPEI_DISTRICT_CODE_MAP } from './build-address-index.ts';
+import { SCHOOL_COUNTIES } from './school-counties/index.ts';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { validateManifest, type LayerEntry } from '../worker/manifest.ts';
@@ -449,19 +451,6 @@ export function zoneAgreement(points: readonly ZonePoint[], collection: ZoneColl
 
 export type ZoneSource = LayerEntry['sources'][number];
 
-const SCHOOL_SOURCES: ZoneSource[] = [
-  ['臺北市政府教育局 臺北市國民中小學學區（資料集 121151）', '121151'],
-  ['新北市政府教育局 新北市國民小學學區（資料集 124829）', '124829'],
-  ['新北市政府教育局 新北市國民中學學區（資料集 172893）', '172893'],
-].map(([sourceName, dataset]) => ({
-  sourceName: sourceName!,
-  sourceUrl: `https://data.gov.tw/dataset/${dataset}`,
-  licenseId: 'OGDL-Taiwan-1.0',
-  licenseUrl: 'https://data.gov.tw/license',
-  sourceUpdatedAt: null,
-  sourceVersion: '115 學年度',
-}));
-
 const LEVELS: ReadonlyArray<[SchoolLevel, string]> = [['elementary', '國小學區'], ['junior', '國中學區']];
 
 export function schoolZonePoints(
@@ -469,11 +458,13 @@ export function schoolZonePoints(
   rules: readonly SchoolRule[],
   year: number,
   cityName: string,
+  districts: readonly string[],
 ): Record<SchoolLevel, ZonePoint[]> {
   const result: Record<SchoolLevel, ZonePoint[]> = { elementary: [], junior: [] };
   const cache = new Map<string, ReturnType<typeof resolveBuildingSchools>>();
   for (const { lng, lat, canonicalAddress, places } of exactMap.values()) {
-    const district = canonicalAddress.slice(cityName.length, cityName.length + 3);
+    // 行政區名長度不一（東區 2 字、大安區 3 字），用縣市的行政區清單比對。
+    const district = districts.find((d) => canonicalAddress.startsWith(cityName + d)) ?? '';
     const key = JSON.stringify([district, ...[...(places ?? [])].map(([v, lins]) => [v, ...lins])]);
     let schools = cache.get(key);
     if (!schools) {
@@ -506,7 +497,10 @@ export async function writeSchoolZones(options: SchoolZoneOptions) {
   if (!schools) return { layers, stats };
 
   const { exactMap } = await loadTaipeiAddressLookup(path.resolve(options.doorplatePath), options.lookupOptions);
-  const points = schoolZonePoints(exactMap, schools.rules, schools.year, cityName);
+  const points = schoolZonePoints(
+    exactMap, schools.rules, schools.year, cityName,
+    Object.values(options.lookupOptions?.districtCodeMap ?? TAIPEI_DISTRICT_CODE_MAP),
+  );
   await mkdir(dir, { recursive: true });
   for (const [level, title] of LEVELS) {
     const collection = buildZoneCollection(points[level]);
@@ -536,7 +530,7 @@ export async function writeSchoolZones(options: SchoolZoneOptions) {
       },
       importedAt: '2026-12-23T00:00:00+08:00',
       serviceType: 'static',
-      sources: [...SCHOOL_SOURCES, options.addressSource],
+      sources: [...(SCHOOL_COUNTIES.find((c) => c.name === cityName)?.sources ?? []), options.addressSource],
     });
   }
   return { layers, stats };

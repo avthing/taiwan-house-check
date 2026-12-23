@@ -1,40 +1,21 @@
-// 一次性工具（#64、#98）：在已發布的資料包上只補雙北逐棟點位的 properties.schools，
+// 一次性工具（#64、#98）：在已發布的資料包上只補逐棟點位的 properties.schools，
 // 以及學區圖層 school-zones/*.geojson 與 manifest 的兩筆圖層，其他內容不動。
 // 用法：node scripts/patch-school-districts.ts <已解壓的資料包根目錄>
-// 根目錄下每個子目錄是一個城市（目錄名＝cityId）；只處理 taipei、newtaipei，會原地改寫，請先複製一份。
-// 需要 data/raw/school/ 下雙北四個 CSV 與兩市門牌 CSV。Node 22.18 之前要加 --experimental-strip-types。
+// 根目錄下每個子目錄是一個城市（目錄名＝cityId）；只處理 school-counties/ 登記的縣市，會原地改寫，請先複製一份。
+// 需要各縣市的學區原始檔（data/raw/school/）與門牌 CSV。Node 22.18 之前要加 --experimental-strip-types。
 import { existsSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  NEWTAIPEI_ADDRESS_HEADER_NAMES,
-  NEWTAIPEI_BBOX,
-  NEWTAIPEI_DISTRICT_CODE_MAP,
-} from './build-address-index.ts';
-import {
   loadTaipeiAddressLookup,
   resolveBuildingSchools,
   type AddressCoordEntry,
-  type AddressLookupOptions,
 } from './build-price-points.ts';
 import { loadSchools } from './build-school-districts-io.ts';
+import { SCHOOL_COUNTIES } from './school-counties/index.ts';
 import { upsertZoneLayers, writeSchoolZones } from './build-school-zones.ts';
 import type { SchoolRule } from '../src/schoolDistrictTypes.ts';
-
-const CITIES: Record<'taipei' | 'newtaipei', { name: string; doorplate: string; lookup?: AddressLookupOptions }> = {
-  taipei: { name: '臺北市', doorplate: 'data/raw/address/155472/address-155472.csv' },
-  newtaipei: {
-    name: '新北市',
-    doorplate: 'data/raw/ntpc/address/ntpc-address-full.csv',
-    lookup: {
-      districtCodeMap: NEWTAIPEI_DISTRICT_CODE_MAP,
-      bbox: NEWTAIPEI_BBOX,
-      cityName: '新北市',
-      headerNames: NEWTAIPEI_ADDRESS_HEADER_NAMES,
-    },
-  },
-};
 
 export type PatchSchoolStats = {
   buildings: number;
@@ -100,12 +81,13 @@ export function patchGeoJson(
 async function main() {
   const root = process.argv[2];
   if (!root) throw new Error('用法：node scripts/patch-school-districts.ts <已解壓的資料包根目錄>');
-  const schools = await loadSchools();
-  if (!schools) throw new Error('缺少 data/raw/school/*.csv');
   let patched = 0;
-  for (const [cityId, city] of Object.entries(CITIES) as Array<['taipei' | 'newtaipei', typeof CITIES.taipei]>) {
+  for (const city of SCHOOL_COUNTIES) {
+    const { cityId } = city;
     const dir = path.join(root, cityId, 'price-points');
     if (!existsSync(dir)) continue;
+    const schools = await loadSchools(cityId);
+    if (!schools) throw new Error(`缺少 ${city.name} 的學區原始檔`);
     const { exactMap } = await loadTaipeiAddressLookup(path.resolve(city.doorplate), city.lookup);
     const places = placesByAddress(exactMap);
     const stats = emptyStats();
@@ -132,7 +114,7 @@ async function main() {
     console.log(cityId, 'school-zones', JSON.stringify(zones.stats));
     patched += 1;
   }
-  if (patched === 0) throw new Error(`${root} 底下沒有 taipei／newtaipei 的 price-points/`);
+  if (patched === 0) throw new Error(`${root} 底下沒有支援學區之縣市的 price-points/`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

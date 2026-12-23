@@ -24,7 +24,7 @@ export type SchoolRule = {
   school: string;
   /** 行政區，例如「大安區」。 */
   district: string;
-  /** 里名，一律含「里」字。 */
+  /** 村里名，一律含「里」或「村」字。 */
   village: string;
   /** null＝全里；否則為含端點的鄰號區間。 */
   lins: Array<[number, number]> | null;
