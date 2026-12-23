@@ -106,8 +106,8 @@ export const GUIDES: readonly GuideEntry[] = [
     mapCta: {
       label: '開啟九縣市環境查詢地圖',
       description: '一次切換行政區均價、逐棟環境分數、災害與嫌惡設施圖層。',
-      href: '/map',
-      cityQuery: '',
+      href: '/map?layers=district-boundary,district-price,price-points,soil-liquefaction,flood-potential,active-fault',
+      cityQuery: 'layers=district-boundary,district-price,price-points,soil-liquefaction,flood-potential,active-fault',
     },
     sections: [
       {
