@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBuildingMarkerElement, updateBuildingMarkerLabel } from '../src/BuildingMarker';
-import { BuildingPriceDetail } from '../src/BuildingPriceDetail';
+import { BuildingPriceDetail, communityName } from '../src/BuildingPriceDetail';
 import { createDefaultSearchFilter } from '../src/searchFilter';
 import {
   BUILDING_CATEGORY_LIST,
@@ -145,15 +145,29 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(host.textContent).not.toContain('學區');
   });
 
-  it('管委會名稱：有欄位才顯示，標明非建案名稱與該市來源（#73）', () => {
+  it('社區名稱轉換：只去組織字尾，剩不到 2 個字就停（#73）', () => {
+    for (const [from, to] of [
+      ['雲天社區管理委員會', '雲天'],
+      ['溫馨小築公寓大廈社區管理委員會', '溫馨小築'],
+      ['萬鑫大廈住戶管理委員會', '萬鑫大廈'],
+      ['梅竹山莊公寓大廈管理委員會', '梅竹山莊'],
+      ['喜寶管委會', '喜寶'],
+      ['清公寓大廈管理委員會', '清公寓大廈'],
+      ['誠管理委員會', '誠管理委員會'],
+    ]) expect(communityName(from)).toBe(to);
+  });
+
+  it('社區名稱：有欄位才顯示，去組織字尾並附說明與該市來源（#73）', () => {
     act(() => root.render(<BuildingPriceDetail building={sampleBuilding()} onClose={vi.fn()} />));
-    expect(host.querySelector('[aria-label="管理委員會名稱"]')).toBeNull();
+    expect(host.querySelector('[aria-label="社區名稱"]')).toBeNull();
 
     const building = { ...sampleBuilding(), address: '新北市板橋區民族路258號', committeeName: '新站御庭管理委員會' };
     act(() => root.render(<BuildingPriceDetail building={building} mode="novice" onClose={vi.fn()} />));
-    const block = host.querySelector('[aria-label="管理委員會名稱"]')!;
-    expect(block.querySelector('h3')?.textContent).toBe('管理委員會名稱（非建案名稱）');
-    expect(block.textContent).toContain('新站御庭管理委員會');
+    const block = host.querySelector('[aria-label="社區名稱"]')!;
+    expect(block.querySelector('h3')?.textContent).toBe('社區名稱');
+    expect(block.querySelector('p')?.textContent).toBe('新站御庭');
+    expect(block.textContent).not.toContain('管理委員會');
+    expect(block.textContent).toContain('取自管委會報備名稱，可能與建案廣告名稱不同');
     expect(block.textContent).toContain('資料來源：新北市政府「公寓大廈管理組織報備清冊」');
   });
 

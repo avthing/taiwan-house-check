@@ -79,12 +79,23 @@ const COMMITTEE_SOURCES: ReadonlyArray<readonly [string, string]> = [
   ['新竹市', '新竹市政府「公寓大廈管理組織報備清冊」'],
 ];
 
+/** 管委會報備名稱去掉組織字尾當社區名（「雲天社區管理委員會」→「雲天」）；剩不到 2 個字就不再去。 */
+export function communityName(committeeName: string): string {
+  let name = committeeName;
+  for (let suffix = /(管理委員會|管委會)$/; ; suffix = /(公寓大廈|社區|住戶)$/) {
+    const next = name.replace(suffix, '');
+    if (next === name || [...next].length < 2) return name;
+    name = next;
+  }
+}
+
 function CommitteeName({ name, address }: { name: string; address: string }) {
   const source = COMMITTEE_SOURCES.find(([city]) => address.startsWith(city))?.[1];
   return (
-    <section className={styles.schoolBlock} aria-label="管理委員會名稱">
-      <h3 className={styles.schoolTitle}>管理委員會名稱（非建案名稱）</h3>
-      <p className={styles.committeeName}>{name}</p>
+    <section className={styles.schoolBlock} aria-label="社區名稱">
+      <h3 className={styles.schoolTitle}>社區名稱</h3>
+      <p className={styles.committeeName}>{communityName(name)}</p>
+      <p className={styles.schoolNote}>取自管委會報備名稱，可能與建案廣告名稱不同。</p>
       {source && <p className={styles.schoolNote}>資料來源：{source}。僅報備地址完全相符者顯示。</p>}
     </section>
   );

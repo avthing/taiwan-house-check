@@ -64,9 +64,9 @@ export const topics: readonly Topic[] = [
     sources: [
       { name: '房屋成交價格', provider: '內政部不動產交易實價查詢服務網', sourceUrl: 'https://plvr.land.moi.gov.tw/DownloadOpenData', ...government },
       { name: '門牌位置', provider: '各縣市政府', sourceUrl: dataset(155472), sourceLabel: '臺北資料', ...government },
-      { name: '臺北市公寓大廈組織報備（管理委員會名稱）', provider: '臺北市政府', sourceUrl: dataset(132391), ...government },
-      { name: '新北市公寓大廈管理組織報備清冊（管理委員會名稱）', provider: '新北市政府', sourceUrl: dataset(139727), ...government },
-      { name: '新竹市公寓大廈管理組織報備清冊（管理委員會名稱）', provider: '新竹市政府', sourceUrl: dataset(87886), ...government },
+      { name: '臺北市公寓大廈組織報備（社區名稱）', provider: '臺北市政府', sourceUrl: dataset(132391), ...government },
+      { name: '新北市公寓大廈管理組織報備清冊（社區名稱）', provider: '新北市政府', sourceUrl: dataset(139727), ...government },
+      { name: '新竹市公寓大廈管理組織報備清冊（社區名稱）', provider: '新竹市政府', sourceUrl: dataset(87886), ...government },
     ],
     coverage: [
       { name: '實價登錄', byCity: { ...allCities(available('住宅成交（18703）', dataset(18703))), keelung: available('住宅成交（18703），只有區域彙總', dataset(18703)) } },
