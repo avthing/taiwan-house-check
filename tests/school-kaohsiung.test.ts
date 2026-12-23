@@ -66,6 +66,14 @@ describe('高雄市學區表', () => {
     expect(e('那瑪夏區', '達卡努瓦', 1)).toEqual(['民生國小']);
   });
 
+  it('CRLF 與 LF 解析結果相同', () => {
+    for (const level of ['elementary', 'junior'] as const) {
+      const lf = readFileSync(new URL(`./fixtures/school-districts/kaohsiung/${level}.csv`, import.meta.url), 'utf8')
+        .replace(/\r\n/g, '\n');
+      expect(parseKaohsiungSchools(lf.replace(/\n/g, '\r\n'), level)).toEqual(parseKaohsiungSchools(lf, level));
+    }
+  });
+
   it('看不懂的條件或不存在的學校要丟錯', () => {
     const parse = (text: string) => () => parseKaohsiungSchools(`school,district,text\n甲國小,左營區,${text}\n`, 'elementary');
     expect(parse('新光里以鐵路為界')).toThrow('看不懂');
