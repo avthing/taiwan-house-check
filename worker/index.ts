@@ -36,6 +36,7 @@ export const GUIDE_SLUGS: readonly string[] = [
   'active-fault',
   'nimby-facilities',
   'earthquake-921',
+  'school-district',
 ];
 const GUIDE_SLUG_SET = new Set<string>(GUIDE_SLUGS);
 

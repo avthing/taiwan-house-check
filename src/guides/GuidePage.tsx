@@ -53,7 +53,7 @@ export function MapLayerCta({ cta }: { cta: GuideMapCta }) {
       </a>
       <div className={styles.cityRow}>
         <span className={styles.cityLabel}>依縣市直接開圖：</span>
-        {GUIDE_CITIES.map((city) => (
+        {GUIDE_CITIES.filter((city) => !cta.excludeCityIds?.includes(city.id)).map((city) => (
           <a
             key={city.id}
             className={styles.cityChip}

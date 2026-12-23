@@ -3,7 +3,7 @@
  *
  * 在 `vite build` 之後執行，免裝 Playwright 瀏覽器、零新增 npm 套件：
  * 1. 使用 Vite createServer + ssrLoadModule + react-dom/server renderToString
- *    將 `/guides/`、6 篇 `/guides/<slug>`、`/sources.html`、`/privacy.html`
+ *    將 `/guides/`、各篇 `/guides/<slug>`、`/sources.html`、`/privacy.html`
  *    輸出為含完整中文內文、canonical、OG、Twitter Card 與 JSON-LD 的靜態 HTML。
  * 2. 瀏覽器載入後由 React hydrateRoot 接手所有互動。
  * 3. 自動產生 `dist/sitemap.xml`（與 guidesData.ts 同源）。
@@ -179,7 +179,7 @@ async function main() {
     );
     writeFileSync(path.join(GUIDES_OUT_DIR, 'index.html'), indexHtml, 'utf-8');
 
-    // 2. 預渲染 6 篇 /guides/<slug>.html
+    // 2. 預渲染各篇 /guides/<slug>.html
     for (const guide of GUIDES) {
       const appHtml = renderToString(createElement(guidePageMod.GuidePage, { guide }));
       const pageHtml = renderGuideDocument(
