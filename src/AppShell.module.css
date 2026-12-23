@@ -143,3 +143,10 @@
     transition: none !important;
   }
 }
+
+/* 手機頂欄為兩列（見 TopBar.module.css），列高與抽屜起點一起加高。 */
+@media (max-width: 600px) {
+  .appShell {
+    --topbar-height: calc(2 * var(--control-height) + var(--space-6));
+  }
+}

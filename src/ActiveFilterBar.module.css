@@ -93,3 +93,10 @@
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
 }
+
+/* 窄螢幕：讓出上方的工作區、回到城市、位置評分與縮放鈕（兩排控制項高度）。 */
+@media (max-width: 899px) {
+  .activeFilterBar {
+    top: calc(2 * var(--control-height) + var(--space-8));
+  }
+}

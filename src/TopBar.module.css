@@ -239,3 +239,34 @@
     display: none;
   }
 }
+
+/* 手機寬度一列放不下：第一列搜尋＋城市，第二列模式、回饋、更多、設定（::after 強制換行）。 */
+@media (max-width: 600px) {
+  .topBar {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: var(--space-1) var(--space-2);
+    padding: 0 var(--space-3);
+  }
+
+  .searchSlot {
+    flex: 1 1 60%;
+  }
+
+  .topBar::after {
+    content: '';
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .modeSwitch,
+  .feedbackBtn,
+  .moreWrap,
+  .gearBtn {
+    order: 2;
+  }
+
+  .gearBtn {
+    margin-left: auto;
+  }
+}
