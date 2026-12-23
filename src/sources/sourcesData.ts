@@ -31,6 +31,7 @@ type Topic = {
 export const RELEASE_DATE = '2026-12-06';
 
 const government: License = { licenseId: '政府資料開放授權第 1 版', licenseUrl: 'https://data.gov.tw/license' };
+const announcement: License = { licenseId: '政府公告（著作權法第 9 條）', licenseUrl: 'https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=J0070017&flno=9' };
 const odbl: License = { licenseId: 'ODbL 1.0', licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/' };
 const ccBy: License = { licenseId: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' };
 const geology = '經濟部地質調查及礦業管理中心';
@@ -114,6 +115,22 @@ export const topics: readonly Topic[] = [
       { name: '公園', provider: '臺北、新北與桃園市政府', sourceUrl: dataset(128366), sourceLabel: '臺北資料', ...government },
       { name: '公園、醫院、診所、超商、超市與市場', provider: `${osm}（經 Protomaps 底圖）`, sourceUrl: protomaps, ...odbl },
       { name: '學校、幼兒園、藥局、圖書館、郵局、運動中心、健身房、警察與消防據點', provider: `${osm}（經 Geofabrik 擷取）`, sourceUrl: geofabrik, ...odbl },
+      { name: '臺北市國小學區（115 學年度）', provider: '臺北市政府教育局', sourceUrl: dataset(121151), ...government },
+      { name: '臺北市國中學區（115 學年度）', provider: '臺北市政府教育局', sourceUrl: dataset(121151), ...government },
+      { name: '新北市國小學區（115 學年度）', provider: '新北市政府教育局', sourceUrl: dataset(124829), ...government },
+      { name: '新北市國中學區（115 學年度）', provider: '新北市政府教育局', sourceUrl: dataset(172893), ...government },
+      { name: '桃園市國小學區（115 學年度）', provider: '桃園市政府教育局', sourceUrl: 'https://www.tyc.edu.tw/News.aspx?n=5208&sms=11286', ...announcement },
+      { name: '桃園市國中學區（115 學年度）', provider: '桃園市政府教育局', sourceUrl: 'https://www.tyc.edu.tw/News.aspx?n=5208&sms=11286', ...announcement },
+      { name: '臺中市國小學區（115 學年度）', provider: '臺中市政府教育局', sourceUrl: 'https://tc.edu.tw/cms-file/699bb9e2bfbb033281097f8f.pdf', ...announcement },
+      { name: '臺中市國中學區（115 學年度）', provider: '臺中市政府教育局', sourceUrl: 'https://www.east.taichung.gov.tw/media/1312171/%E6%9C%AC%E5%B8%82115%E5%AD%B8%E5%B9%B4%E5%BA%A6%E5%9C%8B%E6%B0%91%E4%B8%AD%E5%AD%B8%E5%AD%B8%E5%8D%80%E8%A1%A8.pdf', ...announcement },
+      { name: '臺南市國小學區（115 學年度）', provider: '臺南市政府教育局', sourceUrl: 'https://www.tn.edu.tw/wp-content/plugins/download-attachments/includes/download.php?id=17755', ...announcement },
+      { name: '臺南市國中學區（115 學年度）', provider: '臺南市政府教育局', sourceUrl: 'https://web.tainan.gov.tw/tnwcdo/News_Content.aspx?n=19944&sms=18797&s=8788064', ...announcement },
+      { name: '高雄市國小學區（115 學年度）', provider: '高雄市政府教育局', sourceUrl: 'https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/223/RelFile/0/70200/0d39cbaa-62e4-4385-b4a3-e3d8e720280c.pdf', ...announcement },
+      { name: '高雄市國中學區（115 學年度）', provider: '高雄市政府教育局', sourceUrl: 'https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/223/RelFile/0/63995/aecc9642-2a42-45c8-a01c-22868c56adc8.pdf', ...announcement },
+      { name: '新竹市國小學區（115 學年度）', provider: '新竹市政府教育處', sourceUrl: 'https://www.hc.edu.tw/edub/basic/schoolarea/115ps.pdf', ...announcement },
+      { name: '新竹市國中學區（115 學年度）', provider: '新竹市政府教育處', sourceUrl: 'https://www.hc.edu.tw/edub/basic/schoolarea/115jh.pdf', ...announcement },
+      { name: '新竹縣國小學區（115 學年度）', provider: '新竹縣政府（學校網站轉載）', sourceUrl: 'https://serc.hcc.edu.tw/var/file/145/1145/img/796686478.pdf', ...announcement },
+      { name: '新竹縣國中學區（115 學年度）', provider: '新竹縣政府（學校網站轉載）', sourceUrl: 'https://serc.hcc.edu.tw/var/file/145/1145/img/796686478.pdf', ...announcement },
     ],
     coverage: [
       { name: '公園', byCity: {

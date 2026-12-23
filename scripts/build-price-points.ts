@@ -27,6 +27,8 @@ import {
   parseDoorplateFullAddress,
   twd97Tm2ToWgs84,
 } from './build-address-index.ts';
+import { matchSchools } from './school-districts.ts';
+import type { BuildingSchools, SchoolMatch, SchoolRule } from '../src/schoolDistrictTypes.ts';
 
 /** 特殊交易備註判定關鍵字清單（僅保留會顯著偏離市價者；增建／陽台外推改列固定資訊標籤 tags）。 */
 export const SPECIAL_TRANSACTION_KEYWORDS = [
@@ -316,6 +318,7 @@ export type BuildingPointFeature = {
       special: boolean;
     };
     transactions: BuildingTransaction[];
+    schools?: BuildingSchools;      // 學區（#64）：僅雙北；不含里、鄰
   };
   geometry: {
     type: 'Point';
@@ -368,7 +371,28 @@ export type AddressCoordEntry = {
   lng: number;
   lat: number;
   canonicalAddress: string;
+  /** 里 → 該比對鍵出現過的所有鄰號。僅供建置時比對學區，不得寫入公開輸出。 */
+  places?: Map<string, Set<number>>;
 };
+
+/** 依門牌的里鄰比對學區。同一門牌跨里時取聯集，非每個里都有的學校標「需確認」。 */
+export function resolveBuildingSchools(
+  rules: readonly SchoolRule[],
+  district: string,
+  places: AddressCoordEntry['places'],
+  year: number,
+): BuildingSchools {
+  const results = [...(places ?? [])].map(([village, lins]) =>
+    matchSchools(rules, district, village, [...lins].sort((a, b) => a - b), year));
+  const merge = (level: 'elementary' | 'junior'): SchoolMatch[] => {
+    const all = results.flatMap((r) => r[level]);
+    return [...new Set(all.map((m) => m.name))].map((name) => {
+      const same = all.filter((m) => m.name === name);
+      return { ...same[0], needsConfirm: same.length < results.length || same.some((m) => m.needsConfirm) };
+    });
+  };
+  return { year, elementary: merge('elementary'), junior: merge('junior') };
+}
 
 const ZH_NUM_FLOOR: Record<string, number> = {
   '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
@@ -698,6 +722,8 @@ export async function loadTaipeiAddressLookup(csvPath: string, options: AddressL
     let idxX = 9;
     let idxY = 10;
     let idxAddr = -1;
+    let idxVillage = -1;
+    let idxLin = -1;
 
     for await (const rawLine of iterateDecodedCsvLines(filePath, encoding)) {
       const line = isHeader ? rawLine.replace(/^\uFEFF/, '') : rawLine;
@@ -714,6 +740,8 @@ export async function loadTaipeiAddressLookup(csvPath: string, options: AddressL
         idxX = findColumn(cols, '橫座標', headerNames?.x);
         idxY = findColumn(cols, '縱座標', headerNames?.y);
         idxAddr = cols.indexOf('地址');
+        idxVillage = findColumn(cols, '村里', ['village']);
+        idxLin = findColumn(cols, '鄰', ['neighbor']);
         continue;
       }
 
@@ -758,12 +786,22 @@ export async function loadTaipeiAddressLookup(csvPath: string, options: AddressL
         const displayRoad = formatDisplayRoad(candidateRoad).replace(/台/g, '臺');
         const roadNorm = normalizeSectionDigits(toHalfWidth(displayRoad).replace(/\s+/g, '')).replace(/台/g, '臺');
         const key = buildAddressMatchKey(district, roadNorm, lane, alley, houseNumber);
-        if (!exactMap.has(key)) {
-          exactMap.set(key, {
+        let entry = exactMap.get(key);
+        if (!entry) {
+          entry = {
             lng,
             lat,
             canonicalAddress: `${cityName}${district}${displayRoad}${lane}${alley}${houseNumber}`,
-          });
+          };
+          exactMap.set(key, entry);
+        }
+        const village = (cols[idxVillage] ?? '').trim();
+        if (village) {
+          const places = (entry.places ??= new Map());
+          const lins = places.get(village) ?? new Set<number>();
+          const lin = Number(cols[idxLin]);
+          if (Number.isInteger(lin) && lin > 0) lins.add(lin);
+          places.set(village, lins);
         }
         let set = roadNamesByDistrict.get(district);
         if (!set) {
@@ -867,6 +905,8 @@ export function buildDistrictBuildingPoints(options: {
    * 統計上 residential／parseable／matched 計入 label 列（byDistrict[label]），候選區僅計 matched 與 buildings。
    */
   mergedDistrict?: { label: string; candidates: readonly string[] };
+  /** 學區規則（#64）；有給才在點位附加 `schools`。 */
+  schools?: { rules: readonly SchoolRule[]; year: number };
 }): {
   districtFiles: Map<string, BuildingPointsDistrictGeoJson>;
   indexFile: BuildingPointsIndexFile;
@@ -887,6 +927,7 @@ export function buildDistrictBuildingPoints(options: {
     lat: number;
     transactions: BuildingTransaction[];
     hasManagementOrg: boolean | null;
+    places: AddressCoordEntry['places'];
   }>();
 
   const byDistrict: BuildPricePointsStats['byDistrict'] = {};
@@ -1063,6 +1104,7 @@ export function buildDistrictBuildingPoints(options: {
           lat: hit.coord.lat,
           transactions: [],
           hasManagementOrg: null as boolean | null,
+          places: hit.coord.places,
         };
         buildingsByKey.set(hit.matchKey, group);
       }
@@ -1138,6 +1180,9 @@ export function buildDistrictBuildingPoints(options: {
           special: newestTx.special,
         },
         transactions: group.transactions,
+        ...(options.schools && {
+          schools: resolveBuildingSchools(options.schools.rules, group.district, group.places, options.schools.year),
+        }),
       },
       geometry: {
         type: 'Point',
@@ -1242,6 +1287,7 @@ export async function generateLocalPricePoints(options: {
   seasonSubdir?: string;
   /** 實價不分區城市（新竹市）的合併標籤查表設定，見 buildDistrictBuildingPoints。 */
   mergedDistrict?: { label: string; candidates: readonly string[] };
+  schools?: { rules: readonly SchoolRule[]; year: number };
 }) {
   const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath, options.lookupOptions);
   const csvFilename = options.csvFilename ?? 'a_lvr_land_a.csv';
@@ -1261,6 +1307,7 @@ export async function generateLocalPricePoints(options: {
     slugMap: options.slugMap,
     cityName: options.cityName,
     mergedDistrict: options.mergedDistrict,
+    schools: options.schools,
   });
 
   await mkdir(options.outputDir, { recursive: true });

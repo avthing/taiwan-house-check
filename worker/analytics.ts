@@ -23,7 +23,7 @@ const layerId = z.enum([
   'poi-library', 'poi-medical', 'poi-mrt-exits', 'poi-nimby-facilities', 'poi-parking',
   'poi-parks', 'poi-pharmacy', 'poi-post-office', 'poi-public-safety', 'poi-rail-stations',
   'poi-schools', 'poi-sports', 'poi-stores', 'poi-transfer-stations', 'poi-youbike',
-  'price-points', 'soil-liquefaction',
+  'price-points', 'school-elementary', 'school-junior', 'soil-liquefaction',
 ]);
 
 function allowedList(values: readonly string[]) {

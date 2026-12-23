@@ -69,6 +69,17 @@ describe('資料來源頁資料', () => {
     }
   });
 
+  it('列出八縣市學區資料的來源、授權與學年度', () => {
+    const schools = topics.flatMap(({ sources }) => sources).filter(({ name }) => name.includes('學區'));
+    expect(schools).toHaveLength(16);
+    expect(schools.slice(0, 4).map(({ sourceUrl }) => sourceUrl?.split('/').pop())).toEqual(['121151', '121151', '124829', '172893']);
+    for (const [index, source] of schools.entries()) {
+      expect(source.name).toContain('115 學年度');
+      // 雙北是開放資料，其他六縣市是政府公告。
+      expect(source.licenseId).toBe(index < 4 ? '政府資料開放授權第 1 版' : '政府公告（著作權法第 9 條）');
+    }
+  });
+
   it('技術文件列出 TDX 與程式採用的災害圖資', () => {
     const docs = readFileSync(resolve('docs/data-sources.md'), 'utf8');
     expect(docs).toMatch(/\|.*交通部.*TDX.*tdx\.transportdata\.tw.*\|/);

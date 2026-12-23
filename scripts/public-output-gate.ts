@@ -203,7 +203,20 @@ const LOCAL_ONLY_FORBIDDEN_FIELDS = new Set([
   'raw_note',
   'the_note',
   'note',
+  // 學區（#64）只公開校名；里、鄰僅供建置時比對
+  'village',
+  'villages',
+  'neighbor',
+  'lin',
+  'lins',
+  '村里',
+  '里',
+  '鄰',
 ]);
+
+/** 學區圖層 school-zones/*.geojson（#98）：只准分區示意需要的屬性，里、鄰一律不准。 */
+const SCHOOL_ZONE_ALLOWED_PROPERTY_FIELDS = new Set(['kind', 'label', 'freeLabel', 'needsConfirm', 'value']);
+const SCHOOL_ZONE_FORBIDDEN_FIELD_NAMES = new Set([...FORBIDDEN_FIELD_NAMES, ...LOCAL_ONLY_FORBIDDEN_FIELDS]);
 
 /** 公開 Actions artifact 僅允許的潔淨報告檔名白名單。 */
 export const ALLOWED_PUBLIC_ARTIFACT_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}-report\.json$/;
@@ -593,6 +606,8 @@ export async function validatePublicOutputDirectory(
   let hasAuthorizedPricePoints = false;
   const searchIndexFiles: string[] = [];
   const pricePointsFiles: string[] = [];
+  let hasAuthorizedSchoolZones = false;
+  const schoolZoneFiles: string[] = [];
 
   // 先把 manifest.json 排到最前面解析，以確認是否具備 address-search 的授權證據
   discoveredFiles.sort((a, b) => (a.relativePath === 'manifest.json' ? -1 : b.relativePath === 'manifest.json' ? 1 : a.relativePath.localeCompare(b.relativePath)));
@@ -663,6 +678,16 @@ export async function validatePublicOutputDirectory(
       } else if (isUnderSearchDir) {
         searchIndexFiles.push(file.relativePath);
         inspectSearchIndexValue(parsed, file.relativePath, violations);
+      } else if (file.relativePath.startsWith('school-zones/')) {
+        schoolZoneFiles.push(file.relativePath);
+        inspectJsonValue(
+          parsed,
+          file.relativePath,
+          SCHOOL_ZONE_ALLOWED_PROPERTY_FIELDS,
+          SCHOOL_ZONE_FORBIDDEN_FIELD_NAMES,
+          false,
+          violations,
+        );
       } else {
         const isPoiGeoJson = /^poi\/[^/]+\.geojson$/.test(file.relativePath);
         inspectJsonValue(
@@ -725,6 +750,9 @@ export async function validatePublicOutputDirectory(
             if (layer.id === 'price-points' && allSourcesLicensed) {
               hasAuthorizedPricePoints = true;
             }
+            if (layer.id.startsWith('school-') && allSourcesLicensed) {
+              hasAuthorizedSchoolZones = true;
+            }
           }
         }
       }
@@ -762,6 +790,14 @@ export async function validatePublicOutputDirectory(
       code: 'missing-license-rejected',
       file: pricePointsFiles[0],
       detail: 'price-points/ 逐棟成交檔案缺少 manifest.json 中具備授權資訊的 price-points 圖層證據。',
+    });
+  }
+
+  if (schoolZoneFiles.length > 0 && !hasAuthorizedSchoolZones) {
+    violations.push({
+      code: 'missing-license-rejected',
+      file: schoolZoneFiles[0],
+      detail: 'school-zones/ 學區分區缺少 manifest.json 中具備授權資訊的學區圖層證據。',
     });
   }
 
