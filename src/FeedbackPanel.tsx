@@ -136,7 +136,7 @@ export function FeedbackPanel({ open, onClose, getPageInfo, submitFeedback = def
   const widgetHostRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
-  useEscapeLayer(escapePriority.feedback, open, onClose);
+  useEscapeLayer(escapePriority.feedback, open, handleClose);
 
   // 開啟時渲染 Turnstile（explicit render）；關閉時移除 widget 並清 token。
   useEffect(() => {

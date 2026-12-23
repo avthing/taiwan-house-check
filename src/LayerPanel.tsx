@@ -44,6 +44,7 @@ export type LayerPanelProps = {
   cityId?: string;
   loading: boolean;
   manifestError: boolean;
+  onRetryManifest?: () => void;
   enabledLayerIds: ReadonlySet<string>;
   showPriceFill: boolean;
   priceDisplayMode?: PriceDisplayMode;
@@ -130,6 +131,7 @@ export function LayerPanel({
   cityId,
   loading,
   manifestError,
+  onRetryManifest,
   enabledLayerIds,
   showPriceFill,
   priceDisplayMode = 'unit',
@@ -627,7 +629,10 @@ export function LayerPanel({
     >
       {loading && <p className={styles.panelState}>正在載入圖層清單…</p>}
       {!loading && manifestError && (
-        <p className={`${styles.panelState} ${styles.isError}`} role="alert">目前無法讀取圖層清單，請稍後再試（本機開發請確認 Worker 服務已啟動並已建置圖資）。</p>
+        <p className={`${styles.panelState} ${styles.isError}`} role="alert">
+          圖層清單載入失敗，請檢查網路後再試一次。
+          <button type="button" className={styles.layerRetryBtn} onClick={onRetryManifest}>重試</button>
+        </p>
       )}
 
       {!loading && !manifestError && PANEL_CATEGORIES.map((cat) => {

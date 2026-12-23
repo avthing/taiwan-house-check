@@ -470,7 +470,9 @@ export function FilterPanel({
         )}
         {!pricePointsAvailable && (
           <p className={styles.unavailable} role="note">
-            {cityName}目前無逐棟成交資料，條件篩選停用；地址搜尋依該市門牌資料提供情形為準。
+            {cityName === '基隆市'
+              ? `${cityName}目前無逐棟成交資料，條件篩選停用；地址搜尋依該市門牌資料提供情形為準。`
+              : `${cityName}的逐棟成交資料尚未載入，條件篩選暫時停用；若網路中斷，恢復後請按重試。`}
           </p>
         )}
 

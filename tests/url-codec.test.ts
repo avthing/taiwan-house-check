@@ -26,17 +26,21 @@ function defaultState(): UrlShareState {
 const EMPTY_DEFAULTS = { defaultOpacities: {}, defaultScenarios: {} };
 
 describe('比較地點網址', () => {
-  it('四位小數往返，省略標籤、來源與分數', () => {
+  it('六位小數往返，省略標籤、來源與分數', () => {
     const state = defaultState();
     state.comparisonPlaces = {
       A: { lng: 121.54512, lat: 25.04203, label: '地點名稱', source: 'locate' },
       B: { lng: 121.55209, lat: 25.04198, source: 'building' },
     };
     const query = encodeUrlState(state, EMPTY_DEFAULTS);
-    expect(query).toBe('v=1&cmpA=121.5451,25.0420&cmpB=121.5521,25.0420');
+    expect(query).toBe('v=1&cmpA=121.545120,25.042030&cmpB=121.552090,25.041980');
     expect(decodeUrlSearch(query).comparisonPlaces).toEqual({
-      A: { lng: 121.5451, lat: 25.042 }, B: { lng: 121.5521, lat: 25.042 },
+      A: { lng: 121.54512, lat: 25.04203 }, B: { lng: 121.55209, lat: 25.04198 },
     });
+  });
+
+  it('舊的四位小數分享連結仍可解開', () => {
+    expect(decodeUrlSearch('?v=1&cmpA=121.5451,25.0420').comparisonPlaces?.A).toEqual({ lng: 121.5451, lat: 25.042 });
   });
 
   it.each(['121.54,', '121.54,25.04,2', '180.01,90', '121.54,1e2', '120.67,24.15'])('略過不合法座標 %s 並保留同縣市的另一點', (invalid) => {
