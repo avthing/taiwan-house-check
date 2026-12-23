@@ -203,6 +203,15 @@ const LOCAL_ONLY_FORBIDDEN_FIELDS = new Set([
   'raw_note',
   'the_note',
   'note',
+  // 學區（#64）只公開校名；里、鄰僅供建置時比對
+  'village',
+  'villages',
+  'neighbor',
+  'lin',
+  'lins',
+  '村里',
+  '里',
+  '鄰',
 ]);
 
 /** 公開 Actions artifact 僅允許的潔淨報告檔名白名單。 */

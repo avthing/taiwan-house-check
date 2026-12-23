@@ -9,6 +9,7 @@ import {
   formatFloorWithTotal,
 } from './buildingPointsTypes';
 import type { BuildingPointProperties } from './buildingPointsTypes';
+import type { BuildingSchools, SchoolKind } from './schoolDistrictTypes';
 
 import { hasPriceCondition, matchesSearchPrice } from './searchFilter';
 import type { BuildingSearchFilterState } from './searchFilter';
@@ -44,6 +45,33 @@ export type BuildingPriceDetailProps = {
   comparisonAction?: ReactNode;
   onClose: () => void;
 };
+
+const SCHOOL_KIND_LABEL: Record<SchoolKind, string> = { basic: '', shared: '共同學區', free: '自由學區' };
+
+function SchoolDistricts({ schools }: { schools: BuildingSchools }) {
+  return (
+    <section className={styles.schoolBlock} aria-label="學區">
+      <h3 className={styles.schoolTitle}>學區（{schools.year} 學年度）</h3>
+      <dl className={styles.schoolList}>
+        {([['國小學區', schools.elementary], ['國中學區', schools.junior]] as const).map(([label, matches]) => (
+          <div key={label} className={styles.schoolRow}>
+            <dt>{label}</dt>
+            <dd>
+              {matches.length === 0 ? '無資料' : matches.map((school) => (
+                <span key={school.name} className={styles.txNatureCell}>
+                  {school.name}
+                  {school.kind !== 'basic' && <span className={styles.txInfoTag}>{SCHOOL_KIND_LABEL[school.kind]}</span>}
+                  {school.needsConfirm && <span className={styles.txSpecialBadge}>需確認</span>}
+                </span>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={styles.schoolNote}>僅供參考，設籍不代表一定能入學。</p>
+    </section>
+  );
+}
 
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
 export function BuildingPriceDetail({ building, coordinates, period, searchFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', comparisonAction, onClose }: BuildingPriceDetailProps) {
@@ -192,6 +220,8 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
           <span className={styles.bldgStatSub}>{totalFloorsText} · {elevatorText}</span>
         </div>
       </div>
+
+      {building.schools && <SchoolDistricts schools={building.schools} />}
 
       {poiSummary !== undefined && (
         <PoiRadiusTable poiSummary={poiSummary} mode={mode} />

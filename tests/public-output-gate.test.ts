@@ -89,6 +89,36 @@ describe('公開資料輸出閘門（2.3）', () => {
     expect(report.approvedFiles.sort()).toEqual(['manifest.json', 'parks.geojson']);
   });
 
+  it('TC-13：price-points 接受 schools，出現里、鄰欄位時拒收', async () => {
+    const publishDir = path.join(tmpRoot, 'publish');
+    await mkdir(path.join(publishDir, 'price-points'), { recursive: true });
+    await writeFile(path.join(publishDir, 'manifest.json'), JSON.stringify(validManifest()));
+    const write = (extra: Record<string, unknown>) => writeFile(
+      path.join(publishDir, 'price-points', 'daan.geojson'),
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [121.55, 25.037] },
+          properties: {
+            id: 'abc1234567890def',
+            schools: { year: 115, elementary: [{ name: '甲國小', kind: 'basic', needsConfirm: false }], junior: [] },
+            ...extra,
+          },
+        }],
+      }),
+    );
+    const fieldViolations = async () => (await validatePublicOutputDirectory(publishDir)).violations
+      .filter((v) => v.code === 'forbidden-field-rejected').map((v) => v.field);
+
+    await write({});
+    expect(await fieldViolations()).toEqual([]);
+    for (const field of ['village', 'lins', '村里', '里', '鄰']) {
+      await write({ [field]: '1' });
+      expect(await fieldViolations()).toEqual([field]);
+    }
+  });
+
   it('自然災害分級圖層欄位（risk／type／year／kind）通過驗證', async () => {
     const publishDir = path.join(tmpRoot, 'publish');
     await mkdir(publishDir, { recursive: true });
