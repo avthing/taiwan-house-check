@@ -145,6 +145,18 @@ describe('逐棟建物標記與成交明細（第四批 3.3）', () => {
     expect(host.textContent).not.toContain('學區');
   });
 
+  it('管委會名稱：有欄位才顯示，標明非建案名稱與該市來源（#73）', () => {
+    act(() => root.render(<BuildingPriceDetail building={sampleBuilding()} onClose={vi.fn()} />));
+    expect(host.querySelector('[aria-label="管理委員會名稱"]')).toBeNull();
+
+    const building = { ...sampleBuilding(), address: '新北市板橋區民族路258號', committeeName: '新站御庭管理委員會' };
+    act(() => root.render(<BuildingPriceDetail building={building} mode="novice" onClose={vi.fn()} />));
+    const block = host.querySelector('[aria-label="管理委員會名稱"]')!;
+    expect(block.querySelector('h3')?.textContent).toBe('管理委員會名稱（非建案名稱）');
+    expect(block.textContent).toContain('新站御庭管理委員會');
+    expect(block.textContent).toContain('資料來源：新北市政府「公寓大廈管理組織報備清冊」');
+  });
+
   it('權狀坪數只淡化不在範圍的交易列', () => {
     const building = sampleBuilding();
     building.transactions[0].areaPing = 40;

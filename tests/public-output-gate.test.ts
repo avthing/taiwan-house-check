@@ -119,6 +119,29 @@ describe('公開資料輸出閘門（2.3）', () => {
     }
   });
 
+  it('price-points 只接受合格的 committeeName，清冊地址、人名、電話欄位拒收', async () => {
+    const publishDir = path.join(tmpRoot, 'publish');
+    await mkdir(path.join(publishDir, 'price-points'), { recursive: true });
+    await writeFile(path.join(publishDir, 'manifest.json'), JSON.stringify(validManifest()));
+    const codes = async (properties: Record<string, unknown>) => {
+      await writeFile(path.join(publishDir, 'price-points', 'daan.geojson'), JSON.stringify({
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [121.55, 25.037] }, properties }],
+      }));
+      return (await validatePublicOutputDirectory(publishDir)).violations
+        .filter((v) => v.file?.startsWith('price-points/') && v.code !== 'missing-license-rejected')
+        .map((v) => v.code);
+    };
+
+    expect(await codes({ committeeName: '海屋大廈管理委員會' })).toEqual([]);
+    for (const committeeName of ['王小明管理負責人', '中山路5號大廈管理委員會', '0912345678管委會', { name: 'x' }]) {
+      expect(await codes({ committeeName })).toEqual(['sensitive-value-rejected']);
+    }
+    for (const field of ['committeeAddress', 'chairman', 'phone', '電話', '管委會設置地址']) {
+      expect(await codes({ [field]: 'x' })).toEqual(['forbidden-field-rejected']);
+    }
+  });
+
   it('自然災害分級圖層欄位（risk／type／year／kind）通過驗證', async () => {
     const publishDir = path.join(tmpRoot, 'publish');
     await mkdir(publishDir, { recursive: true });

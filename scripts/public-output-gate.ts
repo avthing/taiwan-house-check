@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { STATIC_ASSET_MAX_BYTES } from './check-assets.ts';
+import { isPublicCommitteeName } from './committee-names.ts';
 
 /** 公開成品允許的檔名與副檔名白名單。 */
 export const PUBLIC_OUTPUT_FILENAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}\.(?:json|geojson|pmtiles|shard)$/;
@@ -217,6 +218,30 @@ const LOCAL_ONLY_FORBIDDEN_FIELDS = new Set([
 /** 學區圖層 school-zones/*.geojson（#98）：只准分區示意需要的屬性，里、鄰一律不准。 */
 const SCHOOL_ZONE_ALLOWED_PROPERTY_FIELDS = new Set(['kind', 'label', 'freeLabel', 'needsConfirm', 'value']);
 const SCHOOL_ZONE_FORBIDDEN_FIELD_NAMES = new Set([...FORBIDDEN_FIELD_NAMES, ...LOCAL_ONLY_FORBIDDEN_FIELDS]);
+
+/** price-points 逐棟點位允許的 properties；清冊的地址、人名、電話欄位一律進不來。 */
+const PRICE_POINTS_ALLOWED_PROPERTY_FIELDS = new Set([
+  'id', 'address', 'district', 'count', 'nonSpecialCount', 'avgUnitPriceWan', 'buildingType',
+  'buildingCategory', 'totalFloors', 'hasElevator', 'hasManagementOrg', 'builtYearMonth', 'ageYears',
+  'ageTier', 'latest', 'latestAny', 'transactions', 'livability', 'schools', 'committeeName',
+]);
+
+/** 逐棟點位的屬性白名單，以及管理委員會名稱（#73）的值檢查。 */
+function inspectPricePointProperties(value: unknown, filename: string, violations: GateViolation[]): void {
+  const features = (value as { features?: unknown } | null)?.features;
+  if (!Array.isArray(features)) return;
+  for (const feature of features) {
+    for (const [key, nested] of Object.entries((feature?.properties ?? {}) as Record<string, unknown>)) {
+      if (!PRICE_POINTS_ALLOWED_PROPERTY_FIELDS.has(key)) {
+        // 黑名單欄位已由 inspectLocalOnlyValue 回報，不重複列
+        if (LOCAL_ONLY_FORBIDDEN_FIELDS.has(key.toLowerCase())) continue;
+        violations.push({ code: 'forbidden-field-rejected', file: filename, field: key, detail: `屬性欄位不在核可白名單內：${key}` });
+      } else if (key === 'committeeName' && !isPublicCommitteeName(nested)) {
+        violations.push({ code: 'sensitive-value-rejected', file: filename, detail: '管理委員會名稱格式不符（可能含地址、人名或電話）。' });
+      }
+    }
+  }
+}
 
 /** 公開 Actions artifact 僅允許的潔淨報告檔名白名單。 */
 export const ALLOWED_PUBLIC_ARTIFACT_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}-report\.json$/;
@@ -675,6 +700,7 @@ export async function validatePublicOutputDirectory(
       } else if (isUnderPricePointsDir) {
         pricePointsFiles.push(file.relativePath);
         inspectLocalOnlyValue(parsed, file.relativePath, violations);
+        inspectPricePointProperties(parsed, file.relativePath, violations);
       } else if (isUnderSearchDir) {
         searchIndexFiles.push(file.relativePath);
         inspectSearchIndexValue(parsed, file.relativePath, violations);

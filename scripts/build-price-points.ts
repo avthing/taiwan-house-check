@@ -28,6 +28,7 @@ import {
   twd97Tm2ToWgs84,
 } from './build-address-index.ts';
 import { matchSchools } from './school-districts.ts';
+import { buildingKey } from './committee-names.ts';
 import type { BuildingSchools, SchoolMatch, SchoolRule } from '../src/schoolDistrictTypes.ts';
 
 /** 特殊交易備註判定關鍵字清單（僅保留會顯著偏離市價者；增建／陽台外推改列固定資訊標籤 tags）。 */
@@ -319,6 +320,7 @@ export type BuildingPointFeature = {
     };
     transactions: BuildingTransaction[];
     schools?: BuildingSchools;      // 學區（#64）：僅雙北；不含里、鄰
+    committeeName?: string;         // 管理委員會名稱（#73）：僅雙北與新竹市，地址完全相符才有
   };
   geometry: {
     type: 'Point';
@@ -907,6 +909,8 @@ export function buildDistrictBuildingPoints(options: {
   mergedDistrict?: { label: string; candidates: readonly string[] };
   /** 學區規則（#64）；有給才在點位附加 `schools`。 */
   schools?: { rules: readonly SchoolRule[]; year: number };
+  /** 管理委員會名稱（#73）：門牌鍵 → 名稱；對得上的點位才附加 `committeeName`。 */
+  committees?: ReadonlyMap<string, string>;
 }): {
   districtFiles: Map<string, BuildingPointsDistrictGeoJson>;
   indexFile: BuildingPointsIndexFile;
@@ -1149,6 +1153,7 @@ export function buildDistrictBuildingPoints(options: {
     const bldgAgeTier = classifyAgeTier(bldgAgeYears);
 
     const id = createHash('sha256').update(group.matchKey).digest('hex').slice(0, 16);
+    const committeeName = options.committees?.get(buildingKey(group.address));
     const feature: BuildingPointFeature = {
       type: 'Feature',
       properties: {
@@ -1183,6 +1188,7 @@ export function buildDistrictBuildingPoints(options: {
         ...(options.schools && {
           schools: resolveBuildingSchools(options.schools.rules, group.district, group.places, options.schools.year),
         }),
+        ...(committeeName && { committeeName }),
       },
       geometry: {
         type: 'Point',
@@ -1288,6 +1294,7 @@ export async function generateLocalPricePoints(options: {
   /** 實價不分區城市（新竹市）的合併標籤查表設定，見 buildDistrictBuildingPoints。 */
   mergedDistrict?: { label: string; candidates: readonly string[] };
   schools?: { rules: readonly SchoolRule[]; year: number };
+  committees?: ReadonlyMap<string, string>;
 }) {
   const { exactMap } = await loadTaipeiAddressLookup(options.addressCsvPath, options.lookupOptions);
   const csvFilename = options.csvFilename ?? 'a_lvr_land_a.csv';
@@ -1308,6 +1315,7 @@ export async function generateLocalPricePoints(options: {
     cityName: options.cityName,
     mergedDistrict: options.mergedDistrict,
     schools: options.schools,
+    committees: options.committees,
   });
 
   await mkdir(options.outputDir, { recursive: true });

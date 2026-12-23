@@ -68,6 +68,7 @@ import {
   generateLocalPricePoints,
 } from './build-price-points.ts';
 import { loadSchools } from './build-school-districts-io.ts';
+import { committeeSources, loadCommittees } from './committee-names.ts';
 import { writeSchoolZones } from './build-school-zones.ts';
 import {
   cityPoiLayers,
@@ -917,8 +918,10 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
   // 3. 逐棟成交點位與逐棟評分（與臺北一致輸出至 price-points/，嚴格排除交易編號與備註原文）
   const ntpcPricePointsDir = path.join(releaseDataDir, 'price-points');
   await rm(path.join(releaseDataDir, 'local-only'), { recursive: true, force: true });
+  const committees = await loadCommittees('newtaipei');
   const pricePointsSummary = hasCurrentSeasons && hasAddressRaw
     ? await generateLocalPricePoints({
+      committees,
       moiBaseDir,
       addressCsvPath,
       outputDir: ntpcPricePointsDir,
@@ -1275,7 +1278,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       summary: pricePointsSummary,
       missingReason: { code: 'missing-price-points-raw', message: '尚未具備近 4 季實價登錄或門牌座標資料。' },
       importedAt: '2026-12-08T00:00:00+08:00',
-      sources: [source18703, ntpcAddressSource],
+      sources: [source18703, ntpcAddressSource, ...committeeSources('newtaipei', committees)],
     }),
     {
       id: 'poi-mrt-exits',
@@ -2208,8 +2211,10 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
   // 3. 逐棟成交點位（僅有門牌可地理編碼的城市；不以區中心點冒充）
   const pricePointsDir = path.join(releaseDataDir, 'price-points');
   await rm(path.join(releaseDataDir, 'local-only'), { recursive: true, force: true });
+  const committees = await loadCommittees(descriptor.cityId);
   const pricePointsSummary = addressCfg && hasAddressRaw && hasCurrentSeasons && lookupOptions
     ? await generateLocalPricePoints({
+      committees,
       moiBaseDir,
       addressCsvPath,
       outputDir: pricePointsDir,
@@ -2339,6 +2344,7 @@ async function assembleGenericCity(descriptor: GenericCityDescriptor, outputRoot
     priceSummary,
     addressStats,
     pricePointsSummary,
+    committees,
     livabilitySummary,
     poiSummaryById,
     floodSummaries,
@@ -2441,6 +2447,7 @@ type GenericManifestContext = {
   floodSummaries: FloodShpConversionSummary[] | null;
   hazardLayers: HazardLayerStaging;
   schoolZoneLayers: Awaited<ReturnType<typeof writeSchoolZones>>['layers'];
+  committees: Awaited<ReturnType<typeof loadCommittees>>;
 };
 
 /** 七市共用 manifest 圖層組裝（結構比照新北 17 圖層；文字依各市資料現況自 descriptor 帶入）。 */
@@ -2734,7 +2741,7 @@ function buildGenericCityLayers(descriptor: GenericCityDescriptor, ctx: GenericM
       missingReason: noPricePointsReason,
       hitRateNote: descriptor.hitRateNote,
       importedAt,
-      sources: [source18703, addressSource],
+      sources: [source18703, addressSource, ...committeeSources(descriptor.cityId, ctx.committees)],
     }),
     mrtLayer,
     ...cityPoiLayers({
@@ -2857,8 +2864,10 @@ async function main() {
     const pricePointsDir = path.join(releaseDataDir, 'price-points');
     await rm(path.join(releaseDataDir, 'local-only'), { recursive: true, force: true });
 
+    const committees = await loadCommittees('taipei');
     const pricePointsSummary = hasCurrentSeasons && hasAddressRaw
       ? await generateLocalPricePoints({
+        committees,
         moiBaseDir,
         addressCsvPath,
         outputDir: pricePointsDir,
@@ -3173,7 +3182,7 @@ async function main() {
         summary: pricePointsSummary,
         missingReason: { code: 'missing-price-points-raw', message: '尚未具備近 4 季實價登錄或門牌座標資料。' },
         importedAt: '2026-12-08T00:00:00+08:00',
-        sources: [taipeiMoiSource, taipeiDoorplateSource],
+        sources: [taipeiMoiSource, taipeiDoorplateSource, ...committeeSources('taipei', committees)],
       }),
       {
         id: 'poi-mrt-exits',

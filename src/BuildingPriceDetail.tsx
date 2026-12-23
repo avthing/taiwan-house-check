@@ -73,6 +73,23 @@ function SchoolDistricts({ schools }: { schools: BuildingSchools }) {
   );
 }
 
+const COMMITTEE_SOURCES: ReadonlyArray<readonly [string, string]> = [
+  ['臺北市', '臺北市政府「公寓大廈組織報備查詢」'],
+  ['新北市', '新北市政府「公寓大廈管理組織報備清冊」'],
+  ['新竹市', '新竹市政府「公寓大廈管理組織報備清冊」'],
+];
+
+function CommitteeName({ name, address }: { name: string; address: string }) {
+  const source = COMMITTEE_SOURCES.find(([city]) => address.startsWith(city))?.[1];
+  return (
+    <section className={styles.schoolBlock} aria-label="管理委員會名稱">
+      <h3 className={styles.schoolTitle}>管理委員會名稱（非建案名稱）</h3>
+      <p className={styles.committeeName}>{name}</p>
+      {source && <p className={styles.schoolNote}>資料來源：{source}。僅報備地址完全相符者顯示。</p>}
+    </section>
+  );
+}
+
 /** 逐棟成交明細面板（桌面為地圖浮動面板，窄螢幕為底部面板；標題區先呈現建物摘要再接逐筆表格）。 */
 export function BuildingPriceDetail({ building, coordinates, period, searchFilter, showScore = true, includeTempleNimby = false, weights, cityId, showNationalScore = false, poiSummary, mode = 'expert', comparisonAction, onClose }: BuildingPriceDetailProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -222,6 +239,8 @@ export function BuildingPriceDetail({ building, coordinates, period, searchFilte
       </div>
 
       {building.schools && <SchoolDistricts schools={building.schools} />}
+
+      {building.committeeName && <CommitteeName name={building.committeeName} address={building.address} />}
 
       {poiSummary !== undefined && (
         <PoiRadiusTable poiSummary={poiSummary} mode={mode} />

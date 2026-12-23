@@ -195,6 +195,12 @@
   font-weight: 700;
 }
 
+.committeeName {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+}
+
 .schoolNote {
   margin: 0.35rem 0 0;
   font-size: var(--font-size-sm);

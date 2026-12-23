@@ -65,6 +65,8 @@ export type BuildingPointProperties = {
   livability?: BuildingLivabilityScore;
   /** 國小、國中學區（#64；基隆市與舊資料包沒有這個欄位）。 */
   schools?: BuildingSchools;
+  /** 公寓大廈管理委員會名稱（#73；僅雙北與新竹市，報備地址完全相符才有）。 */
+  committeeName?: string;
   transactions: BuildingTransaction[];
 };
 
