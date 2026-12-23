@@ -2,7 +2,7 @@ import type { BuildingCategory } from '../buildingPointsTypes';
 import type { AGE_BANDS, AREA_BANDS } from './bands';
 import type { ComparisonSource } from '../placeComparison';
 
-export type AnalyticsPage = 'intro' | 'map' | 'sources' | 'privacy' | 'guides';
+export type AnalyticsPage = 'intro' | 'map' | 'sources' | 'privacy' | 'guides' | 'trends';
 export type LayerErrorKind = 'load' | 'timeout' | 'http';
 type AreaBand = (typeof AREA_BANDS)[number];
 type AgeBand = (typeof AGE_BANDS)[number];

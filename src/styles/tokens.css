@@ -98,6 +98,10 @@
   --status-good: var(--color-brand-deep);
   --price-up: var(--color-price-up);
   --price-down: var(--color-price-down);
+  /* 圖表分類色（固定順序，已過色盲分辨檢查）：房價走勢多區比較。 */
+  --chart-series-1: #257de0;
+  --chart-series-2: #f47230;
+  --chart-series-3: #00b894;
 
   /* ---------- semantic：舊變數名 alias（相容 styles.css 既有規則） ---------- */
   --surface: var(--surface-panel);

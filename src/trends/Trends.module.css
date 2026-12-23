@@ -1,0 +1,195 @@
+.muted {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.field select {
+  min-height: var(--control-height);
+  min-width: 140px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.field select:focus-visible,
+.chart:focus-visible,
+.legend button:focus-visible,
+.details summary:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.card {
+  margin-bottom: var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-md);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legend button {
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-sm);
+}
+
+.chart {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.chartTitle {
+  margin: var(--space-2) 0;
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+
+.svg {
+  display: block;
+  max-width: 100%;
+}
+
+.tick {
+  fill: var(--text-muted);
+  font-family: var(--font-num);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  stroke: var(--border-subtle);
+}
+
+.crosshair {
+  stroke: var(--text-muted);
+}
+
+.incompleteBand {
+  fill: var(--surface-sunk);
+}
+
+.line {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.point {
+  fill: currentColor;
+  stroke: var(--surface-panel);
+  stroke-width: 1.5;
+}
+
+.hollowPoint {
+  fill: var(--surface-panel);
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.tooltip {
+  position: absolute;
+  top: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltipRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.details summary {
+  margin-top: var(--space-3);
+  cursor: pointer;
+  font-size: var(--font-size-md);
+  color: var(--accent);
+}
+
+.table {
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-2);
+}
+
+.notes {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+@media (max-width: 480px) {
+  .card {
+    padding: var(--space-3);
+  }
+
+  .field,
+  .field select {
+    width: 100%;
+  }
+
+  .tooltip {
+    white-space: normal;
+    max-width: 62%;
+  }
+}
