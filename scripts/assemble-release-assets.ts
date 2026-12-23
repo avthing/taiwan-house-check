@@ -68,6 +68,7 @@ import {
   generateLocalPricePoints,
 } from './build-price-points.ts';
 import { loadSchools } from './build-school-districts-io.ts';
+import { writeSchoolZones } from './build-school-zones.ts';
 import {
   HSINCHU_CITY_COUNTY_NAMES,
   HSINCHU_COUNTY_COUNTY_NAMES,
@@ -1036,6 +1037,17 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
     sourceVersion: '20261208',
   };
 
+  // 學區圖層（#98）
+  const schoolZones = await writeSchoolZones({
+    releaseDataDir,
+    releaseId,
+    cityName: '新北市',
+    doorplatePath: addressCsvPath,
+    lookupOptions: ntpcLookupOptions,
+    schools: hasAddressRaw ? await loadSchools() : undefined,
+    addressSource: ntpcAddressSource,
+  });
+
   const layers = [
     {
       id: 'basemap',
@@ -1292,6 +1304,7 @@ async function assembleNewTaipei(outputRootDir: string, isPublicMode: boolean) {
       serviceType: livabilitySummary ? 'static' : 'none',
       sources: [moi18703Source, osmSource],
     },
+    ...schoolZones.layers,
     {
       id: 'price-points',
       title: '逐棟成交',
@@ -3224,6 +3237,24 @@ async function main() {
       : null;
     const poiSummaryById = new Map((poiResult?.summaries ?? []).map((s) => [s.layerId, s]));
 
+    const taipeiDoorplateSource = {
+      sourceName: '臺北市民政局 臺北市門牌位置數值資料（資料集 155472）',
+      sourceUrl: 'https://data.gov.tw/dataset/155472',
+      licenseId: 'OGDL-Taiwan-1.0',
+      licenseUrl: 'https://data.gov.tw/license',
+      sourceUpdatedAt: '2026-12-02',
+      sourceVersion: '20261202',
+    };
+    // 學區圖層（#98）
+    const schoolZones = await writeSchoolZones({
+      releaseDataDir,
+      releaseId,
+      cityName: '臺北市',
+      doorplatePath: addressCsvPath,
+      schools: hasAddressRaw ? await loadSchools() : undefined,
+      addressSource: taipeiDoorplateSource,
+    });
+
     const layers = [
       {
         id: 'basemap',
@@ -3518,6 +3549,7 @@ async function main() {
           },
         ],
       },
+      ...schoolZones.layers,
       {
         id: 'price-points',
         title: '逐棟成交',
@@ -3545,14 +3577,7 @@ async function main() {
             sourceUpdatedAt: '2026-12-07',
             sourceVersion: DEFAULT_CURRENT_WINDOW.seasons.join(','),
           },
-          {
-            sourceName: '臺北市民政局 臺北市門牌位置數值資料（資料集 155472）',
-            sourceUrl: 'https://data.gov.tw/dataset/155472',
-            licenseId: 'OGDL-Taiwan-1.0',
-            licenseUrl: 'https://data.gov.tw/license',
-            sourceUpdatedAt: '2026-12-02',
-            sourceVersion: '20261202',
-          },
+          taipeiDoorplateSource,
         ],
       },
       {
