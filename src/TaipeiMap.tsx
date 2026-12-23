@@ -2231,10 +2231,6 @@ export function TaipeiMap() {
       >
         <div ref={container} className="map-canvas" />
 
-        {comparisonDesktop && !comparisonVisible && (
-          <ComparisonTray {...comparisonActions} notice={comparisonNotice} onOpen={() => mapStore.getState().setComparisonOpen(true)} />
-        )}
-
         {!workspaceOpen && (
           <button
             type="button"
@@ -2345,16 +2341,22 @@ export function TaipeiMap() {
         )}
 
         <div className="map-bottom-hud">
-          <p className={mapFailed ? 'map-status' : 'map-status map-status-sr-only'} role="status">
-            {mapStatus}
-            {releaseUnavailable && ' 目前也未提供可用圖層。'}
-          </p>
-          {!mapFailed && (manifestLoading || (basemapUrl && !mapLoaded)) && (
-            <p className="map-status" aria-hidden="true">載入底圖與圖層中…</p>
+          {/* 比較托盤與座標資訊同一疊，才不會互相覆蓋。 */}
+          {comparisonDesktop && !comparisonVisible && (
+            <ComparisonTray {...comparisonActions} notice={comparisonNotice} onOpen={() => mapStore.getState().setComparisonOpen(true)} />
           )}
-          {!mapFailed && (
-            <p className="map-position">中心 {camera.lat.toFixed(4)}° N，{camera.lng.toFixed(4)}° E　縮放 {camera.zoom.toFixed(1)}</p>
-          )}
+          <div className="map-hud-info">
+            <p className={mapFailed ? 'map-status' : 'map-status map-status-sr-only'} role="status">
+              {mapStatus}
+              {releaseUnavailable && ' 目前也未提供可用圖層。'}
+            </p>
+            {!mapFailed && (manifestLoading || (basemapUrl && !mapLoaded)) && (
+              <p className="map-status" aria-hidden="true">載入底圖與圖層中…</p>
+            )}
+            {!mapFailed && (
+              <p className="map-position">中心 {camera.lat.toFixed(4)}° N，{camera.lng.toFixed(4)}° E　縮放 {camera.zoom.toFixed(1)}</p>
+            )}
+          </div>
         </div>
       </section>
 
