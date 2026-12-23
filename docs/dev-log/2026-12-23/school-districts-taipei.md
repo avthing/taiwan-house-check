@@ -16,5 +16,4 @@
 
 ## 已知缺口
 
-- 公開資料包尚未重新打包發布，正式站目前不會顯示學區。
-- 發布後要拿掉 `src/sources/sourcesData.ts` 名稱裡的「資料包更新後顯示」，並改寫 `docs/data-sources.md` 的未上線說明。
+- 資料包已發布為 `data-taipei-20261223`、`data-newtaipei-20261223`。

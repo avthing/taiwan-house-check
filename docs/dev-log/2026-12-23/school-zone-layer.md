@@ -27,4 +27,4 @@
 ## 已知缺口
 
 - `worker/analytics.ts` 的圖層 id 白名單尚未加入 `school-elementary`、`school-junior`，開關這兩個圖層的統計事件目前不會被收下。
-- 公開資料包尚未重新打包發布，正式站目前看不到這兩個圖層。
+- 資料包已發布為 `data-taipei-20261223`、`data-newtaipei-20261223`（沿用 #59 的只補欄位做法）。
