@@ -18,13 +18,13 @@ export const GUIDE_INDEX_META = {
   title: '買房環境指南｜土壤液化、淹水、斷層、嫌惡設施與注意事項',
   h1: '買房環境指南',
   description:
-    '買房前先查環境：整理買房注意事項、土壤液化潛勢、淹水潛勢、活動斷層、嫌惡設施清單與 921 耐震法規重點，直接連回九縣市互動地圖查看公開圖資。',
+    '買房前先查環境：整理買房注意事項、土壤液化潛勢、淹水潛勢、活動斷層、嫌惡設施清單、921 耐震法規重點與學區查詢方式，直接連回九縣市互動地圖查看公開圖資。',
   canonical: `${GUIDE_CANONICAL_ORIGIN}/guides/`,
-  updatedAt: '2026-12-19',
+  updatedAt: '2026-12-23',
 } as const;
 
 export const GUIDE_DISCLAIMER =
-  '說明：本頁整理自政府開放資料與公開法規資訊，地圖分數與圖資皆為環境參考值，並非房屋估價、結構技師鑑定或買賣建議。實際屋況、災害管制範圍與法規認定請以各主管機關最新公告及專業技師現場評估為準。';
+  '說明：本頁整理自政府開放資料、政府公告與公開法規資訊，地圖分數與圖資皆為環境參考值，並非房屋估價、結構技師鑑定或買賣建議。實際屋況、災害管制範圍與法規認定請以各主管機關最新公告及專業技師現場評估為準。';
 
 export type GuideCityShortcut = {
   id: string;
@@ -67,6 +67,8 @@ export type GuideMapCta = {
   href: string;
   /** 供各縣市快捷按鈕附加的城市無關參數（不含 ? 與 city）。 */
   cityQuery: string;
+  /** 沒有該圖資的城市，不列入快捷按鈕。 */
+  excludeCityIds?: readonly string[];
 };
 
 export type GuideEntry = {
@@ -175,7 +177,7 @@ export const GUIDES: readonly GuideEntry[] = [
           '不可以。本網站整理的是公開環境資料與參考分數，並非房屋估價、鑑價、結構技師鑑定或買賣建議。',
       },
     ],
-    relatedSlugs: ['soil-liquefaction', 'flood-potential', 'active-fault', 'nimby-facilities', 'earthquake-921'],
+    relatedSlugs: ['soil-liquefaction', 'flood-potential', 'active-fault', 'nimby-facilities', 'earthquake-921', 'school-district'],
   },
   {
     slug: 'soil-liquefaction',
@@ -499,6 +501,91 @@ export const GUIDES: readonly GuideEntry[] = [
       },
     ],
     relatedSlugs: ['buying-checklist', 'soil-liquefaction', 'active-fault'],
+  },
+  {
+    slug: 'school-district',
+    category: '生活機能',
+    title: '學區怎麼查？115 學年度國小、國中學區查詢方式與限制｜台灣買房環境查詢地圖',
+    h1: '學區怎麼查：買房前查國小、國中學區的方法與限制',
+    shortTitle: '學區怎麼查',
+    description:
+      '想知道某個地點屬於哪個國小、國中學區？整理八縣市 115 學年度學區的兩種地圖查法、資料來源差異、「需確認」與「無資料」的意思，實際入學以教育局（處）公告為準。',
+    keywords: ['學區怎麼查', '學區查詢', '國小學區', '國中學區'],
+    updatedAt: '2026-12-23',
+    readingMinutes: 4,
+    summary:
+      '本站收錄臺北市、新北市、桃園市、臺中市、臺南市、高雄市、新竹市、新竹縣 115 學年度的國小、國中學區，基隆市目前沒有資料。內容由門牌里鄰推算，僅供參考，設籍不代表一定能入學。',
+    mapCta: {
+      label: '在地圖開啟「國小學區」圖層',
+      description: '查看推算的國小分區色塊；要看國中，到「全部圖層」改開「國中學區」。',
+      href: '/map?layers=district-boundary,price-points,school-elementary',
+      cityQuery: 'layers=district-boundary,price-points,school-elementary',
+      excludeCityIds: ['keelung'],
+    },
+    sections: [
+      {
+        id: 'how-to-check',
+        heading: '一、在地圖上查學區的兩種方式',
+        bullets: [
+          '看單一建物：點有成交紀錄的建物，在成交明細查看「國小學區」「國中學區」。沒有成交紀錄的建物無法點開明細。',
+          '看整片分區：在「全部圖層」打開「國小學區」或「國中學區」圖層（一次開一個），點色塊可看校名、自由學區與是否需確認。',
+        ],
+        paragraphs: [
+          '分區圖層由學區表與門牌位置推算，僅為示意，不是官方界線；離門牌太遠的地方（例如山區、水域）會留白。',
+        ],
+      },
+      {
+        id: 'labels',
+        heading: '二、明細上的標示代表什麼？',
+        table: {
+          headers: ['標示', '意思', '建議做法'],
+          rows: [
+            ['共同學區', '列出的學校屬於共同學區', '向學校或教育局（處）確認分發方式'],
+            ['自由學區', '列出的學校屬於自由學區', '向學校或教育局（處）確認就讀條件'],
+            ['需確認', '例如以道路或門牌號碼分界，單靠里鄰無法判定', '用完整地址對照公告'],
+            ['無資料', '對照不到學區，本站不推測', '直接查詢教育局（處）公告'],
+          ],
+        },
+      },
+      {
+        id: 'sources',
+        heading: '三、資料從哪裡來？',
+        paragraphs: [
+          '臺北市、新北市使用政府開放資料。桃園市、臺中市、臺南市、高雄市、新竹市、新竹縣使用教育局（處）公告的 PDF，這類公告屬公文，並非以開放授權條款釋出。各縣市的原始出處列在本站「資料來源」頁。',
+        ],
+      },
+      {
+        id: 'limits',
+        heading: '四、使用前要知道的限制',
+        bullets: [
+          '學區由門牌的里、鄰對照學區表推算。門牌資料與公告的版本年份不一定相同，里鄰調整過的地方可能對不上。',
+          '學區依學年度公告，本站目前為 115 學年度。',
+          '設籍不代表一定能入學，例如總量管制學校可能改分發。',
+        ],
+        callout: '實際學區與入學資格，一律以當年度教育局（處）公告為準。',
+      },
+    ],
+    checklist: [
+      '已在地圖查看目標地點的國小與國中學區',
+      '已確認是否標示「需確認」或「無資料」',
+      '已用完整地址對照當年度教育局（處）公告',
+      '已向學校詢問設籍條件與是否總量管制',
+    ],
+    faqs: [
+      {
+        question: '戶籍遷到學區內，就一定能入學嗎？',
+        answer: '不一定。設籍不代表一定能入學，例如總量管制學校可能改分發，請以教育局（處）與學校公告為準。',
+      },
+      {
+        question: '基隆市查得到學區嗎？',
+        answer: '目前沒有基隆市的學區資料，請直接查詢基隆市政府教育處公告。',
+      },
+      {
+        question: '地圖上的學區界線是官方界線嗎？',
+        answer: '不是。分區由門牌里鄰推算，僅為示意，靠近交界的地址請以公告的里鄰文字核對。',
+      },
+    ],
+    relatedSlugs: ['buying-checklist', 'nimby-facilities'],
   },
 ] as const;
 

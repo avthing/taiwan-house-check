@@ -9,8 +9,8 @@ export function GuidesIndexPage() {
         <p className={styles.eyebrow}>買房前必查・公開環境資料</p>
         <h1 className={styles.title}>{GUIDE_INDEX_META.h1}</h1>
         <p className={styles.lead}>
-          先挑地點，再挑房子。這裡整理臺灣九個城市、48,893 棟建物查詢時最常遇到的 6 個環境問題：
-          從買房注意事項總覽、土壤液化、淹水潛勢、活動斷層、嫌惡設施到 921 前後老屋篩選，
+          先挑地點，再挑房子。這裡整理臺灣九個城市、48,893 棟建物查詢時最常遇到的 {GUIDES.length} 個環境問題：
+          從買房注意事項總覽、土壤液化、淹水潛勢、活動斷層、嫌惡設施到 921 前後老屋篩選與學區查詢，
           每篇都可直接一鍵連回互動地圖打開對應圖層。
         </p>
         <p className={styles.meta}>
