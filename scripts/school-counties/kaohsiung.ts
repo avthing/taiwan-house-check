@@ -42,7 +42,7 @@ function complement(excluded: ReadonlyArray<[number, number]>): Array<[number, n
 function normalize(text: string): string {
   return text
     .normalize('NFKC')
-    .replace(/([里鄰)】])[ \t]*\n\s*(?=[一-龥]{1,5}?里)/g, '$1、')
+    .replace(/([里鄰)】])[ \t]*\r?\n\s*(?=[一-龥]{1,5}?里)/g, '$1、')
     .replace(/\s+/g, '')
     .replace(/。+$/, '');
 }
