@@ -470,13 +470,19 @@ export function TaipeiMap() {
   function handleCityChange(nextCityId: string) {
     if (nextCityId === cityId) return;
     setCitySwitchPending(true);
+    // 同一批就標成載入中，否則下方「切換完成」會拿前一城市的狀態，立刻把指示收掉。
+    setManifestLoading(true);
     mapStore.getState().setCity(nextCityId);
+    // 舊地圖也先移到新城市：否則比較面板收合觸發的 resize 會用舊中心發 moveend，寫回網址（#124）。
+    const next = getCityConfig(mapStore.getState().cityId);
+    map.current?.jumpTo?.({ center: next.center, zoom: next.defaultZoom });
   }
 
 
 
   function handleRetryCityLoad() {
     setReleaseUnavailable(false);
+    setManifestLoading(true);
     setManifestReloadTick((tick) => tick + 1);
   }
 
@@ -2017,9 +2023,10 @@ export function TaipeiMap() {
   const activeCity = getCityConfig(cityId);
   const loadingLayerNames = loadingLayerIds(layerLoadStates)
     .filter((id) => enabledLayerIds.has(id))
-    .map((id) => {
+    .flatMap((id) => {
+      // 清單裡沒有的圖層（清單載入失敗時的殘留狀態）不顯示，避免一直轉圈或露出內部代號。
       const layer = manifestLayers.find((l) => l.id === id);
-      return layer ? getLayerDisplayName(layer) : id;
+      return layer ? [getLayerDisplayName(layer)] : [];
     });
   const mapStatus = mapFailed
     ? '目前無法啟動地圖，請確認瀏覽器支援 WebGL。'
@@ -2192,6 +2199,7 @@ export function TaipeiMap() {
               cityId={cityId}
               loading={manifestLoading}
               manifestError={releaseUnavailable}
+              onRetryManifest={handleRetryCityLoad}
               enabledLayerIds={enabledLayerIds}
               showPriceFill={showPriceFill}
               priceDisplayMode={priceDisplayMode}
@@ -2230,10 +2238,6 @@ export function TaipeiMap() {
         })}
       >
         <div ref={container} className="map-canvas" />
-
-        {comparisonDesktop && !comparisonVisible && (
-          <ComparisonTray {...comparisonActions} notice={comparisonNotice} onOpen={() => mapStore.getState().setComparisonOpen(true)} />
-        )}
 
         {!workspaceOpen && (
           <button
@@ -2345,16 +2349,22 @@ export function TaipeiMap() {
         )}
 
         <div className="map-bottom-hud">
-          <p className={mapFailed ? 'map-status' : 'map-status map-status-sr-only'} role="status">
-            {mapStatus}
-            {releaseUnavailable && ' 目前也未提供可用圖層。'}
-          </p>
-          {!mapFailed && (manifestLoading || (basemapUrl && !mapLoaded)) && (
-            <p className="map-status" aria-hidden="true">載入底圖與圖層中…</p>
+          {/* 比較托盤與座標資訊同一疊，才不會互相覆蓋。 */}
+          {comparisonDesktop && !comparisonVisible && (
+            <ComparisonTray {...comparisonActions} notice={comparisonNotice} onOpen={() => mapStore.getState().setComparisonOpen(true)} />
           )}
-          {!mapFailed && (
-            <p className="map-position">中心 {camera.lat.toFixed(4)}° N，{camera.lng.toFixed(4)}° E　縮放 {camera.zoom.toFixed(1)}</p>
-          )}
+          <div className="map-hud-info">
+            <p className={mapFailed ? 'map-status' : 'map-status map-status-sr-only'} role="status">
+              {mapStatus}
+              {releaseUnavailable && ' 目前也未提供可用圖層。'}
+            </p>
+            {!mapFailed && (manifestLoading || (basemapUrl && !mapLoaded)) && (
+              <p className="map-status" aria-hidden="true">載入底圖與圖層中…</p>
+            )}
+            {!mapFailed && (
+              <p className="map-position">中心 {camera.lat.toFixed(4)}° N，{camera.lng.toFixed(4)}° E　縮放 {camera.zoom.toFixed(1)}</p>
+            )}
+          </div>
         </div>
       </section>
 

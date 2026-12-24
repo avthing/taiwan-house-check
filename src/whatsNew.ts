@@ -7,6 +7,15 @@ export type WhatsNewEntry = {
 // 最新版本放最上面，只列使用者看得到的變化。
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '0.13.0',
+    date: '2026-12-24',
+    items: [
+      '新增「房價走勢」頁：查九縣市各行政區近 5 年的單價與成交量，最多比較 3 區。',
+      '買房環境指南加上操作截圖，照著點就能在地圖叫出圖層。',
+      '修好幾個操作問題：自訂範圍打不進上限、比較地點重新整理後分數改變或地圖變灰。',
+    ],
+  },
+  {
     version: '0.12.0',
     date: '2026-12-23',
     items: [

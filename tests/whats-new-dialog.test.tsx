@@ -160,7 +160,7 @@ it('即使橫幅尚未處理也能從設定看全部紀錄，Esc 只關最上層
   expectEntries(WHATS_NEW);
   expect(document.activeElement).toBe(button('知道了'));
   escape();
-  expect(host.querySelector('dialog')).toBeNull();
+  expect(host.querySelector('dialog[aria-labelledby]')).toBeNull(); // 設定視窗本身也是 dialog
   expect(close).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(trigger);
   expect(localStorage.getItem(seenKey)).toBe(previous);

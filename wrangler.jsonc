@@ -23,7 +23,10 @@
       "/privacy",
       "/privacy/",
       "/guides",
-      "/guides/*"
+      "/guides/*",
+      "/trends",
+      "/trends/*",
+      "!/trends/*.json"
     ]
   },
   "previews": {}

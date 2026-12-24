@@ -10,12 +10,13 @@ type BreadcrumbItem = {
 };
 
 type GuideLayoutProps = {
+  page?: 'guides' | 'trends';
   breadcrumbs: readonly BreadcrumbItem[];
   children: ReactNode;
 };
 
-export function GuideLayout({ breadcrumbs, children }: GuideLayoutProps) {
-  usePageAnalytics('guides');
+export function GuideLayout({ page = 'guides', breadcrumbs, children }: GuideLayoutProps) {
+  usePageAnalytics(page);
   return (
     <div className={styles.page} data-theme="survey-a">
       <header className={styles.header}>
@@ -24,6 +25,7 @@ export function GuideLayout({ breadcrumbs, children }: GuideLayoutProps) {
         </a>
         <nav className={styles.nav} aria-label="主要導覽">
           <a href="/guides/">買房環境指南</a>
+          <a href="/trends">房價走勢</a>
           <a href="/sources">資料來源</a>
           <a href="/privacy">隱私聲明</a>
           <a className={styles.navCta} href="/map">

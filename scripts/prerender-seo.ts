@@ -15,6 +15,8 @@ import path from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import type { CityTrends } from '../src/trends/trendsData.ts';
 
 const DIST_DIR = path.resolve('dist');
 const GUIDES_OUT_DIR = path.join(DIST_DIR, 'guides');
@@ -105,6 +107,7 @@ function renderGuideDocument(
 function buildSitemapXml(
   guides: ReadonlyArray<{ slug: string; updatedAt: string }>,
   defaultLastmod: string,
+  trends: ReadonlyArray<{ loc: string; lastmod: string }> = [],
 ): string {
   const entries: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [
     { loc: `${CANONICAL_ORIGIN}/`, lastmod: defaultLastmod, changefreq: 'weekly', priority: '1.0' },
@@ -116,6 +119,7 @@ function buildSitemapXml(
       changefreq: 'monthly',
       priority: '0.8',
     })),
+    ...trends.map((t) => ({ ...t, changefreq: 'monthly', priority: '0.7' })),
     { loc: `${CANONICAL_ORIGIN}/sources`, lastmod: defaultLastmod, changefreq: 'monthly', priority: '0.5' },
     { loc: `${CANONICAL_ORIGIN}/privacy`, lastmod: defaultLastmod, changefreq: 'yearly', priority: '0.3' },
   ];
@@ -130,11 +134,68 @@ function buildSitemapXml(
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
+/**
+ * 房價走勢：/trends、每縣市與每行政區各一頁，資料與摘要直接寫進 HTML。
+ * 回傳要收進 sitemap 的網址（樣本太少的頁面照樣產出，但不收）。
+ */
+async function prerenderTrends(vite: ViteDevServer, template: string) {
+  const { CITY_CONFIGS } = await vite.ssrLoadModule('/src/cityConfig.ts');
+  const { TrendsPage } = await vite.ssrLoadModule('/src/trends/TrendsPage.tsx');
+  const { trendsMeta, trendsPath } = await vite.ssrLoadModule('/src/trends/trendsData.ts');
+  const sitemap: Array<{ loc: string; lastmod: string }> = [];
+  let pages = 0;
+
+  function writePage(file: string, urlPath: string, cityId: string, district: string | null, data: CityTrends | null) {
+    const cityName = CITY_CONFIGS.find((c: { id: string }) => c.id === cityId).name;
+    const meta = trendsMeta(cityName, data, district);
+    const canonical = `${CANONICAL_ORIGIN}${urlPath}`;
+    const props = { cityId, district, data };
+    const html = renderGuideDocument(
+      template,
+      'trends',
+      buildGuideHeadTags({
+        title: meta.title,
+        description: meta.description,
+        canonical,
+        ogType: 'website',
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'WebPage',
+          name: meta.title,
+          description: meta.description,
+          url: canonical,
+        },
+      }),
+      renderToString(createElement(TrendsPage, props)),
+    ).replace('</body>', () => `<script type="application/json" id="trends-data">${escapeJsonLd(props)}</script>\n  </body>`);
+    const target = path.join(DIST_DIR, 'trends', file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, html, 'utf-8');
+    pages += 1;
+    if (data && meta.summary) sitemap.push({ loc: canonical, lastmod: data.generatedAt });
+  }
+
+  for (const { id } of CITY_CONFIGS) {
+    const source = path.resolve('public', 'trends', `${id}.json`);
+    const data = existsSync(source) ? (JSON.parse(readFileSync(source, 'utf-8')) as CityTrends) : null;
+    if (id === CITY_CONFIGS[0].id) writePage('index.html', trendsPath(), id, null, data);
+    writePage(`${id}.html`, trendsPath(id), id, null, data);
+    for (const district of data?.districts ?? []) {
+      // 區名會成為檔名，擋掉路徑字元。
+      if (/[\\/.]/.test(district.name)) throw new Error(`走勢資料的行政區名稱不合法：${id} ${district.name}`);
+      writePage(path.join(id, `${district.name}.html`), trendsPath(id, district.name), id, district.name, data);
+    }
+  }
+  return { sitemap, pages };
+}
+
 async function main() {
   const guidesTemplatePath = path.join(DIST_DIR, 'guides.html');
   const sourcesTemplatePath = path.join(DIST_DIR, 'sources.html');
   const privacyTemplatePath = path.join(DIST_DIR, 'privacy.html');
 
+  const trendsTemplatePath = path.join(DIST_DIR, 'trends.html');
+  const trendsTemplate = requireTemplate(trendsTemplatePath);
   const guidesTemplate = requireTemplate(guidesTemplatePath);
   const sourcesTemplate = requireTemplate(sourcesTemplatePath);
   const privacyTemplate = requireTemplate(privacyTemplatePath);
@@ -207,12 +268,15 @@ async function main() {
     // 移除暫時的頂層 dist/guides.html 模板，保留 dist/guides/index.html 與各篇 HTML
     rmSync(guidesTemplatePath, { force: true });
 
+    const trends = await prerenderTrends(vite, trendsTemplate);
+    rmSync(trendsTemplatePath, { force: true });
+
     // 4. 產生 dist/sitemap.xml
-    const sitemapXml = buildSitemapXml(GUIDES, GUIDE_INDEX_META.updatedAt);
+    const sitemapXml = buildSitemapXml(GUIDES, GUIDE_INDEX_META.updatedAt, trends.sitemap);
     writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf-8');
 
     console.log(
-      `[prerender-seo] 已預渲染 /guides/index.html、${GUIDES.length} 篇主題頁、/sources.html、/privacy.html，並產出 dist/sitemap.xml`,
+      `[prerender-seo] 已預渲染 /guides/index.html、${GUIDES.length} 篇主題頁、/sources.html、/privacy.html、${trends.pages} 個走勢頁（${trends.sitemap.length} 個進 sitemap），並產出 dist/sitemap.xml`,
     );
   } finally {
     await vite.close();

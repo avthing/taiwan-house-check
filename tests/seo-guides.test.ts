@@ -23,6 +23,7 @@ import {
   InteractiveChecklist,
 } from '../src/guides/GuidePage';
 import { GuidesIndexPage } from '../src/guides/GuidesIndexPage';
+import { GUIDE_STEPS } from '../src/guides/guideShots';
 import { decodeUrlSearch } from '../src/store/urlCodec';
 import { GUIDE_SLUGS } from '../worker';
 
@@ -66,6 +67,15 @@ describe('guidesData 單一資料來源', () => {
     }
   });
 
+  it('每篇指南都有操作步驟，且桌機與手機截圖檔都在', () => {
+    expect(Object.keys(GUIDE_STEPS).sort()).toEqual(GUIDES.map((g) => g.slug).sort());
+    for (const step of Object.values(GUIDE_STEPS).flat()) {
+      for (const device of ['desktop', 'mobile']) {
+        expect(existsSync(path.resolve('public/guide-shots', `${step.shot}-${device}.webp`))).toBe(true);
+      }
+    }
+  });
+
   it('JSON-LD 結構化資料包含 BreadcrumbList、Article 與 FAQPage', () => {
     const indexLd = buildGuidesIndexJsonLd() as { '@graph': Array<{ '@type': string }> };
     expect(indexLd['@graph'].map((node) => node['@type'])).toContain('BreadcrumbList');
@@ -94,6 +104,7 @@ describe('Guide 元件與預渲染互動', () => {
       expect(html).toContain(`/guides/${guide.slug}`);
     }
     expect(html).toContain('參考值');
+    expect(html).not.toContain('/guide-shots/'); // 截圖只放在各篇指南
   });
 
   it('學區指南的縣市快捷不含沒有學區資料的基隆市', () => {

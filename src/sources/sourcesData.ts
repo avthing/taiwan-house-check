@@ -63,6 +63,7 @@ export const topics: readonly Topic[] = [
     title: '房價與建物',
     sources: [
       { name: '房屋成交價格', provider: '內政部不動產交易實價查詢服務網', sourceUrl: 'https://plvr.land.moi.gov.tw/DownloadOpenData', ...government },
+      { name: '房價走勢（逐季中位數與成交量）', provider: '本站整理自內政部實價登錄歷季成交資料', sourceUrl: 'https://plvr.land.moi.gov.tw/DownloadOpenData', ...government },
       { name: '門牌位置', provider: '各縣市政府', sourceUrl: dataset(155472), sourceLabel: '臺北資料', ...government },
     ],
     coverage: [

@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { escapePriority, useEscapeLayer } from './escapeLayers';
+import { ModalDialog } from './ModalDialog';
 import { ConsentSwitch } from './consent/ConsentControls';
 import { WhatsNewHistoryButton } from './WhatsNewDialog';
 import styles from './SettingsPanel.module.css';
@@ -48,23 +49,14 @@ export function SettingsPanel({
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEscapeLayer(escapePriority.settings, open, onClose);
-  useEffect(() => {
-    if (open) closeBtnRef.current?.focus();
-  }, [open, onClose]);
 
   if (!open) return null;
 
   const weightsChanged = WEIGHT_FIELDS.some((f) => livabilityWeights[f.key] !== DEFAULT_LIVABILITY_WEIGHTS[f.key]);
 
   return (
-    <div
-      className={styles.settingsBackdrop}
-      role="presentation"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
-    >
-      <div className={styles.settingsPanel} role="dialog" aria-modal="true" aria-label="設定">
+    <ModalDialog label="設定" className={styles.settingsBackdrop} initialFocus={closeBtnRef} onBackdropClick={onClose}>
+      <div className={styles.settingsPanel}>
         <header className={styles.settingsHeader}>
           <h2 className={styles.settingsTitle}>設定</h2>
           <WhatsNewHistoryButton />
@@ -166,6 +158,6 @@ export function SettingsPanel({
           <ScoringGuide />
         </section>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

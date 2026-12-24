@@ -146,6 +146,10 @@ function readInitialSearch(): string {
   return window.location.search;
 }
 
+function showFuelIfRequested(filter: NimbyDisplayFilterState, requested: boolean): NimbyDisplayFilterState {
+  return requested ? { hidden: filter.hidden.filter((s) => s !== '加油站與加氣站') } : filter;
+}
+
 function buildInitialState(search: string): Omit<MapStoreState,
   'setCity' | 'setCamera' | 'setMode' | 'toggleLayer' | 'setEnabledLayerIds' | 'setShowPriceFill'
   | 'setPriceDisplayMode' | 'setOpacity' | 'setScenario' | 'applyManifestLayerDefaults'
@@ -174,7 +178,11 @@ function buildInitialState(search: string): Omit<MapStoreState,
     defaultEnabledLayerIds: [...DEFAULT_ENABLED_LAYER_IDS],
     defaultOpacities: {},
     defaultScenarios: {},
-    nimbyDisplayFilter: decoded.nimbyDisplayFilter ?? loadNimbyDisplayFilterFromStorage(),
+    // 加油站併在嫌惡子類別裡：分享連結點名 poi-fuel 時要一併勾起，否則圖層會被連動關掉。
+    nimbyDisplayFilter: decoded.nimbyDisplayFilter ?? showFuelIfRequested(
+      loadNimbyDisplayFilterFromStorage(),
+      [...(decoded.enabledLayerIds ?? [])].includes('poi-fuel'),
+    ),
     searchFilter: decoded.searchFilter ?? loadSearchFilterFromStorage(),
     includeTempleNimby: decoded.includeTempleNimby ?? loadIncludeTempleNimby(),
     showNationalScore: decoded.showNationalScore ?? loadShowNationalScore(),

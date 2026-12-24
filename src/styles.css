@@ -173,8 +173,15 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: var(--space-2);
   pointer-events: none;
   max-width: calc(100% - 2 * var(--space-3));
+}
+
+.map-hud-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   padding: var(--space-1) var(--space-2);
   background: color-mix(in srgb, var(--surface-panel) 94%, transparent);
   color: var(--text-muted);
@@ -252,6 +259,38 @@
   pointer-events: none;
 }
 
+.district-card-trends {
+  display: none;
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 50%;
+  z-index: 31;
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-3);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-md);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.district-price-card.is-active:not(.is-faded) + .district-card-trends {
+  display: block;
+}
+
+.district-card-trends:hover {
+  background: var(--surface-selected);
+}
+
+.district-card-trends:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
 .district-card-name {
   display: inline-flex;
   align-items: center;
@@ -303,7 +342,8 @@
 
 @media (hover: hover) {
   /* 原生標記用同一個 is-active 表示滑鼠、鍵盤及觸控啟用。 */
-  .district-price-card.is-active:hover:not(:focus-visible) .district-card-details {
+  /* 用外層 hover 判斷，滑到「看走勢」時卡片高度才不會跳動。 */
+  .district-marker-wrapper:hover .district-price-card.is-active:not(:focus-visible) .district-card-details {
     display: none;
   }
 }
