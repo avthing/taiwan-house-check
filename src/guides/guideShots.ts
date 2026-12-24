@@ -32,12 +32,6 @@ function layerSteps(shot: string, check: string, legend: string): GuideShotStep[
   ];
 }
 
-export const GUIDE_INDEX_STEPS: readonly GuideShotStep[] = layerSteps(
-  'liquefaction',
-  '展開分類，勾選想看的圖層（圖中示範土壤液化）。',
-  '勾好後，圖層下方的圖例會說明每個顏色的意思。',
-);
-
 export const GUIDE_STEPS: Readonly<Record<string, readonly GuideShotStep[]>> = {
   'buying-checklist': layerSteps(
     'overview',
